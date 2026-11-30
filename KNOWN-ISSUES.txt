@@ -315,3 +315,16 @@ Windows実機での描画・入力・音声、Native AOT publishは未確認。
       3回の初期化・終了、各64回のSE要求、32ボイス再利用、強制GC中の曲再生・時計の実時間追従を確認。両出力はDSPで無音にした部品テスト。
 制限：耳に届くまでの実遅延、描画負荷中の音切れ、非対応機器での復帰、Native AOT publishは未確認。
       BASS_INFO平均開始遅延による推定と従来の待ちバイト数による推定は直接比較できない。共有のズレ解消・改善量は断定しない。
+
+[AUDIO-TAKEAUDIO-001] TakeAudio Engine のWindows実機・BASS比較待ち（2026-11-30）
+状態：独立試作と計測ツールを実装。Windows実測待ち。
+基点：master 176eb4677bffd17a8d8b6f7e180abe5805d6fbbc / codex/takeaudio-prototype
+検証：Linux JIT / Native AOT 各13/13。Windows x64通常版をLinuxから生成。Windows AOTと実発音は未確認。
+未確認：内部遅延p50/p95/p99、BASS比のCPU負荷、長時間の音切れ、USB等の切断と再接続、Windows Native AOT。
+次の調査：tools/takeaudio/README.md の手順でBASS通常・BASS共有・TakeAudioを同じ機器・音量・レートで測る。統合前に曲時計、デコード、シーク、速度変更、設定の互換性を確認する。
+
+[TEST-RECORD-20261130] record-check が現行 LocalSession API でコンパイルできない（2026-11-30）
+状態：基点の別worktreeと試作ブランチで再現。
+基点：master 176eb4677bffd17a8d8b6f7e180abe5805d6fbbc
+証拠：tools/record-check/Program.cs の147〜156行付近で、削除・変更された LocalSession.Don の参照に対してCS0117。
+次の調査：現行の入力APIに合わせてテストを更新し、旧プレイヤーデータ、2P、BGM等の既存検証を再開する。

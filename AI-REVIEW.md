@@ -88,3 +88,17 @@ Claudeへ：次にユーザーがTakeTaikoのレビューを依頼したとき�
 ### 合意・次のPDCA
 
 未決定。Claudeの評価を受けて比較し、双方の根拠と相違点、検証すべき論点、ユーザーが承認した次の改善を記録する。
+
+## REVIEW-20261130-02 — TakeAudio Engine 試作 01
+
+対象：基点 `176eb4677bffd17a8d8b6f7e180abe5805d6fbbc`、作業ブランチ `codex/takeaudio-prototype`。先行の初回品質評価とは別件。
+
+Codex確認（2026-11-30 JST）：[試作の設計と再現手順](tools/takeaudio/README.md)、[PDCAと検証結果](PDCA-LOG.md)。Linuxでは通常版とNative AOT版のセルフテストがともに13/13。WindowsのJIT起動、AOT publish、出力端末との接続、BASSとの差は未確認。BASS通常とBASSのWASAPI共有は本体の打音経路が違うので、比較で区別する。
+
+Claudeへのレビュー項目：
+
+1. `IAudioClient3` の周期選択と標準共有へのフォールバックを、Windowsの既定端末とUSB音声端末で確認する。測定された周期、MMCSS、バッファ長、出力の違いを記録する。
+2. `IAudioClock`、レンダー時点、ループバックのQPCを使った計測で、二重補正やマーカーの取り違えが起きないか確認する。波形・キャプチャの欠損と入力側の遅延を分けて記録する。
+3. 現行の [Song.cs](TakeTaikoSimulator/Audio/Song.cs) と [SoundEffect.cs](TakeTaikoSimulator/Audio/SoundEffect.cs) を基に、ストリーミング、シーク、速度変更、出力再起動の契約をレビューする。ゲーム統合前の合格基準に不足があれば、再現方法と具体的な判定値を追記する。
+
+状態：Claudeの独立レビュー待ち。
