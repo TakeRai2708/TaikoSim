@@ -35,6 +35,17 @@ namespace TakeTaikoSimulator.Audio
         // 今使っている出し方(設定と違うことがある：選んだ方式が使えなくて BASS にしたときなど)
         public static AudioOutputType CurrentType { get; private set; } = AudioOutputType.Bass;
 
+        // 設定値ではなく、初期化に成功した方式を表示する。
+        internal static string CurrentEngineLabel => !IsAvailable ? "音声エンジン　利用不可" : CurrentType switch
+        {
+            AudioOutputType.DirectSound => "音声エンジン　BASS / DirectSound",
+            AudioOutputType.WasapiShared when LowLatencySharedActive => "音声エンジン　BASS / WASAPI 共有（低遅延）",
+            AudioOutputType.WasapiShared => "音声エンジン　BASS / WASAPI 共有",
+            AudioOutputType.WasapiExclusive => "音声エンジン　BASS / WASAPI 排他",
+            AudioOutputType.Asio => "音声エンジン　BASS / ASIO",
+            _ => "音声エンジン　BASS / 標準出力",
+        };
+
         // 今のバッファ(ms)。0 なら自動
         public static int CurrentBufferMs { get; private set; } = 0;
 

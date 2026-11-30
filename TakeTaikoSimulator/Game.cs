@@ -282,6 +282,7 @@ namespace TakeTaikoSimulator
                 FontManager.Draw(fpsText, fpsX, 8, 28, frameMaxShownMs > SlowFrameMs ? Color.Red : Color.Lime);
             }
             DrawCharaBakeStatus();
+            DrawAudioEngineOverlay();
             if (ConfigManager.Game.ShowPerfOverlay) DrawPerfOverlay();
             if (ConfigManager.Game.ShowCursorPosition) DrawCursorPosition();
             DebugLog.PauseTextCount(false);
@@ -347,6 +348,19 @@ namespace TakeTaikoSimulator
             if (by + t.Y + 8 > Screen.Height) by = y - 18 - t.Y - 8;
             Raylib.DrawRectangleRec(new Rectangle(bx, by, t.X + 16, t.Y + 8), new Color(0, 0, 0, 200));
             FontManager.Draw(text, bx + 8, by + 4, size, Color.SkyBlue);
+        }
+
+        private static void DrawAudioEngineOverlay()
+        {
+            if (!ConfigManager.Game.ShowAudioEngineOverlay || settings.IsFullScreen) return;
+
+            string label = AudioManager.CurrentEngineLabel;
+            const float size = 24f, padding = 12f, margin = 10f;
+            float width = FontManager.Measure(label, size).X + padding * 2;
+            float x = Screen.Width - margin - width;
+            // 重さの内訳の上に収め、左側のFPS表示や設定パネルと離す。
+            Raylib.DrawRectangleRec(new Rectangle(x, margin, width, 38), new Color(0, 0, 0, 200));
+            FontManager.Draw(label, x + padding, margin + 6f, size, Color.White);
         }
 
         private static void DrawPerfOverlay()

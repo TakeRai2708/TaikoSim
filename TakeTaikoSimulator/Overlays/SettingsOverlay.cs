@@ -584,6 +584,8 @@ namespace TakeTaikoSimulator.Overlays
 
             SubHeader("画面に出す");
             game.ShowPerfOverlay = CheckboxRow("重さの内訳を画面に出す", game.ShowPerfOverlay);
+            game.ShowAudioEngineOverlay = CheckboxRow("使用中の音声エンジンを表示", game.ShowAudioEngineOverlay);
+            NoteRow(AudioManager.CurrentEngineLabel);
             game.ShowCursorPosition = CheckboxRow("マウスの位置の座標を出す", game.ShowCursorPosition);
 
             SubHeader("演奏中のキー");

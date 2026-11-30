@@ -129,6 +129,9 @@
         // 重さの内訳(どこに何 ms かかっているか)を画面の右上に出すか
         public bool ShowPerfOverlay { get; set; } = false;
 
+        // 実際に使っている音声エンジンを画面の右上に出すか
+        public bool ShowAudioEngineOverlay { get; set; } = false;
+
         // FPSを表示するか
         public bool ShowFps { get; set; } = true;
 
