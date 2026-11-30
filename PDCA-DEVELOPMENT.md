@@ -10,7 +10,7 @@ TakeTaiko は今後、機能を追加して終わりにするのではなく、P
 AI が実行できる調査・実装・テスト・原因分析・再修正は可能な範囲で自己完結し、ユーザーには実機でしか確認できない事項や重要な設計判断だけを依頼する。
 PDCA は会話が変わっても、担当 AI が変わっても継続する。
 
-- 作業前に [AGENTS.md](AGENTS.md)、[KNOWN-ISSUES.txt](KNOWN-ISSUES.txt)、この文書、[PDCA-LOG.md](PDCA-LOG.md) を読む。必要に応じて SOURCE-MAP.md、TAIKONAUTS-SPEC.md、対象機能の資料も参照する。
+- 作業前に [AGENTS.md](AGENTS.md)、[KNOWN-ISSUES.txt](KNOWN-ISSUES.txt)、この文書、[PDCA-LOG.md](PDCA-LOG.md)、[AI-REVIEW.md](AI-REVIEW.md) を読む。必要に応じて SOURCE-MAP.md、TAIKONAUTS-SPEC.md、対象機能の資料も参照する。
 - ユーザーの最新指示と既存の Git・配布・ライセンス・データ保護ルールを守る。PDCA の採用は無条件の push、merge、release、公開設定変更の許可ではない。
 - 要求、確認済み事実、仮説、未確認事項を分離する。実測していない FPS や遅延、成功していないテスト、実機未確認の挙動は成功扱いにしない。
 - 一度に無関係な変更を混ぜない。既存仕様、設定、スキン、記録、譜面との互換性を守り、必要な変更を最小単位で進める。
