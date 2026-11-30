@@ -6,6 +6,14 @@ namespace TakeAudio.Probe;
 internal sealed class ProbeSignal(int rate, bool backing)
 {
     internal const int ClicksPerSecond = 4;
+
+    internal static long TriggerTicks(int index, long frequency)
+    {
+        // 250ms の等間隔だけだと、10ms 周期では毎回同じ位置で要求を出しやすい。
+        // 0～19ms を全方式で同じ順にずらし、周期内のいろいろな位置を測る。
+        long offsetMs = index * 7 % 20;
+        return (index + 1) * frequency / ClicksPerSecond + offsetMs * frequency / 1000;
+    }
     internal const int BgmFrequency = 110;
     internal const int ClickFrequency = 2000;
 

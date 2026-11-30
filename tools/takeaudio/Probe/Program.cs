@@ -18,7 +18,7 @@ try
         || !int.TryParse(args[1], out int seconds) || seconds is < 2 or > 1800)
         return Usage();
 
-    bool loopback = false, defaultPeriod = false;
+    bool loopback = false, defaultPeriod = false, trimQueue = false;
     int bassBuffer = 0;
     for (int i = 2; i < args.Length; i++)
     {
@@ -29,6 +29,9 @@ try
                 break;
             case "--default-period" when args[0] == "takeaudio" && !defaultPeriod:
                 defaultPeriod = true;
+                break;
+            case "--trim-queue" when args[0] == "takeaudio" && !trimQueue:
+                trimQueue = true;
                 break;
             case "--bass-buffer-ms" when args[0] != "takeaudio" && i + 1 < args.Length
                 && int.TryParse(args[i + 1], out bassBuffer) && bassBuffer is >= 0 and <= 100:
@@ -44,7 +47,7 @@ try
     if (loopback && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063))
         throw new PlatformNotSupportedException("イベント方式のループバックには Windows 10 バージョン1703以降が必要です。");
 
-    return Run(args[0], seconds, loopback, defaultPeriod, bassBuffer);
+    return Run(args[0], seconds, loopback, defaultPeriod, trimQueue, bassBuffer);
 }
 catch (OperationCanceledException)
 {
@@ -60,15 +63,16 @@ catch (Exception error)
 static int Usage()
 {
     Console.Error.WriteLine("TakeAudio.Probe self-test");
-    Console.Error.WriteLine("TakeAudio.Probe takeaudio <秒 2-1800> [--loopback] [--default-period]");
+    Console.Error.WriteLine("TakeAudio.Probe takeaudio <秒 2-1800> [--loopback] [--default-period] [--trim-queue]");
     Console.Error.WriteLine("TakeAudio.Probe bass|bass-shared <秒 2-1800> [--loopback] [--bass-buffer-ms 0-100]");
     return 2;
 }
 
-static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, int bassBuffer)
+static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, bool trimQueue, int bassBuffer)
 {
     using var stop = new CancellationTokenSource();
     CancellationToken cancellation = stop.Token;
+    using var timer = new MeasurementTimer(cancellation);
     ConsoleCancelEventHandler onCancel = (_, args) =>
     {
         args.Cancel = true;
@@ -92,7 +96,7 @@ static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, i
         if (backend == "takeaudio")
         {
             engine = new WasapiEngine();
-            playbackThread = StartWorker(() => engine.Run(cancellation, lowLatency: !defaultPeriod));
+            playbackThread = StartWorker(() => engine.Run(cancellation, lowLatency: !defaultPeriod, trimQueue: trimQueue));
             info = engine.Ready.WaitAsync(TimeSpan.FromSeconds(8), cancellation).GetAwaiter().GetResult();
 
             click = new ProbeSignal(info.SampleRate, backing: false).ToClip();
@@ -103,6 +107,13 @@ static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, i
             endpointId = info.EndpointId;
             Console.Error.WriteLine($"rate_hz={info.SampleRate},channels={info.Channels},bits={info.BitsPerSample},buffer_frames={info.BufferFrames},period_ms={info.PeriodMs:F3}," +
                 $"stream_latency_ms={info.ReportedStreamLatencyMs:F3},audioclient3={info.UsingAudioClient3},fallback_hresult={info.LowLatencyFallbackHResult:X8},mmcss={info.MmcssActive},clock_hz={info.ClockFrequency}");
+            if (info.PeriodRange is { } range)
+                Console.Error.WriteLine($"period_range_rate_hz={range.SampleRate},default_period_frames={range.DefaultFrames}," +
+                    $"fundamental_period_frames={range.FundamentalFrames},min_period_frames={range.MinimumFrames}," +
+                    $"max_period_frames={range.MaximumFrames},requested_period_frames={range.RequestedFrames}");
+            Console.Error.WriteLine($"active_period_frames={info.ActivePeriod?.Frames},active_period_rate_hz={info.ActivePeriod?.SampleRate}," +
+                $"active_period_query_hresult=0x{info.ActivePeriodHResult:X8},queue_trim_requested={trimQueue}," +
+                $"queue_target_frames={info.QueueTargetFrames},queue_target_ms={info.QueueTargetFrames * 1000d / info.SampleRate:F3}");
         }
         else
         {
@@ -122,14 +133,14 @@ static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, i
         for (int i = 0; i < timings.Length; i++)
             timings[i] = new Trigger(engine != null ? new PlaybackMarker() : null);
 
-        WaitUntil(Stopwatch.GetTimestamp() + Stopwatch.Frequency, cancellation);
+        timer.WaitUntil(Stopwatch.GetTimestamp() + Stopwatch.Frequency);
         using var process = Process.GetCurrentProcess();
         TimeSpan cpuBefore = process.TotalProcessorTime;
         long start = Stopwatch.GetTimestamp();
         for (int i = 0; i < timings.Length; i++)
         {
-            long target = start + (i + 1) * Stopwatch.Frequency / ProbeSignal.ClicksPerSecond;
-            WaitUntil(target, cancellation);
+            long target = start + ProbeSignal.TriggerTicks(i, Stopwatch.Frequency);
+            timer.WaitUntil(target);
             ThrowIfWorkerFailed(playbackThread);
             ThrowIfWorkerFailed(captureThread);
 
@@ -138,7 +149,7 @@ static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, i
             trigger.RecordRequest(Stopwatch.GetTimestamp(), i + 1);
             trigger.Queued = engine != null ? engine.TryPlay(click!, marker: trigger.Marker) : bass!.TryClick();
         }
-        WaitUntil(start + (seconds * 2L + 1) * Stopwatch.Frequency / 2, cancellation);
+        timer.WaitUntil(start + (seconds * 2L + 1) * Stopwatch.Frequency / 2);
         elapsed = Stopwatch.GetElapsedTime(start);
         cpuTime = process.TotalProcessorTime - cpuBefore;
     }
@@ -158,15 +169,17 @@ static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, i
     }
 
     Console.Error.WriteLine($"backend={backend},endpoint={info?.EndpointId ?? bass?.EndpointId},os={Environment.OSVersion.Version}," +
-        $"arch={RuntimeInformation.ProcessArchitecture},loopback={loopback}," +
+        $"arch={RuntimeInformation.ProcessArchitecture},loopback={loopback},high_resolution_timer={timer.IsHighResolution}," +
+        $"timer_fallback_error={timer.FallbackError}," +
         $"wall_ms={elapsed.TotalMilliseconds:F3},process_cpu_ms={cpuTime.TotalMilliseconds:F3},stopwatch_hz={Stopwatch.Frequency}");
-    if (engine != null)
+    if (engine != null && info != null)
     {
         RenderStats stats = engine.Stats;
         Console.Error.WriteLine($"writes={stats.Writes},empty_padding_writes={stats.EmptyPaddingWrites},gaps_over_two_periods={stats.EventGapsOverTwoPeriods}," +
             $"max_event_gap_ms={stats.MaxEventGapMs:F3},render_thread_alloc_bytes={stats.RenderThreadAllocatedBytes},clock_samples={stats.ClockSamples}," +
             $"first_clock_position={stats.FirstClock.Position},first_clock_qpc_100ns={stats.FirstClock.Qpc100ns}," +
-            $"last_clock_position={stats.LastClock.Position},last_clock_qpc_100ns={stats.LastClock.Qpc100ns}");
+            $"last_clock_position={stats.LastClock.Position},last_clock_qpc_100ns={stats.LastClock.Qpc100ns}," +
+            $"queue_final_frames={stats.FinalQueueTargetFrames},queue_trim_reverted={stats.FinalQueueTargetFrames > info.QueueTargetFrames}");
     }
     if (bass != null)
         Console.Error.WriteLine($"bass_callback_errors={bass.CallbackErrors}");
@@ -189,16 +202,4 @@ static void ThrowIfWorkerFailed(Task? task)
 {
     if (task?.IsCompleted == true)
         task.GetAwaiter().GetResult();
-}
-
-static void WaitUntil(long target, CancellationToken cancellation)
-{
-    long remaining;
-    while ((remaining = target - Stopwatch.GetTimestamp()) > 0)
-    {
-        int waitMs = (int)Math.Ceiling(remaining * 1000d / Stopwatch.Frequency);
-        if (cancellation.WaitHandle.WaitOne(waitMs))
-            break;
-    }
-    cancellation.ThrowIfCancellationRequested();
 }

@@ -14,6 +14,9 @@ internal static class SelfTests
         (string Name, Action Test)[] tests =
         [
             ("合法な周期へ切り上げ、機器の最短・最長へ丸める", Period),
+            ("実周期の2回分を出力レートへ換算し、バッファ容量内に収める", QueueTarget),
+            ("待ちタイマーを負の100ns単位に換算し、ゼロへの丸めを防ぐ", TimerUnits),
+            ("打音要求を周期内の異なる位置に振り分け、200msの検出区間を保つ", TriggerPhases),
             ("PCMはコピーし、不正な入力と異なるレートを拒否", PcmInput),
             ("2声の混合・ゲイン・クリッピング", Mix),
             ("ブロック境界をまたぐ再生・終了・無音", Continuation),
@@ -45,8 +48,45 @@ internal static class SelfTests
         Equal(192u, SelectPeriod(48000, 48, 192, 480));
         Equal(96u, SelectPeriod(48000, 16, 48, 96));
         Equal(128u, SelectPeriod(48000, 16, 49, 135));
+        Equal(480u, SelectPeriod(48000, 480, 480, 480));
         Throws<InvalidOperationException>(() => SelectPeriod(48000, 0, 48, 480));
         Throws<InvalidOperationException>(() => SelectPeriod(48000, 16, 49, 55));
+    }
+
+    private static void QueueTarget()
+    {
+        var period = new SharedEnginePeriod(48000, 480);
+        Equal(10.0, period.Milliseconds);
+        Equal(960u, period.TwoPeriodsInFrames(48000, 1056));
+        Equal(900u, period.TwoPeriodsInFrames(48000, 900));
+        Equal(882u, period.TwoPeriodsInFrames(44100, 1056));
+        Equal(3u, new SharedEnginePeriod(44100, 1).TwoPeriodsInFrames(48000, 100));
+    }
+
+    private static void TimerUnits()
+    {
+        Equal(-1L, MeasurementTimer.RelativeDueTime(1, 1_000_000_000));
+        Equal(-1L, MeasurementTimer.RelativeDueTime(10, 100_000_000));
+        Equal(-2L, MeasurementTimer.RelativeDueTime(11, 100_000_000));
+        Equal(-10_000L, MeasurementTimer.RelativeDueTime(10_000, 10_000_000));
+        Equal(-2_500_000L, MeasurementTimer.RelativeDueTime(500_000, 2_000_000));
+    }
+
+    private static void TriggerPhases()
+    {
+        const long frequency = 10_000_000;
+        const long ticksPerMs = frequency / 1000;
+        var offsets = new HashSet<long>();
+        long previous = 0;
+        for (int i = 0; i < 20; i++)
+        {
+            long ticks = ProbeSignal.TriggerTicks(i, frequency);
+            long offset = ticks - (i + 1) * frequency / ProbeSignal.ClicksPerSecond;
+            True(offset >= 0 && offset <= 19 * ticksPerMs && offsets.Add(offset));
+            True(ticks - previous >= 225 * ticksPerMs);
+            previous = ticks;
+        }
+        Equal(20, offsets.Count);
     }
 
     private static void PcmInput()
@@ -249,6 +289,7 @@ internal static class SelfTests
 
     private static void Abi()
     {
+        Slot<Unknown>(nameof(Unknown.QueryInterface), 0);
         Slot<Unknown>(nameof(Unknown.Release), 2);
         Slot<DeviceEnumerator>(nameof(DeviceEnumerator.GetDefaultAudioEndpoint), 4);
         Slot<Device>(nameof(Device.Activate), 3);
@@ -256,6 +297,7 @@ internal static class SelfTests
         Slot<AudioClient>(nameof(AudioClient.GetMixFormat), 8);
         Slot<AudioClient>(nameof(AudioClient.GetService), 14);
         Slot<AudioClient3>(nameof(AudioClient3.GetSharedModeEnginePeriod), 18);
+        Slot<AudioClient3>(nameof(AudioClient3.GetCurrentSharedModeEnginePeriod), 19);
         Slot<AudioClient3>(nameof(AudioClient3.InitializeSharedAudioStream), 20);
         Slot<RenderClient>(nameof(RenderClient.ReleaseBuffer), 4);
         Slot<CaptureClient>(nameof(CaptureClient.GetNextPacketSize), 5);

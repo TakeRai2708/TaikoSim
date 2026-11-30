@@ -50,11 +50,23 @@ foreach ($mode in "takeaudio", "bass-shared", "bass") {
 }
 ```
 
+- 3方式とも高精度の待機タイマーを優先する。要約の `high_resolution_timer` で使用状況、`timer_fallback_error` で作成失敗時のWin32エラーを確認できる。250 msごとの発音要求には同じ0〜19 msのずれを付け、10 msなどの周期の同じ位置ばかりを測らない。
 - **内部遅延**は要約の `request_to_loopback_ms` の中央値、p95、p99、最大値を比較する。アプリ側の発音要求QPCから、ループバックのPCMが閾値を越えたサンプルのQPCまで。キャプチャ側の読み出し時刻は使わない。CSVには要求と観測を1行に記録する。`trigger_lateness_ms` は測定ツールが予定より遅れて要求を出した時間で、内部遅延の集計には入れない。発音要求が予定より25 msを超えて遅れた試行は、そこで終了コード1で中断する。未検出、余計な検出、無効な録音時刻、録音の不連続、発音拒否があれば終了コードは1。同じ音量を使い、欠損を除いて都合のよい値だけを採用しない。
 - **CPU負荷**は `--loopback` を外して別々のプロセスで測る。出力が落ち着くまで約1秒待ち、各プロセスの `process_cpu_ms / wall_ms` を比べる。これはプロセス内のCPU時間になる。Windowsのオーディオサービスを含めた比較には同条件のETWを追加する。
 - **安定性**は、比較順を交代しながら30秒を各3回、普段の負荷で30分を実行。試作は `gaps_over_two_periods` と `max_event_gap_ms` を記録する。`empty_padding_writes` はパディングなしで書いた回数であり、機器の音切れの件数には使わない。停止・再起動、出力端末の切断・再接続も確認する。
 - ループバックはWindows内部の比較。**機器から聞こえる遅延**にDAC、Bluetooth、ヘッドホンを含める場合は、発音要求と同期した基準パルスと物理出力を同じレコーダーの2chに入れて別に採る。譜面と曲の同期は本体へ接続した段階で [既存の遅延測定](../latency-check/README.md) と併用する。
 - `takeaudio ... --default-period` で標準周期との再比較ができる。`bass` / `bass-shared` は `--bass-buffer-ms N` が使える（0は本体同様に自動、共有側が短周期で開けない場合に指定値を使う）。機器、音量、周期、バッファ、Windowsのバージョン、バックグラウンド負荷を結果とともに残す。
+
+### TakeAudioの周期と先読みを確認する
+
+- `period_range_rate_hz` と `min_period_frames`、`fundamental_period_frames`、`default_period_frames`、`max_period_frames` が出力形式の許容周期。`requested_period_frames` が選んだ要求値で、`active_period_frames` と `active_period_rate_hz` は開始直後に取得した実周期。取得できない場合は実周期の欄が空になり、`period_ms` は従来の推定値を使う。初期化や取得の結果は `fallback_hresult` と `active_period_query_hresult` で確認する。
+- `--trim-queue` を付けると、取得した実周期の2回分を上限に先読みする。48 kHz・10 ms周期・1056フレームの機器なら目標は960フレーム（20 ms）。取得できないときは既定容量で再生する。パディングが一度でも空になれば、その試行中は既定容量に戻る。`queue_target_frames` と `queue_final_frames` を見て、`queue_trim_reverted=True` の試行は先読みを縮めたまま完走できなかったものとして記録する。
+
+```powershell
+dotnet run --project $probe -c Release --no-build -- takeaudio 30 --loopback --trim-queue > "takeaudio-trim.csv" 2> "takeaudio-trim-summary.txt"
+```
+
+発音要求タイマーを変更した版では、BASS共有とTakeAudioの通常・先読み短縮をすべて同じ版で測る。Windowsの [許容周期](https://learn.microsoft.com/windows/win32/api/audioclient/nf-audioclient-iaudioclient3-getsharedmodeengineperiod)、[実周期](https://learn.microsoft.com/windows/win32/api/audioclient/nf-audioclient-iaudioclient3-getcurrentsharedmodeengineperiod)、[高精度タイマー](https://learn.microsoft.com/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) のAPI仕様を参照。
 
 次の試作へ進む暫定基準は、主比較の `bass-shared` と同条件で30秒×3回すべて欠落0、TakeAudioの内部遅延p99（3回の中央値）がBASS共有のp99（3回の中央値）を1 ms超上回らないこと。30分の負荷試験で欠落・聞こえる音切れ・クラッシュが0件であることも確認する。これらは設計時に置いた目標値で、Windowsの実測によって見直す。
 

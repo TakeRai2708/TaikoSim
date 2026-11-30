@@ -1,17 +1,40 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using static TakeAudio.WasapiNative;
 
 namespace TakeAudio;
 
+public readonly record struct SharedPeriodRange(
+    int SampleRate, uint DefaultFrames, uint FundamentalFrames, uint MinimumFrames, uint MaximumFrames, uint RequestedFrames);
+
+public readonly record struct SharedEnginePeriod(int SampleRate, uint Frames)
+{
+    public double Milliseconds => Frames * 1000d / SampleRate;
+
+    // 測ったエンジン周期を、実際に書く形式のフレーム数に換算する。
+    internal uint TwoPeriodsInFrames(int renderRate, uint capacity)
+    {
+        ulong frames = (2UL * Frames * (uint)renderRate + (uint)SampleRate - 1) / (uint)SampleRate;
+        return (uint)Math.Min(capacity, frames);
+    }
+}
+
 public sealed record OutputInfo(
     string EndpointId, int SampleRate, int Channels, int BitsPerSample, int BufferFrames,
     double PeriodMs, double ReportedStreamLatencyMs, int? LowLatencyFallbackHResult,
-    bool UsingAudioClient3, bool MmcssActive, ulong ClockFrequency);
+    bool UsingAudioClient3, bool MmcssActive, ulong ClockFrequency)
+{
+    public SharedPeriodRange? PeriodRange { get; init; }
+    public SharedEnginePeriod? ActivePeriod { get; init; }
+    public int ActivePeriodHResult { get; init; }
+    public int QueueTargetFrames { get; init; }
+}
 
 public readonly record struct RenderStats(
     long Writes, long EmptyPaddingWrites, long EventGapsOverTwoPeriods, double MaxEventGapMs,
-    long ClockSamples, ClockSample FirstClock, ClockSample LastClock, long RenderThreadAllocatedBytes);
+    long ClockSamples, ClockSample FirstClock, ClockSample LastClock, long RenderThreadAllocatedBytes,
+    uint FinalQueueTargetFrames);
 
 public sealed class WasapiEngine
 {
@@ -29,7 +52,7 @@ public sealed class WasapiEngine
         Volatile.Read(ref mixer)?.TryPlay(clip, gain, loop, marker) ?? false;
 
     // 専用スレッドで1回だけ呼ぶ。COMの生成、使用、解放をすべてここで行う。
-    public void Run(CancellationToken cancellationToken, bool lowLatency = true)
+    public void Run(CancellationToken cancellationToken, bool lowLatency = true, bool trimQueue = false)
     {
         if (Interlocked.Exchange(ref started, 1) != 0)
             throw new InvalidOperationException("同じ出力インスタンスは再起動できません。");
@@ -39,7 +62,7 @@ public sealed class WasapiEngine
             if (!OperatingSystem.IsWindowsVersionAtLeast(10))
                 throw new PlatformNotSupportedException("Windows 10 以降が必要です。");
 
-            RunCore(cancellationToken, lowLatency);
+            RunCore(cancellationToken, lowLatency, trimQueue);
         }
         catch (Exception error)
         {
@@ -53,7 +76,7 @@ public sealed class WasapiEngine
     }
 
     [SupportedOSPlatform("windows10.0")]
-    private unsafe void RunCore(CancellationToken cancellation, bool lowLatency)
+    private unsafe void RunCore(CancellationToken cancellation, bool lowLatency, bool trimQueue)
     {
         cancellation.ThrowIfCancellationRequested();
         using var audioEvent = new AutoResetEvent(false);
@@ -67,11 +90,13 @@ public sealed class WasapiEngine
             Guid iid;
             string endpointId = GetEndpointId(device);
             int? fallback = null;
-            uint selectedPeriod = 0;
+            SharedPeriodRange? periodRange = null;
+            bool usingAudioClient3 = false;
             if (lowLatency)
             {
-                int result = TryInitializeLowLatency(device, &client, &mixFormat, &selectedPeriod);
-                if (result < 0)
+                int result = TryInitializeLowLatency(device, &client, &mixFormat, out periodRange);
+                usingAudioClient3 = result >= 0;
+                if (!usingAudioClient3)
                 {
                     fallback = result;
                     CoTaskMemFree(mixFormat);
@@ -117,19 +142,30 @@ public sealed class WasapiEngine
             RenderClient* render = Table<RenderClient>(renderer);
             Check(render->GetBuffer(renderer, capacity, &buffer), "初回 GetBuffer");
             Check(render->ReleaseBuffer(renderer, capacity, Silent), "初回 ReleaseBuffer");
-            double periodMs = selectedPeriod > 0 ? selectedPeriod * 1000d / format.Rate : defaultPeriod / 10000d;
-
             cancellation.ThrowIfCancellationRequested();
             uint taskIndex = 0;
             mmcss = AvSetMmThreadCharacteristics("Pro Audio", &taskIndex);
             Check(audio->Start(client), "IAudioClient.Start");
             streamStarted = true;
+            SharedEnginePeriod? activePeriod = ReadActivePeriod(client, out int activePeriodResult);
+            double estimatedPeriodMs = usingAudioClient3 && periodRange is { } range
+                ? range.RequestedFrames * 1000d / range.SampleRate : defaultPeriod / 10000d;
+            double periodMs = activePeriod?.Milliseconds ?? estimatedPeriodMs;
+            uint queueTarget = trimQueue && activePeriod is { } period
+                ? period.TwoPeriodsInFrames(format.Rate, capacity) : capacity;
+
             Volatile.Write(ref mixer, pcm);
             ready.SetResult(new OutputInfo(endpointId, format.Rate, format.Channels,
                 format.BlockAlign * 8 / format.Channels, (int)capacity, periodMs,
-                latency / 10000d, fallback, selectedPeriod > 0, mmcss != 0, clockFrequency));
+                latency / 10000d, fallback, usingAudioClient3, mmcss != 0, clockFrequency)
+            {
+                PeriodRange = periodRange,
+                ActivePeriod = activePeriod,
+                ActivePeriodHResult = activePeriodResult,
+                QueueTargetFrames = (int)queueTarget,
+            });
 
-            RenderLoop(events, client, renderer, clock, capacity, periodMs, format, pcm, scratch);
+            RenderLoop(events, client, renderer, clock, capacity, queueTarget, periodMs, format, pcm, scratch);
         }
         finally
         {
@@ -148,8 +184,9 @@ public sealed class WasapiEngine
         }
     }
 
-    private static unsafe int TryInitializeLowLatency(nint device, nint* client, nint* format, uint* selectedPeriod)
+    private static unsafe int TryInitializeLowLatency(nint device, nint* client, nint* format, out SharedPeriodRange? range)
     {
+        range = null;
         Guid iid = AudioClient3Id;
         int result = Table<Device>(device)->Activate(device, &iid, InProcServer, 0, client);
         if (result < 0)
@@ -166,15 +203,39 @@ public sealed class WasapiEngine
         if (result < 0)
             return result;
 
-        uint period = SelectPeriod(ReadEndpointFormat(*format).Rate, fundamental, min, max);
-        result = audio3->InitializeSharedAudioStream(*client, EventCallback, period, *format, null);
-        if (result >= 0)
-            *selectedPeriod = period;
-        return result;
+        int sampleRate = ReadEndpointFormat(*format).Rate;
+        uint period = SelectPeriod(sampleRate, fundamental, min, max);
+        range = new SharedPeriodRange(sampleRate, standard, fundamental, min, max, period);
+        return audio3->InitializeSharedAudioStream(*client, EventCallback, period, *format, null);
+    }
+
+    private static unsafe SharedEnginePeriod? ReadActivePeriod(nint client, out int result)
+    {
+        Guid iid = AudioClient3Id;
+        nint audio3 = 0, format = 0;
+        result = Table<Unknown>(client)->QueryInterface(client, &iid, &audio3);
+        if (result < 0)
+            return null;
+
+        try
+        {
+            uint frames;
+            result = Table<AudioClient3>(audio3)->GetCurrentSharedModeEnginePeriod(audio3, &format, &frames);
+            if (result < 0 || format == 0 || frames == 0)
+                return null;
+            // 周期の換算にはWindowsのエンジン形式のレートを使う。
+            int sampleRate = BinaryPrimitives.ReadInt32LittleEndian(new ReadOnlySpan<byte>((void*)(format + 4), 4));
+            return sampleRate > 0 ? new SharedEnginePeriod(sampleRate, frames) : null;
+        }
+        finally
+        {
+            CoTaskMemFree(format);
+            Release(audio3);
+        }
     }
 
     private unsafe void RenderLoop(WaitHandle[] events, nint client, nint renderer, nint clock,
-        uint capacity, double periodMs, EndpointFormat format, PcmMixer pcm, float[] scratch)
+        uint capacity, uint queueTarget, double periodMs, EndpointFormat format, PcmMixer pcm, float[] scratch)
     {
         AudioClient* audio = Table<AudioClient>(client);
         RenderClient* render = Table<RenderClient>(renderer);
@@ -206,11 +267,15 @@ public sealed class WasapiEngine
             Check(audio->GetCurrentPadding(client, &padding), "GetCurrentPadding");
             if (padding > capacity)
                 throw new InvalidOperationException("WASAPI のパディングがバッファ長を超えました。");
-            uint frames = capacity - padding;
-            if (frames == 0)
-                continue;
             if (padding == 0)
+            {
                 empty++;
+                // 2周期分の余裕で足りなければ、この試行の残りは通常の容量に戻す。
+                queueTarget = capacity;
+            }
+            if (padding >= queueTarget)
+                continue;
+            uint frames = queueTarget - padding;
 
             ulong position, qpc;
             int clockResult = timer->GetPosition(clock, &position, &qpc);
@@ -245,6 +310,6 @@ public sealed class WasapiEngine
         }
 
         Stats = new RenderStats(writes, empty, late, maxGap, clockSamples, firstClock, lastClock,
-            GC.GetAllocatedBytesForCurrentThread() - allocationStart);
+            GC.GetAllocatedBytesForCurrentThread() - allocationStart, queueTarget);
     }
 }

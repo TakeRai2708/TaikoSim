@@ -100,7 +100,8 @@ internal static unsafe partial class WasapiNative
     [StructLayout(LayoutKind.Sequential)]
     internal struct Unknown
     {
-        private nint queryInterface, addRef;
+        internal delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int> QueryInterface;
+        private nint addRef;
         internal delegate* unmanaged[Stdcall]<nint, uint> Release;
     }
 
@@ -145,7 +146,7 @@ internal static unsafe partial class WasapiNative
         private AudioClient audioClient;
         private nint isOffloadCapable, setClientProperties, getBufferSizeLimits;
         internal delegate* unmanaged[Stdcall]<nint, nint, uint*, uint*, uint*, uint*, int> GetSharedModeEnginePeriod;
-        private nint getCurrentSharedModeEnginePeriod;
+        internal delegate* unmanaged[Stdcall]<nint, nint*, uint*, int> GetCurrentSharedModeEnginePeriod;
         internal delegate* unmanaged[Stdcall]<nint, uint, uint, nint, Guid*, int> InitializeSharedAudioStream;
     }
 

@@ -321,7 +321,8 @@ Windows実機での描画・入力・音声、Native AOT publishは未確認。
 基点：codex/takeaudio-prototype 3036036
 実測：ループバックp50/p99はTakeAudio 38.122/43.119ms、BASS共有 36.589/38.849ms、BASS通常 45.857/47.635ms。TakeAudioのp99はBASS共有より4.270ms高い。
 出力：TakeAudioはIAudioClient3で10ms周期、48kHz、1056フレーム。BASS共有の実周期と、TakeAudioの周期範囲・基本刻みは初回ログにない。
-次の調査：WASAPIの許容周期と初期化後の実周期、測定ツールの起床遅れを記録して3回ずつ比較する。無録音CPU、負荷時の実際の音切れ、物理出力遅延、Windows Native AOTは未確認。
+対策：PDCA-20261130-06で許容周期・開始時の実周期をログ化し、発音要求用タイマーと要求時刻のずらし方を全方式で統一。先読みを2周期分に抑える実験経路を追加。
+次の調査：Windowsで許容周期とタイマー使用状況を確認し、BASS共有・TakeAudio標準・先読み短縮を再測定する。無録音CPU、負荷時の実際の音切れ、物理出力遅延、Windows Native AOTは未確認。
 
 [TEST-RECORD-20261130] record-check が現行 LocalSession API でコンパイルできない（2026-11-30）
 状態：基点の別worktreeと試作ブランチで再現。
