@@ -3,6 +3,8 @@
 This file is for any AI (Claude, ChatGPT / Codex, etc.) that picks up work on TakeTaikoSimulator.
 Read all of it before you start.
 
+**Required development workflow (2026-11-30): read [PDCA-DEVELOPMENT.md](PDCA-DEVELOPMENT.md) and [PDCA-LOG.md](PDCA-LOG.md) before every development task.** Follow Plan → Do → Check → Act, perform all feasible verification yourself, repeat improvements when tests fail, and record the evidence, remaining limitations and next Plan for the next AI. This workflow does not override the Git/release permission rules below.
+
 **Also read `KNOWN-ISSUES.txt` before working; update it when investigation or verification changes.**
 
 **Also read `TAIKONAUTS-SPEC.md`.**
