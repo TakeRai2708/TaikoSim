@@ -28,6 +28,23 @@ namespace TakeTaikoSimulator.Input
 
         public static bool IsKeySetDonPressed(int keySet) => IsKeySetPressed(DrumPart.LeftDon, keySet) || IsKeySetPressed(DrumPart.RightDon, keySet);
 
+        // 演奏・演奏オプションで、押されたキーを同じプレイヤーの太鼓に割り当てる。
+        internal static bool TryGetDrumPart(KeyboardKey key, int player, out DrumPart part)
+        {
+            int offset = TakeTaikoSimulator.Scenes.LocalSession.KeySets[player] * 4;
+            for (int i = 0; i < 4; i++)
+            {
+                if (ConfigManager.Key.DrumKeys.TryGetValue((DrumPart)(i + offset), out List<KeyboardKey>? keys) && keys.Contains(key))
+                {
+                    part = (DrumPart)i;
+                    return true;
+                }
+            }
+
+            part = default;
+            return false;
+        }
+
         // ドン(左面か右面)が押された瞬間か
         public static bool IsDonPressed()
         {

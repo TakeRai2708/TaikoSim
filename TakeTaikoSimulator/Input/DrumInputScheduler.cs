@@ -54,9 +54,9 @@ namespace TakeTaikoSimulator.Input
             pending.Enqueue(new ScheduledDrumHit(item, judgeMs, ModeName(mode), limitTo60));
         }
 
-        public void ProcessReady(double gameMs, Action<ScheduledDrumHit> onHit)
+        public void ProcessReady(double gameMs, Action<ScheduledDrumHit> onHit, int maxHits = int.MaxValue)
         {
-            while (pending.Count > 0 && pending.Peek().JudgeGameMs <= gameMs + 0.00001)
+            while (maxHits-- > 0 && pending.Count > 0 && pending.Peek().JudgeGameMs <= gameMs + 0.00001)
             {
                 onHit(pending.Dequeue());
             }

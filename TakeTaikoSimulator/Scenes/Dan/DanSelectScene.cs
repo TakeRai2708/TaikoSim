@@ -186,6 +186,7 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Exit()
         {
+            options.CloseNow();
             chara.Dispose();
             foreach (Texture2D t in plates.Values) if (t.Id != 0) Raylib.UnloadTexture(t);
             plates.Clear();
@@ -215,7 +216,9 @@ namespace TakeTaikoSimulator.Scenes
             sceneTime += dt;
             UpdateIntroSounds();
             slideTime += dt;
+            bool optionsWasOpen = options.IsOpen;
             options.Update(dt);
+            if (optionsWasOpen && !options.IsOpen) return;
             if (!IntroDone) return;   // 入りの演出の間は操作できない
             if (!bgmStarted && bgm != null)
             {

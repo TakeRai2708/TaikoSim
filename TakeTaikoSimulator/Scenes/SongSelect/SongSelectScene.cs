@@ -654,6 +654,9 @@ namespace TakeTaikoSimulator.Scenes
                 || list.Deciding || flipTime >= 0f || SongList.IsScanning) skipGesture.Reset();
             PreloadListText();
             preview.Update(dt);
+            bool optionsWasOpen = options.IsOpen;
+            if (optionsWasOpen && InputManager.IsSystemPressed(SystemAction.QuickOption) && !options.IsTyping)
+                options.Close();
             options.Update(dt);
             if (returnTime >= 0f)
             {
@@ -732,12 +735,8 @@ namespace TakeTaikoSimulator.Scenes
                 UpdateSearchInput();
                 return;
             }
-            if (options.IsOpen)
-            {
-                // オプションの板が開いている間は、板の方でキーを受け取る(カッ・ドン・↑↓←→・数字)。F2 で閉じる
-                if (InputManager.IsSystemPressed(SystemAction.QuickOption) && !options.IsTyping) options.Close();
-                return;
-            }
+            // 閉じ終わったフレームも、板に向けた入力を後ろの選曲画面で使わない。
+            if (optionsWasOpen || options.IsOpen) return;
             DiscardTypedChars();
 
             if (danPick) { UpdateDanPick(); return; }

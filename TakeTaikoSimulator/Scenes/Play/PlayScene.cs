@@ -372,8 +372,6 @@ namespace TakeTaikoSimulator.Scenes
         // ドン・カッの音
         private SoundEffect? donSound;
         private SoundEffect? kaSound;
-        private const string DonSoundFile = "Sound/Taiko/0.Taiko/don.ogg";
-        private const string KaSoundFile = "Sound/Taiko/0.Taiko/ka.ogg";
 
         // 判定の文字の画像(150×150 が縦に3つ：良・可・不可)
         private const string JudgeImage = "Image/04.EnsoGame/Judge.png";
@@ -561,8 +559,7 @@ namespace TakeTaikoSimulator.Scenes
             // ドン・カッは1つずつだけ持って、叩くたびに前の音を切って頭から鳴らし直す(OpenTaiko の CSound と同じ)
             //   重ねて鳴らすと、連打で前の音の余韻が全部残って、音が厚く濁ってしまうため
             //   音色は演奏オプションで選んだもの(無ければスキンの音。Audio/HitSounds.cs)
-            donSound = SoundEffect.Load(HitSounds.DonPath ?? Path.Combine(skin, DonSoundFile), out _, 1);
-            kaSound = SoundEffect.Load(HitSounds.KaPath ?? Path.Combine(skin, KaSoundFile), out _, 1);
+            (donSound, kaSound) = HitSounds.LoadPair(ConfigManager.Game.HitSound);
             balloonSound = SoundEffect.Load(Path.Combine(skin, BalloonSoundFile), out _);
 
             // 演奏後の音・コンボの声は重ならないので、重ねる数は少しでよい
@@ -1500,24 +1497,8 @@ namespace TakeTaikoSimulator.Scenes
             diagnostics.Enabled = showDiagnostics || DebugLog.Active;
         }
 
-        // キー → 叩く場所。叩くキーに登録されていなければ false
-        // 同じキーが2か所に登録されていたら、DrumPart の並びが上の方を使う(KeyConfig の決まりと同じ)
-        private bool TryGetDrumPart(KeyboardKey key, out DrumPart part)
-        {
-            // 叩くたびに配列や LINQ を作らないように、0〜3 を数字で回す
-            int keySetOffset = LocalSession.KeySets[localPlay ? localPlayer : LocalSession.MenuPlayer] * 4;
-            for (int i = 0; i < 4; i++)
-            {
-                DrumPart candidate = (DrumPart)i;
-                if (ConfigManager.Key.DrumKeys.TryGetValue((DrumPart)(i + keySetOffset), out List<KeyboardKey>? keys) && keys.Contains(key))
-                {
-                    part = candidate;
-                    return true;
-                }
-            }
-            part = default;
-            return false;
-        }
+        private bool TryGetDrumPart(KeyboardKey key, out DrumPart part) =>
+            InputManager.TryGetDrumPart(key, localPlay ? localPlayer : LocalSession.MenuPlayer, out part);
 
         // 不可の幅を過ぎた音符を見逃し(不可)にする
         private void ProcessMisses(double gameMs)
