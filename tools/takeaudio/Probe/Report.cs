@@ -6,8 +6,22 @@ internal sealed class Trigger(PlaybackMarker? marker)
 {
     internal PlaybackMarker? Marker { get; } = marker;
     internal long TargetTicks;
-    internal long RequestTicks;
+    internal long RequestTicks { get; private set; }
     internal bool Queued;
+
+    internal void RecordRequest(long ticks, int number)
+    {
+        const int maximumDelayMs = 25;
+        long lateTicks = ticks - TargetTicks;
+        if (lateTicks > Stopwatch.Frequency * maximumDelayMs / 1000)
+        {
+            double delayMs = lateTicks * 1000d / Stopwatch.Frequency;
+            throw new InvalidOperationException(
+                $"打音要求 {number} が予定より {delayMs:F2} ms 遅れました。この試行は無効です。");
+        }
+
+        RequestTicks = ticks;
+    }
 }
 
 internal static class Report

@@ -25,6 +25,8 @@ internal static class SelfTests
             ("float 5.1の前方2chへの出力と、PCM16モノラルへの変換", ConvertFormat),
             ("2つのバックエンドに渡す合成音が同じPCM", Signal),
             ("ループバック打音検出とパケット内の100ns時刻", Detection),
+            ("再生とループバックの機器IDが異なるか不明なら拒否", EndpointMatch),
+            ("打音要求は25msまで受理し、超過時に試行を無効化", TriggerTiming),
             ("COM vtable の継承とスロット配置", Abi),
         ];
 
@@ -222,6 +224,27 @@ internal static class SelfTests
         detector.Add(MemoryMarshal.AsBytes(pcm), new EndpointFormat(Rate, 1, 2, false), 12_500_000);
         True(detector.Onsets.SequenceEqual(new ulong[] { 10_000_416, 12_500_208 }));
         Equal(10_000_000UL, Report.ToQpc100ns(Stopwatch.Frequency));
+    }
+
+    private static void EndpointMatch()
+    {
+        LoopbackRecorder.ValidateEndpoint("{ABC}", "{abc}");
+        Throws<InvalidOperationException>(() => LoopbackRecorder.ValidateEndpoint(null, "{abc}"));
+        Throws<InvalidOperationException>(() => LoopbackRecorder.ValidateEndpoint(" ", "{abc}"));
+        Throws<InvalidOperationException>(() => LoopbackRecorder.ValidateEndpoint("{xyz}", "{abc}"));
+    }
+
+    private static void TriggerTiming()
+    {
+        var trigger = new Trigger(null) { TargetTicks = Stopwatch.Frequency };
+        long lastAllowed = trigger.TargetTicks + Stopwatch.Frequency * 25 / 1000;
+        trigger.RecordRequest(trigger.TargetTicks, 1);
+        Equal(trigger.TargetTicks, trigger.RequestTicks);
+        trigger.RecordRequest(lastAllowed, 2);
+        Equal(lastAllowed, trigger.RequestTicks);
+        Throws<InvalidOperationException>(() => trigger.RecordRequest(lastAllowed + 1, 3));
+        Throws<InvalidOperationException>(() => trigger.RecordRequest(trigger.TargetTicks + Stopwatch.Frequency, 4));
+        Equal(lastAllowed, trigger.RequestTicks);
     }
 
     private static void Abi()

@@ -135,7 +135,7 @@ static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, i
 
             Trigger trigger = timings[i];
             trigger.TargetTicks = target;
-            trigger.RequestTicks = Stopwatch.GetTimestamp();
+            trigger.RecordRequest(Stopwatch.GetTimestamp(), i + 1);
             trigger.Queued = engine != null ? engine.TryPlay(click!, marker: trigger.Marker) : bass!.TryClick();
         }
         WaitUntil(start + (seconds * 2L + 1) * Stopwatch.Frequency / 2, cancellation);

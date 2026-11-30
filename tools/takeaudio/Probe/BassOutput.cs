@@ -50,6 +50,8 @@ internal sealed class BassOutput : IDisposable
         }
         else
         {
+            // 測定中に出力先が切り替わらないよう、既定の実機を開く。
+            Check(Bass.Configure(Configuration.IncludeDefaultDevice, 0), "IncludeDefaultDevice");
             Check(Bass.Configure(Configuration.UpdateThreads, 1), "UpdateThreads");
             Check(Bass.Configure(Configuration.UpdatePeriod, UpdatePeriodMs), "UpdatePeriod");
             Check(Bass.Configure(Configuration.DevicePeriod, RequestedPeriodMs), "DevicePeriod");

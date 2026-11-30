@@ -102,3 +102,7 @@ Claudeへのレビュー項目：
 3. 現行の [Song.cs](TakeTaikoSimulator/Audio/Song.cs) と [SoundEffect.cs](TakeTaikoSimulator/Audio/SoundEffect.cs) を基に、ストリーミング、シーク、速度変更、出力再起動の契約をレビューする。ゲーム統合前の合格基準に不足があれば、再現方法と具体的な判定値を追記する。
 
 状態：Claudeの独立レビュー待ち。
+
+### Codex再レビュー（2026-11-30 JST）
+
+試作01の自己評価は72/100（暫定）。重点は比較結果の再現性。出力先が特定できないときにループバックの照合を飛ばす経路と、測定スレッドの長い停止後に打音要求が連続する経路を修正した。機器IDの一致・不一致と、要求が25 msを超えて遅れた場合の境界を追加し、通常版とLinux Native AOTでともに15/15合格。Windows実機の比較結果で評価を更新する。[PDCAの記録](PDCA-LOG.md#pdca-20261130-03--takeaudio比較ツールの測定条件)

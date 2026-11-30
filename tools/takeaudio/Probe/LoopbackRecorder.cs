@@ -39,9 +39,7 @@ internal sealed class LoopbackRecorder(int expectedClicks)
         try
         {
             OpenDefaultRenderEndpoint(&enumerator, &device);
-            string endpoint = GetEndpointId(device);
-            if (expectedEndpoint != null && !string.Equals(endpoint, expectedEndpoint, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"再生と録音のエンドポイントが異なります（{expectedEndpoint} / {endpoint}）。");
+            ValidateEndpoint(expectedEndpoint, GetEndpointId(device));
 
             Guid iid = AudioClientId;
             Check(Table<Device>(device)->Activate(device, &iid, InProcServer, 0, &client), "ループバック Activate");
@@ -68,6 +66,14 @@ internal sealed class LoopbackRecorder(int expectedClicks)
             Release(enumerator);
             CoUninitialize();
         }
+    }
+
+    internal static void ValidateEndpoint(string? playbackEndpoint, string captureEndpoint)
+    {
+        if (string.IsNullOrWhiteSpace(playbackEndpoint)
+            || !string.Equals(playbackEndpoint, captureEndpoint, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"再生と録音が同じ機器か確認できません（再生: {playbackEndpoint ?? "ID不明"}、録音: {captureEndpoint}）。");
     }
 
     private unsafe void ReadPackets(nint capture, EndpointFormat pcm, WaitHandle[] events, CancellationToken cancellation)
