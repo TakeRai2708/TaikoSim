@@ -484,6 +484,7 @@ namespace TakeTaikoSimulator.Scenes
             LoadHitSounds();
             PrepareJudge();
             PreloadPlayImages();
+            PlayEffects.PrepareComboMilestoneText();
             chara.Load(IsDan);
             Restart();
             if (isTraining && course != null) trainingTimeline = new TrainingTimeline(course);
@@ -1743,7 +1744,7 @@ namespace TakeTaikoSimulator.Scenes
             // スコア・ゲージを先に足してから、分岐の数を数える(条件 s が新しいスコアを見るように)
             stats.ApplyJudge(note, result, branches.GaugeBranch(note));
             branches.OnJudge(note, result);
-            effects.SetCombo(combo);
+            effects.SetCombo(combo, announceMilestone: true);
             chara.OnJudge(judge == Judge.Bad, combo, note.IsGoGo, stats.IsClear, stats.IsMax);
 
             // コンボの声(50・100…コンボになった瞬間。OpenTaiko と同じく、切れてからまた届けばまた鳴る)
@@ -1948,7 +1949,7 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.End(PerfSection.PlayHud, t);
 
             t = DebugLog.Begin();
-            effects.DrawFront(); // ゴーゴー開始の火花
+            effects.DrawFront(); // ゴーゴー開始の火花・コンボの節目
             DebugLog.End(PerfSection.PlayEffects, t);
 
             t = DebugLog.Begin();

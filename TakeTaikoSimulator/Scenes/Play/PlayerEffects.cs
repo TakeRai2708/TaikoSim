@@ -73,6 +73,11 @@ namespace TakeTaikoSimulator.Scenes
         private static readonly float[] ComboScale = { 1f, 1f, 0.8f };
         private const float ComboTextX = 405, ComboTextY = 448;
         private const int MinShownCombo = 10;                 // これ以上で出す(OpenTaiko の初期値)
+        // 節目の札はレーンの上、連打・風船と魂ゲージの札の間に出す。
+        private const float ComboMilestoneX = 1024f, ComboMilestoneY = 154f;
+        private const float ComboMilestoneFontSize = 38f, ComboMilestoneHeight = 58f;
+        private const float ComboMilestoneSeconds = 1.2f;
+        private const float ComboMilestoneInSeconds = 0.12f, ComboMilestoneOutSeconds = 0.24f;
         // コンボの数字のキラキラ(OpenTaiko の showComboEffect と同じ。TaikøNauts の動画でも50コンボの銀の数字から光っていた)
         //   0〜35 の36段(1段16ms)で1周。まんなか(0〜12段)→ 右(8〜22段)→ 左(17〜31段)の順に、少しずつ上がりながら光る
         private const int ComboSparkleFrom = 50;
@@ -159,6 +164,8 @@ namespace TakeTaikoSimulator.Scenes
         private int combo = 0;
         private float comboBumpTime = 99f;
         private float comboSparkleTime = 0f;
+        private string? comboMilestoneText;
+        private float comboMilestoneAge;
 
         private bool goGo = false;
         private float goGoTime = 0f;    // ゴーゴーが始まってからの時間
@@ -214,6 +221,7 @@ namespace TakeTaikoSimulator.Scenes
             Array.Clear(drumLight);
             combo = 0;
             comboBumpTime = 99f;
+            comboMilestoneText = null;
             goGo = false;
             goGoTime = 0f;
             splashTime = -1f;
@@ -271,12 +279,23 @@ namespace TakeTaikoSimulator.Scenes
 
         public float GetRollHeat(Note note) => rollHeat.TryGetValue(note, out RollHeat? heat) ? heat.Level / 100f : 0f;
 
-        // コンボの数が変わった(増えたときだけ数字がぴょこっと伸びる)
-        public void SetCombo(int value)
+        // 判定で節目に届いたときだけ札を出す。段位の曲間でコンボを引き継ぐときは出さない。
+        public void SetCombo(int value, bool announceMilestone = false)
         {
-            if (value > combo) comboBumpTime = 0f;
+            if (value > combo)
+            {
+                comboBumpTime = 0f;
+                if (announceMilestone && (value == 50 || (value >= 100 && value % 100 == 0)))
+                {
+                    comboMilestoneText = $"{value} コンボ";
+                    comboMilestoneAge = 0f;
+                }
+            }
             combo = value;
         }
+
+        public static void PrepareComboMilestoneText() =>
+            FontManager.PreloadSkinMain(["0123456789 コンボ"]);
 
         // ゴーゴー中か(毎フレーム)。始まった瞬間に火花を出す
         public void SetGoGo(bool active)
@@ -324,6 +343,11 @@ namespace TakeTaikoSimulator.Scenes
 
             comboBumpTime += dt;
             comboSparkleTime = (comboSparkleTime + dt) % (ComboSparkleStep * ComboSparkleSteps);
+            if (comboMilestoneText != null)
+            {
+                comboMilestoneAge += dt;
+                if (comboMilestoneAge >= ComboMilestoneSeconds) comboMilestoneText = null;
+            }
             if (goGo) goGoTime += dt;
 
             if (splashTime >= 0f)
@@ -521,10 +545,11 @@ namespace TakeTaikoSimulator.Scenes
             DrawCombo();
         }
 
-        // 一番上：ゴーゴー開始の火花
+        // 手前：ゴーゴー開始の火花とコンボの節目
         public void DrawFront()
         {
             DrawGoGoSplash();
+            DrawComboMilestone();
         }
 
         // ----- レーンの光(80ms そのまま、150ms で消える。加算合成で薄く) -----
@@ -674,6 +699,24 @@ namespace TakeTaikoSimulator.Scenes
             Rectangle source = new Rectangle(0, frame * frameHeight, texture.Width, frameHeight);
             Rectangle dest = new Rectangle(MiniTaikoX, MiniTaikoY, texture.Width, frameHeight);
             Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, alpha));
+        }
+
+        private void DrawComboMilestone()
+        {
+            if (comboMilestoneText is not string text) return;
+
+            float enter = Math.Min(1f, comboMilestoneAge / ComboMilestoneInSeconds);
+            float exit = Math.Max(0f, 1f - (ComboMilestoneSeconds - comboMilestoneAge) / ComboMilestoneOutSeconds);
+            float alpha = (0.35f + 0.65f * enter) * (1f - exit);
+            float y = ComboMilestoneY + 10f * (1f - enter) * (1f - enter) - 10f * exit;
+            Rectangle ink = FontManager.MeasureSkinMainInk(text, ComboMilestoneFontSize);
+            float width = ink.Width + 44f;
+            Rectangle plate = new(ComboMilestoneX - width / 2f, y - ComboMilestoneHeight / 2f,
+                width, ComboMilestoneHeight);
+            SmoothShapes.Rectangle(plate, 20f, Raylib.ColorAlpha(new Color(32, 17, 31, 255), alpha * 0.94f));
+            SmoothShapes.Border(plate, 20f, 2f, Raylib.ColorAlpha(new Color(255, 167, 201, 255), alpha * 0.86f));
+            FontManager.DrawSkinMainOutlined(text, ComboMilestoneX - ink.X - ink.Width / 2f, y - ink.Y - ink.Height / 2f,
+                ComboMilestoneFontSize, Raylib.ColorAlpha(new Color(255, 239, 247, 255), alpha), Color.Blank, 0f);
         }
 
         // ----- コンボ数(ミニ太鼓の中) -----
