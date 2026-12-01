@@ -5,6 +5,7 @@ using TakeTaikoSimulator.Audio;
 using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.Input;
+using TakeTaikoSimulator.Scenes;
 
 namespace TakeTaikoSimulator.UI
 {
@@ -92,16 +93,16 @@ namespace TakeTaikoSimulator.UI
             public bool Wrap = true;   // Choice で、端まで行ったら反対の端に回るか
         }
 
-        private static GameConfig Cfg => TakeTaikoSimulator.Scenes.LocalSession.OptionsContext ?? ConfigManager.Game;
+        private static GameConfig Cfg => LocalSession.OptionsContext ?? ConfigManager.Game;
 
         // 変えた値を保存する
         //   1人プレイ：いつもの設定に保存（今遊んでいる人のデータにも書かれる）
         //   2人プレイ：その人のデータの設定にだけ保存（11/12 たけらい「プレイヤーデータごとに設定」）
         private static void SaveOptions()
         {
-            if (TakeTaikoSimulator.Scenes.LocalSession.OptionsContext is not GameConfig own) { ConfigManager.SaveAll(); return; }
-            int side = TakeTaikoSimulator.Scenes.LocalSession.MenuPlayer;
-            PlayerSettings.Save(TakeTaikoSimulator.Scenes.LocalSession.Profiles[side], own);
+            if (LocalSession.OptionsContext is not GameConfig own) { ConfigManager.SaveAll(); return; }
+            int side = LocalSession.MenuPlayer;
+            PlayerSettings.Save(LocalSession.Profiles[side], own);
         }
 
         // 11/12 たけらい：並びは TaikøNauts の板に合わせた（1ページ目 8個、2ページ目 4個）
@@ -169,6 +170,12 @@ namespace TakeTaikoSimulator.UI
         private bool editSelectAll, editInvalid;
         private float caretTimer;
 
+        private enum OptionAction { None, Select, Decrease, Increase, Up, Down, PreviousPage, NextPage }
+        private bool keyboardUsed;
+        private int soundGeneration = -1, soundSkin = -1;
+        private string? soundKey;
+        private SoundEffect? optionDon, optionKa;
+
         // ===== 開く・閉じる =====
 
         public void Open()
@@ -181,6 +188,7 @@ namespace TakeTaikoSimulator.UI
             editRow = -1;
             caretTimer = 0f;
             autoNoticeAge = -1f;
+            EnsureOptionSounds();
             MenuSounds.Option();
         }
 
@@ -196,7 +204,8 @@ namespace TakeTaikoSimulator.UI
         public void CloseNow()
         {
             if (!IsOpen) return;
-            FinishEdit();
+            Close();
+            ReleaseOptionSounds();
             IsOpen = false;
             openTime = closeTime = -1f;
         }
@@ -206,58 +215,158 @@ namespace TakeTaikoSimulator.UI
         public void Update(float dt)
         {
             if (!IsOpen) return;
+            keyboardUsed = false;
             float step = Math.Min(dt, 1f / 30f);
             caretTimer += dt;
             if (autoNoticeAge >= 0f) autoNoticeAge += dt;
-            HitSounds.Update(dt); // 音色の試し聞きのカッ
+
             if (Closing)
             {
                 closeTime += step;
-                if (CloseDone) { IsOpen = false; openTime = closeTime = -1f; }
+                if (CloseDone) CloseNow();
                 return;
             }
+
             openTime += step;
-            if (TakeTaikoSimulator.Game.IsSettingsOpen) { DiscardTypedChars(); return; }
-
-            if (editRow >= 0) { UpdateEdit(); return; }
-
-            // 数字キーを打ったら、数字の項目に直接入力を始める
-            int c = Raylib.GetCharPressed();
-            while (c > 0)
+            if (!Opened || Game.IsSettingsOpen)
             {
-                if (!NoTyping(items[cursor].Kind) && (char.IsAsciiDigit((char)c) || (c == '.' && items[cursor].Kind == Kind.HiSpeed)))
+                while (Raylib.GetKeyPressed() != 0) { }
+                DiscardTypedChars();
+                return;
+            }
+
+            UpdateKeyboard();
+        }
+
+        private void UpdateKeyboard()
+        {
+            OptionAction action = ReadAction(LocalSession.MenuPlayer);
+            if (editRow >= 0)
+            {
+                UpdateEdit();
+                return;
+            }
+
+            if (action != OptionAction.None)
+            {
+                DiscardTypedChars();
+                ApplyAction(action);
+                return;
+            }
+
+            int c;
+            while ((c = Raylib.GetCharPressed()) > 0)
+            {
+                if (!NoTyping(items[cursor].Kind)
+                    && (char.IsAsciiDigit((char)c) || (c == '.' && items[cursor].Kind == Kind.HiSpeed)))
                 {
-                    BeginEdit(cursor, selectAll: false);
-                    editText = ((char)c).ToString();
+                    if (editRow < 0)
+                    {
+                        BeginEdit(cursor, selectAll: false);
+                        editText = "";
+                    }
+                    if (editText.Length < 8) editText += (char)c;
                 }
-                c = Raylib.GetCharPressed();
             }
             if (editRow >= 0) return;
 
-            bool left = InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPressed(KeyboardKey.Left);
-            bool right = InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPressed(KeyboardKey.Right);
-            if (left) Change(cursor, -1);
-            if (right) Change(cursor, +1);
+            if (Raylib.IsKeyPressedRepeat(KeyboardKey.Left)) ApplyAction(OptionAction.Decrease);
+            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.Right)) ApplyAction(OptionAction.Increase);
+            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.Up)) ApplyAction(OptionAction.Up);
+            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.Down)) ApplyAction(OptionAction.Down);
+            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.PageUp)) ApplyAction(OptionAction.PreviousPage);
+            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.PageDown)) ApplyAction(OptionAction.NextPage);
+        }
 
-            if (KeyPressed(KeyboardKey.Up)) { cursor = NextRow(cursor, -1); MenuSounds.Ka(); }
-            if (KeyPressed(KeyboardKey.Down)) { cursor = NextRow(cursor, +1); MenuSounds.Ka(); }
-            // PageUp・PageDown：ページを変える
-            if (PageCount > 1 && (KeyPressed(KeyboardKey.PageDown) || KeyPressed(KeyboardKey.PageUp)))
+        // 同じ入力ポーリングでドンとカッが来たら、先に届いた有効な1打だけ使う。
+        private static OptionAction ReadAction(int player)
+        {
+            OptionAction first = OptionAction.None;
+            int key;
+            while ((key = Raylib.GetKeyPressed()) != 0)
             {
-                int page = (Page + (KeyPressed(KeyboardKey.PageDown) ? 1 : PageCount - 1)) % PageCount;
-                cursor = NextRow(page * PageRows - 1 < 0 ? items.Length - 1 : page * PageRows - 1, +1);
-                MenuSounds.Ka();
+                if (first != OptionAction.None) continue;
+                KeyboardKey pressed = (KeyboardKey)key;
+                if (InputManager.TryGetDrumPart(pressed, player, out DrumPart part))
+                    first = KeyConfig.IsDon(part) ? OptionAction.Select
+                        : part == DrumPart.LeftKa ? OptionAction.Decrease : OptionAction.Increase;
+                else
+                    first = pressed switch
+                    {
+                        KeyboardKey.Enter or KeyboardKey.KpEnter => OptionAction.Select,
+                        KeyboardKey.Left => OptionAction.Decrease,
+                        KeyboardKey.Right => OptionAction.Increase,
+                        KeyboardKey.Up => OptionAction.Up,
+                        KeyboardKey.Down => OptionAction.Down,
+                        KeyboardKey.PageUp => OptionAction.PreviousPage,
+                        KeyboardKey.PageDown => OptionAction.NextPage,
+                        _ => OptionAction.None,
+                    };
             }
+            return first;
+        }
 
-            bool decide = InputManager.IsDonPressed() || EnterPressed();
-            if (decide && Opened)
+        private void ApplyAction(OptionAction action)
+        {
+            keyboardUsed = true;
+            switch (action)
             {
-                MenuSounds.Don();
-                // 次の選べる項目へ（ページの最後なら次のページへ）。もう後ろに無ければ閉じる
-                int next = NextRow(cursor, +1);
-                if (next > cursor) cursor = next;
-                else Close();
+                case OptionAction.Select:
+                    PlayOptionSound(don: true);
+                    // 次の項目。もう後ろに無ければ閉じる。
+                    int next = NextRow(cursor, +1);
+                    if (next > cursor) cursor = next;
+                    else Close();
+                    break;
+                case OptionAction.Decrease:
+                case OptionAction.Increase:
+                    Change(cursor, action == OptionAction.Decrease ? -1 : +1);
+                    break;
+                case OptionAction.Up:
+                case OptionAction.Down:
+                    cursor = NextRow(cursor, action == OptionAction.Up ? -1 : +1);
+                    PlayOptionSound(don: false);
+                    break;
+                case OptionAction.PreviousPage:
+                case OptionAction.NextPage:
+                    if (PageCount <= 1) break;
+                    int page = (Page + (action == OptionAction.NextPage ? 1 : PageCount - 1)) % PageCount;
+                    cursor = NextRow((page * PageRows + items.Length - 1) % items.Length, +1);
+                    PlayOptionSound(don: false);
+                    break;
             }
+        }
+
+        private void EnsureOptionSounds()
+        {
+            string key = Cfg.HitSound;
+            if (soundGeneration == AudioManager.Generation && soundSkin == SkinManager.Generation && soundKey == key) return;
+            ReleaseOptionSounds();
+            (optionDon, optionKa) = HitSounds.LoadPair(key);
+            soundGeneration = AudioManager.Generation;
+            soundSkin = SkinManager.Generation;
+            soundKey = key;
+        }
+
+        private void ReleaseOptionSounds()
+        {
+            // 出力を作り直した時は、古いハンドルを別の音が使っていることがある。
+            if (soundGeneration == AudioManager.Generation)
+            {
+                optionDon?.Dispose();
+                optionKa?.Dispose();
+            }
+            optionDon = optionKa = null;
+            soundGeneration = -1;
+        }
+
+        private void PlayOptionSound(bool don)
+        {
+            EnsureOptionSounds();
+            optionDon?.Stop();
+            optionKa?.Stop();
+            SoundConfig sound = ConfigManager.Sound;
+            (don ? optionDon : optionKa)?.Play((float)sound.GetFinalVolume(sound.SeVolume));
         }
 
         // 値を1段変える(dir：-1 で左、+1 で右)
@@ -282,14 +391,10 @@ namespace TakeTaikoSimulator.UI
                 }
                 case Kind.HitSound:
                 {
-                    // 一覧をぐるっと回る。変えたら「ドン → カッ」を1回ずつ鳴らす(カッの音は鳴らさない)
                     var list = HitSounds.List;
-                    int next = ((HitSounds.List.FindIndex(e => e.Key == Cfg.HitSound) + dir) % list.Count + list.Count) % list.Count;
+                    int next = (HitSounds.FindIndex(Cfg.HitSound) + dir + list.Count) % list.Count;
                     Cfg.HitSound = list[next].Key;
-                    SaveOptions();
-                    ConfigManager.Game.HitSound = Cfg.HitSound;
-                    HitSounds.PlayPreview();
-                    return;
+                    break;
                 }
                 case Kind.HiSpeed:
                 {
@@ -322,7 +427,7 @@ namespace TakeTaikoSimulator.UI
             if (Cfg.AutoPlay && !autoBefore) autoNoticeAge = 0f;
             else if (!Cfg.AutoPlay) autoNoticeAge = -1f;
             SaveOptions();
-            MenuSounds.Ka();
+            PlayOptionSound(don: false);
         }
 
         // ===== 数字の直接入力 =====
@@ -441,7 +546,7 @@ namespace TakeTaikoSimulator.UI
             if (!IsOpen) return;
             float px = PanelX, py = PanelTop + SlideY();
             // 開いたクリックを「板の外を押した」と二重処理しない。移動中の板もクリックさせない。
-            bool input = active && !Closing && Opened;
+            bool input = active && !Closing && Opened && !keyboardUsed;
             Vector2 mouse = Screen.GetMousePosition();
             bool pressed = input && Raylib.IsMouseButtonPressed(MouseButton.Left);
 
@@ -455,7 +560,7 @@ namespace TakeTaikoSimulator.UI
 
             // ----- 左上の 1P の印と「演奏オプション」 -----
             Rectangle mark = Offset(SideMark, panel);
-            int side = TakeTaikoSimulator.Scenes.LocalSession.MenuPlayer;
+            int side = LocalSession.MenuPlayer;
             if (!MenuSkin.Part(Folder + "PlayerSide.png", new Rectangle(side * 64, 0, 64, 64), mark, Color.White))
             {
                 SmoothShapes.Circle(new Vector2(mark.X + mark.Width / 2f, mark.Y + mark.Height / 2f), mark.Width / 2f - 2f, side == 0 ? new Color(232, 72, 58, 255) : Color.SkyBlue);
@@ -536,7 +641,7 @@ namespace TakeTaikoSimulator.UI
                 {
                     FinishEdit();
                     cursor = i;
-                    MenuSounds.Ka();
+                    PlayOptionSound(don: false);
                 }
             }
 

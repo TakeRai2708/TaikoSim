@@ -70,26 +70,25 @@ try
 }
 finally { File.Delete(path); }
 
-// 0.5倍でも実時間の60Hz枠は16.67ms。通常1倍の動作も変わらないことを確かめる。
+// 低速でも打鍵時刻の間隔を広げず、同じフレームの入力は全部処理する。
 foreach (double rate in new[] { 0.5, 0.7, 1.0 })
 {
     var scheduler = new DrumInputScheduler();
     var results = new List<ScheduledDrumHit>();
     var input = new DrumInputEvent(DrumPart.LeftDon, KeyboardKey.D, 0, 0, null);
-    scheduler.Enqueue(input, InputTimingMode.HighPrecision, true, rate);
-    scheduler.Enqueue(input, InputTimingMode.HighPrecision, true, rate);
-    scheduler.ProcessReady(100, results.Add);
-    Check(results.Count == 2, "打鍵を落とさない");
-    Near((results[1].JudgeGameMs - results[0].JudgeGameMs) / rate, 1000.0 / 60, "60打制限の実時間");
-    scheduler.Reset(); results.Clear();
-    scheduler.Enqueue(input with { EventGameMs = 1 }, InputTimingMode.Compatible60Hz, false, rate);
-    scheduler.ProcessReady(0, results.Add);
-    Check(results.Count == 0, "入力の予定時刻より前は判定しない");
-    scheduler.ProcessReady(100, results.Add);
-    Near(results[0].JudgeGameMs, 1000.0 / 60 * rate, "60Hz互換の譜面時刻");
-    scheduler.Enqueue(input, InputTimingMode.HighPrecision, true, rate);
+    for (int i = 0; i < 70; i++)
+        scheduler.Enqueue(input with { EventGameMs = i * rate, CollectedAt = i });
+    scheduler.Enqueue(input with { EventGameMs = 50 * rate, CollectedAt = 70 });
+    scheduler.Process(results.Add);
+    Check(results.Count == 71 && results.Select(hit => hit.Input.CollectedAt).SequenceEqual(Enumerable.Range(0, 71).Select(i => (long)i)),
+        "60打を超える入力を同じフレームで順番どおり処理する");
+    Near(results[69].JudgeGameMs / rate, 69, "高速な打鍵の時刻をずらさない");
+    Near(results[70].JudgeGameMs / rate, 69, "時刻が逆転しても判定順を保つ");
+    scheduler.Enqueue(input);
     scheduler.Reset();
-    Check(scheduler.PendingCount == 0, "一時停止時に待機打鍵を消せる");
+    results.Clear();
+    scheduler.Process(results.Add);
+    Check(results.Count == 0, "一時停止時に待機打鍵を消せる");
 }
 Console.WriteLine($"PASS: {passed} checks (TJA measures, boundaries, speed, input timing)");
 

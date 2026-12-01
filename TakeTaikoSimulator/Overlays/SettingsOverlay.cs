@@ -590,7 +590,7 @@ namespace TakeTaikoSimulator.Overlays
 
             SubHeader("演奏中のキー");
             game.DebugPlayKeys = CheckboxRow("デバッグ用のキーを使う", game.DebugPlayKeys);
-            NoteRow("F3 デバッグ表示・F6 入力判定・F7 60打制限・F8 入力診断・F10 見た目（段位道場の F3 は別）");
+            NoteRow("F3 デバッグ表示・F8 入力診断・F10 見た目（段位道場の F3 は別）");
 
             NoteRow("このカテゴリを隠すには、もう一度 d・e・b・u・g と打つか、上の「設定」を7回クリック");
         }
@@ -1570,10 +1570,18 @@ namespace TakeTaikoSimulator.Overlays
         {
             SubHeader("プリセット");
             PresetConfig p = ConfigManager.Presets;
-            int chosen = DropdownRow("audioPreset", "音の出力のプリセット", p.AudioLabels(), p.AudioActive);
-            HelpTip("出力方式・バッファ・ASIO の機器・音オフセット・譜面オフセットを、3つまで覚えておけます。選んでいる間に変えた値は、そのプリセットに入ります（イヤホン用・スピーカー用など）");
-            if (chosen != p.AudioActive) SwitchAudioPreset(chosen);
-            PresetNameButton(1, PresetConfig.Label(p.Audio[p.AudioActive].Name, p.AudioActive));
+            if (InPlay)
+            {
+                DisabledRow("音の出力のプリセット", PresetConfig.Label(p.Audio[p.AudioActive].Name, p.AudioActive));
+                HelpTip(InPlayNote);
+            }
+            else
+            {
+                int chosen = DropdownRow("audioPreset", "音の出力のプリセット", p.AudioLabels(), p.AudioActive);
+                HelpTip("出力方式・バッファ・ASIO の機器・音オフセット・譜面オフセットを、3つまで覚えておけます。選んでいる間に変えた値は、そのプリセットに入ります（イヤホン用・スピーカー用など）");
+                if (chosen != p.AudioActive) SwitchAudioPreset(chosen);
+                PresetNameButton(1, PresetConfig.Label(p.Audio[p.AudioActive].Name, p.AudioActive));
+            }
             SubHeader("音量");   // 音量は、プリセットとは別のカードに（プリセットには入らない）
         }
 

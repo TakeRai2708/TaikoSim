@@ -55,9 +55,9 @@ public sealed class LocalDifficultyScene(SongEntry song) : Scene
         PuchiChara.DrawPlayers("songSelect");
         if (optionPlayer >= 0)
         {
-            LocalSession.WithOptions(optionPlayer, () => options.Update(dt));
             if (InputManager.IsSystemPressed(SystemAction.QuickOption))
                 LocalSession.WithOptions(optionPlayer, options.Close);
+            LocalSession.WithOptions(optionPlayer, () => options.Update(dt));
             if (!options.IsOpen) optionPlayer = -1;
             return;
         }

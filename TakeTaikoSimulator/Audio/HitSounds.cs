@@ -136,76 +136,20 @@ namespace TakeTaikoSimulator.Audio
             return null;
         }
 
-        // 今選んでいる音色の番号(見つからなければ 0 = スキン)
-        public static int SelectedIndex
+        // 無効な選択や片側だけの音色は、演奏・演奏オプションともスキンの音で補う。
+        internal static int FindIndex(string? key) =>
+            Math.Max(0, List.FindIndex(entry => entry.Key.Equals(key, StringComparison.OrdinalIgnoreCase)));
+
+        internal static (SoundEffect? Don, SoundEffect? Ka) LoadPair(string? key)
         {
-            get
-            {
-                string key = ConfigManager.Game.HitSound ?? "";
-                int index = List.FindIndex(e => e.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-                return Math.Max(0, index);
-            }
+            var list = List;
+            Entry selected = list[FindIndex(key)];
+            string? don = Existing(selected.Don) ?? list[0].Don;
+            string? ka = Existing(selected.Ka) ?? list[0].Ka;
+            return (don == null ? null : SoundEffect.Load(don, out _, 1),
+                    ka == null ? null : SoundEffect.Load(ka, out _, 1));
         }
 
-        public static Entry Selected => List[SelectedIndex];
-
-        // ドン・カッのファイル(選んだ音色に無ければ、スキンの音)
-        public static string? DonPath => Exists(Selected.Don) ?? Exists(List[0].Don);
-        public static string? KaPath => Exists(Selected.Ka) ?? Exists(List[0].Ka);
-
-        private static string? Exists(string? path) => path != null && File.Exists(path) ? path : null;
-
-        // ===== 試し聞き(演奏オプションで音色を変えたとき：ドン → 0.15秒あとにカッ) =====
-        //   11/19 たけらい「演奏画面と鳴り方が同じじゃない。たくさん押すと重なる。最初のドンがちゃんと出ない」：
-        //   ・演奏画面(PlayScene)と同じく、ドン・カッそれぞれ重ねて鳴らせる数を 1 にした(新しい音が前の音を止める)
-        //   ・前は音色を変えるたびに、その場で読み込んで、その場で鳴らしていた。
-        //     読み込みと同じフレームで鳴らすと最初のドンがちゃんと出ないことがあったので、
-        //     読み込んだ音は音色ごとに取っておき、鳴らすのは次のフレーム(Update)にした
-        private const float PreviewKaDelay = 0.15f;
-        private static readonly Dictionary<string, (SoundEffect? Don, SoundEffect? Ka)> previews = new();
-        private static int previewAudio = -1;
-        private static (SoundEffect? Don, SoundEffect? Ka) current;
-        private static bool donPending;
-        private static float kaTimer = -1f;
-
-        public static void PlayPreview()
-        {
-            // 出力方式を作り直したら、前の音は使えないので捨てる(古い番号は別の音に使われているかもしれないので Dispose しない)
-            if (previewAudio != AudioManager.Generation)
-            {
-                previews.Clear();
-                previewAudio = AudioManager.Generation;
-            }
-
-            Entry e = Selected;
-            if (!previews.TryGetValue(e.Key, out current))
-            {
-                current = (DonPath is string d ? SoundEffect.Load(d, out _, 1) : null,
-                           KaPath is string k ? SoundEffect.Load(k, out _, 1) : null);
-                previews[e.Key] = current;
-            }
-
-            // 連打したときは、前のカッを止めて、新しいドンからやり直す
-            foreach (var p in previews.Values) p.Ka?.Stop();
-            donPending = true;
-            kaTimer = -1f;
-        }
-
-        // 毎フレーム(ドンは次のフレームで、カッは 0.15 秒あとに鳴らす)
-        public static void Update(float dt)
-        {
-            if (donPending)
-            {
-                donPending = false;
-                current.Don?.Play(Volume);
-                kaTimer = PreviewKaDelay;
-                return;
-            }
-            if (kaTimer < 0f) return;
-            kaTimer -= dt;
-            if (kaTimer < 0f) current.Ka?.Play(Volume);
-        }
-
-        private static float Volume => (float)ConfigManager.Sound.GetFinalVolume(ConfigManager.Sound.SeVolume);
+        private static string? Existing(string? path) => path != null && File.Exists(path) ? path : null;
     }
 }

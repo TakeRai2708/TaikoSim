@@ -34,51 +34,64 @@ public sealed record OutputInfo(
 public readonly record struct RenderStats(
     long Writes, long EmptyPaddingWrites, long EventGapsOverTwoPeriods, double MaxEventGapMs,
     long ClockSamples, ClockSample FirstClock, ClockSample LastClock, long RenderThreadAllocatedBytes,
-    uint FinalQueueTargetFrames);
+    uint FinalQueueTargetFrames, long ClippedSamples);
 
 public sealed class WasapiEngine
 {
     private readonly TaskCompletionSource<OutputInfo> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<Exception?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private PcmMixer? mixer;
     private int started;
 
     public Task<OutputInfo> Ready => ready.Task;
 
+    // 終了時に完了する。通常停止なら null、出力障害なら例外を返す。
+    public Task<Exception?> Completion => completion.Task;
+
     // 計測値は Run が戻ってから読む。
     public RenderStats Stats { get; private set; }
 
-    // marker は1回の再生要求につき1個。終了時に未処理の要求は破棄する。
+    // true は要求を受理したことを示す。書き込みの成否を知る場合は、要求ごとに marker を渡す。
     public bool TryPlay(PcmClip clip, float gain = 1f, bool loop = false, PlaybackMarker? marker = null) =>
         Volatile.Read(ref mixer)?.TryPlay(clip, gain, loop, marker) ?? false;
 
     // 専用スレッドで1回だけ呼ぶ。COMの生成、使用、解放をすべてここで行う。
-    public void Run(CancellationToken cancellationToken, bool lowLatency = true, bool trimQueue = false)
+    public void Run(CancellationToken cancellationToken, bool lowLatency = true, bool trimQueue = false, float outputGain = 1f)
     {
         if (Interlocked.Exchange(ref started, 1) != 0)
             throw new InvalidOperationException("同じ出力インスタンスは再起動できません。");
 
+        Exception? failure = null;
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!float.IsFinite(outputGain) || outputGain is < 0f or > 1f)
+                throw new ArgumentOutOfRangeException(nameof(outputGain));
             if (!OperatingSystem.IsWindowsVersionAtLeast(10))
                 throw new PlatformNotSupportedException("Windows 10 以降が必要です。");
 
-            RunCore(cancellationToken, lowLatency, trimQueue);
+            RunCore(cancellationToken, lowLatency, trimQueue, outputGain);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            ready.TrySetCanceled(cancellationToken);
+            throw;
         }
         catch (Exception error)
         {
+            failure = error;
             ready.TrySetException(error);
             throw;
         }
         finally
         {
-            Volatile.Write(ref mixer, null);
+            completion.SetResult(failure);
         }
     }
 
     [SupportedOSPlatform("windows10.0")]
-    private unsafe void RunCore(CancellationToken cancellation, bool lowLatency, bool trimQueue)
+    private unsafe void RunCore(CancellationToken cancellation, bool lowLatency, bool trimQueue, float outputGain)
     {
-        cancellation.ThrowIfCancellationRequested();
         using var audioEvent = new AutoResetEvent(false);
         WaitHandle[] events = [cancellation.WaitHandle, audioEvent];
         Check(CoInitializeEx(0, 0), "CoInitializeEx (MTA)");
@@ -136,7 +149,7 @@ public sealed class WasapiEngine
             if (clockFrequency == 0)
                 throw new InvalidOperationException("WASAPI のクロック周波数が無効です。");
 
-            var pcm = new PcmMixer(format.Rate);
+            var pcm = new PcmMixer(format.Rate, outputGain: outputGain);
             float[] scratch = new float[checked((int)capacity * 2)];
             byte* buffer;
             RenderClient* render = Table<RenderClient>(renderer);
@@ -169,6 +182,7 @@ public sealed class WasapiEngine
         }
         finally
         {
+            Interlocked.Exchange(ref mixer, null)?.Close();
             if (streamStarted)
                 Table<AudioClient>(client)->Stop(client);
             if (mmcss != 0)
@@ -240,7 +254,7 @@ public sealed class WasapiEngine
         AudioClient* audio = Table<AudioClient>(client);
         RenderClient* render = Table<RenderClient>(renderer);
         AudioClock* timer = Table<AudioClock>(clock);
-        long submitted = capacity, writes = 0, empty = 0, late = 0, clockSamples = 0;
+        long submitted = capacity, writes = 0, empty = 0, late = 0, clockSamples = 0, clippedSamples = 0;
         long lastWake = 0;
         double maxGap = 0;
         ClockSample firstClock = default, lastClock = default;
@@ -290,7 +304,7 @@ public sealed class WasapiEngine
             }
 
             Span<float> stereo = scratch.AsSpan(0, checked((int)frames * 2));
-            pcm.Render(stereo, submitted, sample);
+            int clipped = pcm.Render(stereo, submitted, sample);
 
             byte* buffer;
             int byteCount = checked((int)frames * format.BlockAlign);
@@ -305,11 +319,13 @@ public sealed class WasapiEngine
             {
                 Check(render->ReleaseBuffer(renderer, frames, flags), "ReleaseBuffer");
             }
+            pcm.CommitRender();
+            clippedSamples += clipped;
             submitted += frames;
             writes++;
         }
 
         Stats = new RenderStats(writes, empty, late, maxGap, clockSamples, firstClock, lastClock,
-            GC.GetAllocatedBytesForCurrentThread() - allocationStart, queueTarget);
+            GC.GetAllocatedBytesForCurrentThread() - allocationStart, queueTarget, clippedSamples);
     }
 }

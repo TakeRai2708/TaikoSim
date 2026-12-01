@@ -18,7 +18,10 @@ internal static class SelfTests
             ("待ちタイマーを負の100ns単位に換算し、ゼロへの丸めを防ぐ", TimerUnits),
             ("打音要求を周期内の異なる位置に振り分け、200msの検出区間を保つ", TriggerPhases),
             ("PCMはコピーし、不正な入力と異なるレートを拒否", PcmInput),
+            ("出力初期化前の中止と設定エラーを終了通知で識別する", EngineCompletion),
             ("2声の混合・ゲイン・クリッピング", Mix),
+            ("WASAPI書き込みの確定と失敗時の打音通知", RenderCommitAndClose),
+            ("固定ゲインでミックスのクリッピングを防ぐ", MixHeadroom),
             ("ブロック境界をまたぐ再生・終了・無音", Continuation),
             ("短い音のループと同時発音上限", LoopAndVoiceLimit),
             ("満杯のキューを拒否して読み出し位置の折り返し後に再使用", QueueWrap),
@@ -27,7 +30,7 @@ internal static class SelfTests
             ("出力形式の交渉と WAVEFORMATEXTENSIBLE の検証", Format),
             ("float 5.1の前方2chへの出力と、PCM16モノラルへの変換", ConvertFormat),
             ("2つのバックエンドに渡す合成音が同じPCM", Signal),
-            ("ループバック打音検出とパケット内の100ns時刻", Detection),
+            ("PCMの打音を周波数と減衰で照合し、別音と偽ピークを除く", Detection),
             ("再生とループバックの機器IDが異なるか不明なら拒否", EndpointMatch),
             ("打音要求は25msまで受理し、超過時に試行を無効化", TriggerTiming),
             ("COM vtable の継承とスロット配置", Abi),
@@ -113,17 +116,68 @@ internal static class SelfTests
         True(mixer.TryPlay(new PcmClip(Rate, [0.75f, -0.75f]), 0.5f, false, second));
         long now = Stopwatch.GetTimestamp();
         Span<float> output = stackalloc float[2];
-        mixer.Render(output, 480, new ClockSample(100, 1000));
+        Equal(2, mixer.Render(output, 480, new ClockSample(100, 1000)));
         Samples([1, -1], output);
+        True(marker.Point == null);
+        mixer.CommitRender();
         RenderPoint first = marker.Point!.Value;
         Equal(480L, first.SubmittedFrame);
         True(now <= first.RenderTicks && first.EnqueuedTicks <= first.RenderTicks);
+        True(first.SubmittedTicks >= first.RenderTicks);
         Equal(new ClockSample(100, 1000), first.Clock);
         Equal(480L, second.Point!.Value.SubmittedFrame);
 
         True(mixer.TryPlay(new PcmClip(Rate, [0.75f, -0.75f]), 0.5f, false, null));
         mixer.Render(output, 481, default);
         Samples([0.375f, -0.375f], output);
+    }
+
+    private static void EngineCompletion()
+    {
+        var cancelled = new WasapiEngine();
+        Throws<OperationCanceledException>(() => cancelled.Run(new CancellationToken(canceled: true)));
+        True(cancelled.Ready.IsCanceled && cancelled.Completion.Result == null);
+
+        var invalid = new WasapiEngine();
+        Throws<ArgumentOutOfRangeException>(() => invalid.Run(CancellationToken.None, outputGain: float.NaN));
+        True(invalid.Ready.Exception?.InnerException is ArgumentOutOfRangeException);
+        True(invalid.Completion.Result is ArgumentOutOfRangeException);
+    }
+
+    private static void RenderCommitAndClose()
+    {
+        var mixer = new PcmMixer(Rate);
+        var clip = new PcmClip(Rate, [0.5f, -0.5f]);
+        var submitted = new PlaybackMarker();
+        var uncommitted = new PlaybackMarker();
+        var queued = new PlaybackMarker();
+        Span<float> output = stackalloc float[2];
+
+        True(mixer.TryPlay(clip, 1, false, submitted));
+        mixer.Render(output, 0, default);
+        True(submitted.Point == null && !submitted.OutputStopped);
+        mixer.CommitRender();
+        True(submitted.Point != null && !submitted.OutputStopped);
+
+        True(mixer.TryPlay(clip, 1, false, uncommitted));
+        mixer.Render(output, 1, default);
+        True(mixer.TryPlay(clip, 1, false, queued));
+        mixer.Close();
+        True(uncommitted.Point == null && uncommitted.OutputStopped);
+        True(queued.Point == null && queued.OutputStopped);
+        True(submitted.Point != null && !submitted.OutputStopped);
+        True(!mixer.TryPlay(clip, 1, false, null));
+    }
+
+    private static void MixHeadroom()
+    {
+        var mixer = new PcmMixer(Rate, outputGain: 0.5f);
+        var clip = new PcmClip(Rate, [0.75f, -0.75f]);
+        True(mixer.TryPlay(clip, 1, false, null));
+        True(mixer.TryPlay(clip, 1, false, null));
+        Span<float> output = stackalloc float[2];
+        Equal(0, mixer.Render(output, 0, default));
+        Samples([0.75f, -0.75f], output);
     }
 
     private static void Continuation()
@@ -183,10 +237,12 @@ internal static class SelfTests
         while (!first.IsCompleted || !second.IsCompleted)
         {
             mixer.Render(output, frame++, default);
+            mixer.CommitRender();
             Thread.Yield();
         }
         Task.WhenAll(first, second).GetAwaiter().GetResult();
         mixer.Render(output, frame, default);
+        mixer.CommitRender();
         True(markers.All(m => m.Point is RenderPoint point && point.EnqueuedTicks <= point.RenderTicks && !m.VoiceLimitReached));
 
         void Write(int firstIndex)
@@ -255,14 +311,46 @@ internal static class SelfTests
 
     private static void Detection()
     {
-        var detector = new OnsetDetector(4);
-        var stereo = new EndpointFormat(Rate, 2, 8, true);
-        ReadOnlySpan<float> samples = [float.NaN, 0, 0, 0, -0.30f, 0.23f, 0.4f, 0.1f];
-        detector.Add(MemoryMarshal.AsBytes(samples), stereo, 10_000_000);
-        detector.Add(MemoryMarshal.AsBytes(samples), stereo, 10_500_000);
-        ReadOnlySpan<short> pcm = [0, 20000, -12000];
-        detector.Add(MemoryMarshal.AsBytes(pcm), new EndpointFormat(Rate, 1, 2, false), 12_500_000);
-        True(detector.Onsets.SequenceEqual(new ulong[] { 10_000_416, 12_500_208 }));
+        foreach (int rate in new[] { 44100, Rate })
+        {
+            const ulong startQpc = 10_000_000;
+            var detector = new OnsetDetector(4, rate);
+            var stereo = new EndpointFormat(rate, 2, 8, true);
+            float[] click = new ProbeSignal(rate, backing: false).ToClip().Samples;
+            float[] signal = new float[rate * 2];
+            for (int i = 0; i < rate; i++)
+            {
+                float value = (float)(0.04 * Math.Sin(2 * Math.PI * ProbeSignal.BgmFrequency * i / rate));
+                signal[i * 2] = signal[i * 2 + 1] = value;
+            }
+            signal[2 * (rate / 10)] += 0.3f; // 予定外の単発ピーク
+            for (int i = 0; i < rate / 30; i++)
+                signal[2 * (rate / 4 + i)] += (float)(0.4 * Math.Sin(2 * Math.PI * 3000 * i / rate));
+            for (int i = 0; i < rate / 40; i++)
+                signal[2 * (rate / 3 + i)] += (float)(0.4 * Math.Sin(2 * Math.PI * ProbeSignal.ClickFrequency * i / rate));
+
+            int clickStart = rate / 2;
+            for (int i = 0; i < click.Length; i++) signal[2 * clickStart + i] += click[i] * 0.7f;
+            int firstCrossing = clickStart;
+            while (Math.Abs(signal[2 * firstCrossing]) < 0.16f) firstCrossing++;
+            ulong expected = startQpc + (ulong)firstCrossing * 10_000_000 / (uint)rate;
+
+            // 認識に必要な区間を複数のパケットに分けても最初の時刻を保つ。
+            for (int start = 0; start < rate; start += 113)
+            {
+                int frames = Math.Min(113, rate - start);
+                detector.Add(MemoryMarshal.AsBytes(signal.AsSpan(start * 2, frames * 2)), stereo,
+                    startQpc + (ulong)start * 10_000_000 / (uint)rate);
+            }
+            Equal(1, detector.Onsets.Length);
+            True(detector.Onsets[0] == expected || detector.Onsets[0] + 1 == expected);
+
+            short[] mono = new short[click.Length / 2];
+            for (int i = 0; i < mono.Length; i++) mono[i] = (short)Math.Round(click[2 * i] * 32768);
+            var pcm16 = new OnsetDetector(2, rate);
+            pcm16.Add(MemoryMarshal.AsBytes(mono.AsSpan()), new EndpointFormat(rate, 1, 2, false), startQpc);
+            Equal(1, pcm16.Onsets.Length);
+        }
         Equal(10_000_000UL, Report.ToQpc100ns(Stopwatch.Frequency));
     }
 

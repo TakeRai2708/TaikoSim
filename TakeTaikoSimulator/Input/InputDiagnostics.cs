@@ -44,7 +44,6 @@ namespace TakeTaikoSimulator.Input
         public double? LatestSyncErrorMs { get; private set; }
         public double? LatestOutputEstimateMs { get; private set; }
         public double? LastInputHandlingMs { get; private set; }
-        public double? LastScheduledWaitMs { get; private set; }
 
         // リスタート時に前の曲の記録が混ざらないようにする。診断ON/OFFの状態は維持。
         public void Reset()
@@ -66,7 +65,6 @@ namespace TakeTaikoSimulator.Input
             LatestSyncErrorMs = null;
             LatestOutputEstimateMs = null;
             LastInputHandlingMs = null;
-            LastScheduledWaitMs = null;
         }
 
         // 1フレームごとに呼ぶ。250msごとだけ音声関連を詳しく調べるので負荷を抑えられる。
@@ -122,7 +120,6 @@ namespace TakeTaikoSimulator.Input
         {
             // 入力をキューから取り出した時刻と、実際に判定を始めた時刻は別。
             double processingMs = Stopwatch.GetElapsedTime(processingStartedAt, processedAt).TotalMilliseconds;
-            LastScheduledWaitMs = waitMs;
             LastInputHandlingMs = processingMs;
             InputCount++;
             double relativeMs = RelativeMs(collectedAt);

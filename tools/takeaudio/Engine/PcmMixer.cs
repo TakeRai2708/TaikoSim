@@ -24,15 +24,19 @@ public sealed class PcmClip
 }
 
 public readonly record struct ClockSample(ulong Position, ulong Qpc100ns);
-public readonly record struct RenderPoint(long SubmittedFrame, long EnqueuedTicks, long RenderTicks, ClockSample Clock);
+public readonly record struct RenderPoint(long SubmittedFrame, long EnqueuedTicks, long RenderTicks, ClockSample Clock)
+{
+    public long SubmittedTicks { get; init; }
+}
 
 public sealed class PlaybackMarker
 {
     private RenderPoint point;
-    private int state; // 0: 未観測、1: ミックス済み、2: 同時発音枠の不足
+    private int state; // 0: 待機中、1: 書き込み済み、2: 同時発音枠の不足、3: 出力終了
 
     public RenderPoint? Point => Volatile.Read(ref state) == 1 ? point : null;
     public bool VoiceLimitReached => Volatile.Read(ref state) == 2;
+    public bool OutputStopped => Volatile.Read(ref state) == 3;
 
     internal void Report(RenderPoint value)
     {
@@ -41,9 +45,10 @@ public sealed class PlaybackMarker
     }
 
     internal void Reject() => Volatile.Write(ref state, 2);
+    internal void Cancel() => Volatile.Write(ref state, 3);
 }
 
-internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCapacity = 64)
+internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCapacity = 64, float outputGain = 1f)
 {
     private readonly record struct Request(PcmClip Clip, float Gain, bool Loop, PlaybackMarker? Marker, long Ticks);
 
@@ -56,9 +61,12 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
 
     private readonly Request[] queue = new Request[queueCapacity];
     private readonly Voice[] voices = new Voice[voiceCount];
+    private readonly (PlaybackMarker Marker, RenderPoint Point)[] stagedMarkers = new (PlaybackMarker, RenderPoint)[voiceCount];
     private readonly object producerLock = new();
     private int nextRead;
     private int nextWrite;
+    private int stagedCount;
+    private bool closed;
 
     // 書き込み側同士だけを同期する。音声スレッドはロックを取らない。
     internal bool TryPlay(PcmClip clip, float gain, bool loop, PlaybackMarker? marker)
@@ -72,7 +80,7 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
         lock (producerLock)
         {
             int after = (nextWrite + 1) % queue.Length;
-            if (after == Volatile.Read(ref nextRead))
+            if (closed || after == Volatile.Read(ref nextRead))
                 return false;
 
             queue[nextWrite] = new Request(clip, gain, loop, marker, Stopwatch.GetTimestamp());
@@ -81,8 +89,10 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
         }
     }
 
-    internal void Render(Span<float> output, long submittedFrame, ClockSample clock)
+    internal int Render(Span<float> output, long submittedFrame, ClockSample clock)
     {
+        if (stagedCount != 0)
+            throw new InvalidOperationException("前の音声ブロックの書き込みが確定していません。");
         // このブロックの処理量をキュー容量内に抑える。
         int write = Volatile.Read(ref nextWrite);
         // このブロックに入る要求を確定した後で時刻を取る。
@@ -104,7 +114,8 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
             }
 
             voices[slot++] = new Voice { Request = request, Active = true };
-            request.Marker?.Report(new RenderPoint(submittedFrame, request.Ticks, renderTicks, clock));
+            if (request.Marker is { } marker)
+                stagedMarkers[stagedCount++] = (marker, new RenderPoint(submittedFrame, request.Ticks, renderTicks, clock));
         }
 
         output.Clear();
@@ -136,7 +147,45 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
             }
         }
 
+        int clipped = 0;
         for (int i = 0; i < output.Length; i++)
-            output[i] = Math.Clamp(output[i], -1f, 1f);
+        {
+            float sample = output[i] * outputGain;
+            if (sample is < -1f or > 1f) clipped++;
+            output[i] = Math.Clamp(sample, -1f, 1f);
+        }
+        return clipped;
+    }
+
+    internal void CommitRender()
+    {
+        if (stagedCount == 0) return;
+        long submittedTicks = Stopwatch.GetTimestamp();
+        for (int i = 0; i < stagedCount; i++)
+        {
+            var (marker, point) = stagedMarkers[i];
+            marker.Report(point with { SubmittedTicks = submittedTicks });
+        }
+        Array.Clear(stagedMarkers, 0, stagedCount);
+        stagedCount = 0;
+    }
+
+    // 出力ループを抜けた後に呼ぶ。出力中は producerLock を取得しない。
+    internal void Close()
+    {
+        lock (producerLock)
+        {
+            closed = true;
+            while (nextRead != nextWrite)
+            {
+                queue[nextRead].Marker?.Cancel();
+                queue[nextRead] = default;
+                nextRead = (nextRead + 1) % queue.Length;
+            }
+        }
+        for (int i = 0; i < stagedCount; i++)
+            stagedMarkers[i].Marker.Cancel();
+        Array.Clear(stagedMarkers, 0, stagedCount);
+        stagedCount = 0;
     }
 }

@@ -179,14 +179,16 @@ static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, b
             $"max_event_gap_ms={stats.MaxEventGapMs:F3},render_thread_alloc_bytes={stats.RenderThreadAllocatedBytes},clock_samples={stats.ClockSamples}," +
             $"first_clock_position={stats.FirstClock.Position},first_clock_qpc_100ns={stats.FirstClock.Qpc100ns}," +
             $"last_clock_position={stats.LastClock.Position},last_clock_qpc_100ns={stats.LastClock.Qpc100ns}," +
-            $"queue_final_frames={stats.FinalQueueTargetFrames},queue_trim_reverted={stats.FinalQueueTargetFrames > info.QueueTargetFrames}");
+            $"queue_final_frames={stats.FinalQueueTargetFrames},queue_trim_reverted={stats.FinalQueueTargetFrames > info.QueueTargetFrames}," +
+            $"clipped_samples={stats.ClippedSamples}");
     }
     if (bass != null)
         Console.Error.WriteLine($"bass_callback_errors={bass.CallbackErrors}");
     if (recorder != null)
         Console.Error.WriteLine($"loopback_discontinuities={recorder.DiscontinuousPackets},loopback_invalid_timestamps={recorder.InvalidTimestamps}");
 
-    return Report.Write(timings, recorder, bass?.CallbackErrors ?? 0);
+    int result = Report.Write(timings, recorder, bass?.CallbackErrors ?? 0);
+    return engine != null && engine.Stats.ClippedSamples > 0 ? 1 : result;
 }
 
 static Task StartWorker(Action run) =>
