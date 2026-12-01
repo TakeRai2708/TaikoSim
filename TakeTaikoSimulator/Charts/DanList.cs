@@ -172,22 +172,8 @@ namespace TakeTaikoSimulator.Charts
 
         public static IEnumerable<DanCourse> AllCourses => Categories.SelectMany(c => c.Courses);
 
-        /// <summary>dan.json のパスから段位を探す(requirements.json の danClear の相手を見つけるのに使う)</summary>
-        public static DanCourse? FindByPath(string fullJsonPath)
-        {
-            if (string.IsNullOrEmpty(fullJsonPath)) return null;
-            string target = Normalize(fullJsonPath);
-            return AllCourses.FirstOrDefault(c => Normalize(c.JsonPath) == target);
-        }
-
         /// <summary>その段位が入っているカテゴリ</summary>
         public static DanCategory? CategoryOf(DanCourse course) =>
             Categories.FirstOrDefault(c => c.Courses.Contains(course));
-
-        private static string Normalize(string path)
-        {
-            try { return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar).ToLowerInvariant(); }
-            catch { return path.ToLowerInvariant(); }
-        }
     }
 }

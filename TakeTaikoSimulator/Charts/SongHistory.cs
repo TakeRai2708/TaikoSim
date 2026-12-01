@@ -157,8 +157,7 @@ namespace TakeTaikoSimulator.Charts
         }
 
         // ===== クリア記録 =====
-        //   段位の解禁条件(requirements.json の songClear / songScore / songRank / danClear)を
-        //   判定するのに要る。曲は「ファイル＋難易度」ごと、段位は dan.json ごとに、一番良い記録だけ残す。
+        //   曲は「ファイル＋難易度」ごと、段位は dan.json ごとに、一番良い記録だけ残す。
 
         /// <summary>フルパスを記録のキー(Songs フォルダからの相対パス)にする。
         /// Songs の外のファイルは、そのままのパスをキーにする</summary>
@@ -365,7 +364,7 @@ namespace TakeTaikoSimulator.Charts
     {
         public List<string> Recent { get; set; } = new();
         public List<string> Favorites { get; set; } = new();
-        // クリア記録(段位の解禁条件の判定に使う)
+        // 曲と段位のクリア記録
         public List<SongRecordEntry> Records { get; set; } = new();
         public List<DanRecordEntry> DanRecords { get; set; } = new();
         // 「最近追加された曲」から外すための、曲ごとの遊んだ回数

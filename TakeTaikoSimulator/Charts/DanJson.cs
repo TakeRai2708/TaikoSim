@@ -5,7 +5,6 @@ namespace TakeTaikoSimulator.Charts
     // 段位道場のファイルを読む。
     //   dan.def             … 段位カテゴリの目印(#TITLE・#DISABLEDCHEAT)
     //   dan.json            … 課題曲と合格条件
-    //   requirements.json   … 解禁条件(任意)
     //   ChangeEffect/*/Config.json … 曲間演出(任意)
     //
     //   どれもキーが camelCase。TakeTaikoSimulator の設定ファイル(GameConfig など)は PascalCase なので、
@@ -15,7 +14,6 @@ namespace TakeTaikoSimulator.Charts
     {
         public const string DefName = "dan.def";
         public const string JsonName = "dan.json";
-        public const string RequirementsName = "requirements.json";
         public const string ChangeEffectFolder = "ChangeEffect";
 
         // ===== dan.def =====
@@ -135,8 +133,7 @@ namespace TakeTaikoSimulator.Charts
                     }
                 }
 
-                // 任意のファイル
-                course.Requirement = ReadRequirements(Path.Combine(folder, RequirementsName));
+                // 任意の曲間演出
                 ReadChangeEffects(course);
             }
             catch (Exception ex)
@@ -173,110 +170,6 @@ namespace TakeTaikoSimulator.Charts
 
             static DanThreshold One(JsonElement e) => new(Long(e, "red", 0), Long(e, "gold", 0));
         }
-
-        // ===== requirements.json =====
-
-        /// <summary>解禁条件を読む。ファイルが無ければ null(＝条件なし＝いつでも遊べる)</summary>
-        public static DanRequirement? ReadRequirements(string path)
-        {
-            if (!File.Exists(path)) return null;
-            try
-            {
-                using JsonDocument doc = JsonDocument.Parse(ChartText.Read(path));
-                return ReadRequirement(doc.RootElement, Path.GetDirectoryName(path) ?? "");
-            }
-            catch (Exception ex)
-            {
-                // 解決できない条件は「ロックしない」(ドキュメントの決まり)。理由だけ残す
-                return new DanRequirement { Type = DanRequirementType.All, Error = $"requirements.json を読めませんでした（{ex.GetType().Name}）" };
-            }
-        }
-
-        private static DanRequirement ReadRequirement(JsonElement e, string baseFolder, int depth = 0)
-        {
-            if (e.ValueKind != JsonValueKind.Object || depth > 16)
-                return new DanRequirement { Error = "解禁条件の形式が不正か、入れ子が深すぎます" };
-
-            string typeText = Str(e, "type").Trim().ToLowerInvariant();
-            DanRequirement req = new();
-
-            switch (typeText)
-            {
-                case "all":
-                case "any":
-                    req.Type = typeText == "all" ? DanRequirementType.All : DanRequirementType.Any;
-                    if (e.TryGetProperty("conditions", out JsonElement list) && list.ValueKind == JsonValueKind.Array)
-                        foreach (JsonElement child in list.EnumerateArray())
-                            req.Children.Add(ReadRequirement(child, baseFolder, depth + 1));
-                    // 不正な子条件も残す。評価時に必ずエラーを通知して、ロックしない。
-                    if (req.Children.Count == 0) req.Error = $"{typeText} の conditions が空です";
-                    return req;
-
-                case "not":
-                    req.Type = DanRequirementType.Not;
-                    if (e.TryGetProperty("condition", out JsonElement only))
-                        req.Children.Add(ReadRequirement(only, baseFolder, depth + 1));
-                    if (req.Children.Count == 0) req.Error = "not の condition がありません";
-                    return req;
-
-                case "danclear":
-                    req.Type = DanRequirementType.DanClear;
-                    SetPath(req, e, baseFolder);
-                    if (DanClearTypes.ParseDan(Str(e, "clearType")) is { } dan) req.DanClear = dan;
-                    else req.Error = "danClear の clearType が読めません";
-                    return req;
-
-                case "songclear":
-                    req.Type = DanRequirementType.SongClear;
-                    SetPath(req, e, baseFolder);
-                    if (ParseCourse(Str(e, "course")) is { } clearCourse) req.Course = clearCourse;
-                    else req.Error = "songClear の course が読めません";
-                    req.SongClear = DanClearTypes.ParseSong(Str(e, "clearType"));
-                    if (req.SongClear == SongClearType.None) req.Error = "songClear の clearType が読めません";
-                    return req;
-
-                case "songscore":
-                    req.Type = DanRequirementType.SongScore;
-                    SetPath(req, e, baseFolder);
-                    if (ParseCourse(Str(e, "course")) is { } scoreCourse) req.Course = scoreCourse;
-                    else req.Error = "songScore の course が読めません";
-                    if (e.TryGetProperty("score", out JsonElement score) && score.ValueKind == JsonValueKind.Number && score.TryGetInt64(out long points) && points >= 0)
-                        req.Score = points;
-                    else req.Error = "songScore の score は0以上の整数で指定してください";
-                    return req;
-
-                case "songrank":
-                    req.Type = DanRequirementType.SongRank;
-                    SetPath(req, e, baseFolder);
-                    if (ParseCourse(Str(e, "course")) is { } rankCourse) req.Course = rankCourse;
-                    else req.Error = "songRank の course が読めません";
-                    if (e.TryGetProperty("rank", out JsonElement rank) && rank.ValueKind == JsonValueKind.Number && rank.TryGetInt32(out int rankValue) && rankValue is >= 1 and <= 7)
-                        req.Rank = rankValue;
-                    else req.Error = "songRank の rank は1〜7の整数で指定してください";
-                    return req;
-
-                default:
-                    return new DanRequirement { Type = DanRequirementType.All, Error = $"知らない条件の種類「{typeText}」です" };
-            }
-
-            static void SetPath(DanRequirement req, JsonElement e, string baseFolder)
-            {
-                req.Path = Str(e, "path");
-                req.FullPath = req.Path.Length > 0 ? ResolveRelative(baseFolder, req.Path) : "";
-                if (req.FullPath.Length == 0) req.Error = "path がありません";
-            }
-        }
-
-        // requirements.json の course 名(Easy / Normal / Hard / Oni / Ura)
-        private static CourseType? ParseCourse(string text) => text.Trim().ToLowerInvariant() switch
-        {
-            "easy" => CourseType.Easy,
-            "normal" => CourseType.Normal,
-            "hard" => CourseType.Hard,
-            "ura" => CourseType.Edit,
-            "oni" => CourseType.Oni,
-            _ => null,
-        };
 
         // ===== ChangeEffect =====
 

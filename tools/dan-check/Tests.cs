@@ -23,10 +23,40 @@ internal static class Tests
         TestRangeRules();
         if (shodan != null) TestDisplayed(shodan);
         TestReach();
+        TestLegacyRequirements();
 
         Console.WriteLine();
         Console.WriteLine($"→ 成功 {passed} / 失敗 {failed}");
         return failed == 0 ? 0 : 1;
+    }
+
+    private static void TestLegacyRequirements()
+    {
+        string folder = Directory.CreateTempSubdirectory("TaikoSim-Dan-").FullName;
+        try
+        {
+            string path = Path.Combine(folder, DanJson.JsonName);
+            File.WriteAllText(path, """
+                { "title": "試験段位", "danSongs": [{ "path": "song.tja", "difficulty": 3 }],
+                  "conditionGauge": { "red": 97, "gold": 100 } }
+                """);
+            File.WriteAllText(Path.Combine(folder, "requirements.json"), "{broken");
+            DanCourse course = DanJson.ReadCourse(path);
+            if (course.Playable && course.Songs.Count == 1 && course.Gauge.Red == 97 && course.Gauge.Gold == 100)
+            {
+                passed++;
+                Console.WriteLine("  OK: 旧解禁ファイルは段位の読み込みに影響しない");
+            }
+            else
+            {
+                failed++;
+                Console.WriteLine($"  NG: 旧解禁ファイルがある段位を読み込めない（{course.Error}）");
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     // 初段：全体条件（良 814/862 以上、不可 36/0 未満、連打 141/158 以上、ゲージ 97/0）

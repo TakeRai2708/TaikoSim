@@ -147,7 +147,8 @@ namespace TakeTaikoSimulator.Scenes
         private static DanCategory? Category =>
             Categories.Count == 0 ? null : Categories[Math.Clamp(categoryCursor, 0, Categories.Count - 1)];
 
-        private static List<DanCourse> Courses => Category?.Courses ?? new List<DanCourse>();
+        private static IReadOnlyList<DanCourse> Courses =>
+            Category is { } category ? category.Courses : Array.Empty<DanCourse>();
 
         private static DanCourse? Current =>
             Courses.Count == 0 ? null : Courses[Math.Clamp(courseCursor, 0, Courses.Count - 1)];
@@ -306,15 +307,6 @@ namespace TakeTaikoSimulator.Scenes
                 ShowToast(course.Error.Length > 0 ? course.Error : "この段位は遊べません");
                 return;
             }
-            bool unlocked = DanUnlock.IsUnlocked(course, out string unlockError);
-            if (unlockError.Length > 0) ShowToast(unlockError);
-            if (!unlocked)
-            {
-                MenuSounds.Ka();
-                ShowToast("まだ解禁されていません");
-                return;
-            }
-
             MenuSounds.Don();
             MenuVoice.Play(ConfirmVoice);
             confirming = course;
@@ -491,34 +483,47 @@ namespace TakeTaikoSimulator.Scenes
         //   本家は札の場所が danIndex で決まっている（x = 190 + danIndex × 68。五級＝0 … 外伝＝19 の20枠）。
         //   無い段位の枠も、うすい札で場所だけ出る（10/31 の動画：七段＝danIndex 11 が x938 で一致）。
         //   カーソルは、ある段位だけを動く（Courses は danIndex の順に並んでいる）
-        private const int SlotCount = 20;
+        private const int SlotCount = DanSelectAStyle.SlotCount;
         private void DrawTiles()
         {
-            bool fixedSlots = Courses.All(c => c.DanIndex is >= 0 and < SlotCount)
-                              && Courses.Select(c => c.DanIndex).Distinct().Count() == Courses.Count;
+            var courses = Courses;
+            Span<int> slotIndices = stackalloc int[SlotCount];
+            slotIndices.Fill(-1);
+            bool fixedSlots = true;
+            for (int i = 0; i < courses.Count; i++)
+            {
+                int slot = courses[i].DanIndex;
+                if ((uint)slot >= SlotCount || slotIndices[slot] >= 0)
+                {
+                    fixedSlots = false;
+                    break;
+                }
+                slotIndices[slot] = i;
+            }
+
             if (fixedSlots && DanSelectAStyle.Available)
             {
-                DanSelectAStyle.DrawTiles(Courses, courseCursor, introTime);
+                DanSelectAStyle.DrawTiles(courses, slotIndices, courseCursor, introTime);
                 return;
             }
             if (fixedSlots)
             {
                 for (int slot = 0; slot < SlotCount; slot++)
                 {
-                    int index = Courses.FindIndex(c => c.DanIndex == slot);
+                    int index = slotIndices[slot];
                     float x = TileX + slot * TilePitch;
                     if (index < 0) DrawEmptyTile(slot, x);
-                    else if (index != courseCursor) DrawTile(Courses[index], x, false);
+                    else if (index != courseCursor) DrawTile(courses[index], x, false);
                 }
                 // 選んでいる札は大きくなってとなりに重なるので、最後に描く
-                if (courseCursor >= 0 && courseCursor < Courses.Count)
-                    DrawTile(Courses[courseCursor], TileX + Courses[courseCursor].DanIndex * TilePitch, true);
+                if (courseCursor >= 0 && courseCursor < courses.Count)
+                    DrawTile(courses[courseCursor], TileX + courses[courseCursor].DanIndex * TilePitch, true);
                 return;
             }
 
             // danIndex が重なっている・範囲の外のときは、今までどおり左から詰めて並べる
             //   札が多すぎて画面からはみ出すときは、選んでいる札が真ん中に来るようにずらす
-            float total = Courses.Count * TilePitch;
+            float total = courses.Count * TilePitch;
             float offset = 0f;
             float maxRight = Screen.Width - 250f;   // 右上のクレジット表示のぶんを空ける
             if (TileX + total > maxRight)
@@ -527,15 +532,15 @@ namespace TakeTaikoSimulator.Scenes
                 offset = -Math.Clamp(want - TileX, 0f, TileX + total - maxRight);
             }
 
-            for (int i = 0; i < Courses.Count; i++)
+            for (int i = 0; i < courses.Count; i++)
             {
                 if (i == courseCursor) continue;
                 float x = TileX + offset + i * TilePitch;
                 if (x + TilePitch < 0 || x > Screen.Width) continue;
-                DrawTile(Courses[i], x, false);
+                DrawTile(courses[i], x, false);
             }
-            if (courseCursor >= 0 && courseCursor < Courses.Count)
-                DrawTile(Courses[courseCursor], TileX + offset + courseCursor * TilePitch, true);
+            if (courseCursor >= 0 && courseCursor < courses.Count)
+                DrawTile(courses[courseCursor], TileX + offset + courseCursor * TilePitch, true);
         }
 
         // 段位が無い枠：その色をうすくした札（字なし）
@@ -551,7 +556,7 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawTile(DanCourse course, float x, bool selected)
         {
             Color baseColor = TileColor(course.DanIndex);
-            bool usable = course.Playable && DanUnlock.IsUnlocked(course, out _);
+            bool usable = course.Playable;
             Color fill = usable ? baseColor : Raylib.ColorBrightness(baseColor, -0.45f);
 
             float w = TilePitch, h = TileHeight, y = TileY;

@@ -83,14 +83,14 @@ namespace TakeTaikoSimulator.Scenes
         /// <summary>
         /// 20枠の札。無い段位の枠も名前を出して、色を半分の明るさにする（本家：五級〜一級・玄人〜外伝がそうなっていた。色はちょうど×0.5）
         /// </summary>
-        public static void DrawTiles(List<DanCourse> courses, int cursor, float clock)
+        public static void DrawTiles(IReadOnlyList<DanCourse> courses, ReadOnlySpan<int> slotIndices, int cursor, float clock)
         {
             for (int slot = 0; slot < SlotCount; slot++)
             {
-                int index = courses.FindIndex(c => c.DanIndex == slot);
+                int index = slotIndices[slot];
                 if (index == cursor) continue;
                 DanCourse? course = index >= 0 ? courses[index] : null;
-                bool usable = course != null && course.Playable && DanUnlock.IsUnlocked(course, out _);
+                bool usable = course?.Playable == true;
                 DrawTile(slot, SlotNames[slot], TileTop, usable, false, clock);
                 if (course != null) DrawStamp(course, slot, TileTop);
             }
@@ -98,7 +98,7 @@ namespace TakeTaikoSimulator.Scenes
             if (cursor >= 0 && cursor < courses.Count && courses[cursor].DanIndex is >= 0 and < SlotCount)
             {
                 DanCourse course = courses[cursor];
-                bool usable = course.Playable && DanUnlock.IsUnlocked(course, out _);
+                bool usable = course.Playable;
                 DrawTile(course.DanIndex, SlotNames[course.DanIndex], TileTop + SelectedDrop, usable, true, clock);
                 DrawStamp(course, course.DanIndex, TileTop + SelectedDrop);
                 DrawArrows(course.DanIndex, clock);

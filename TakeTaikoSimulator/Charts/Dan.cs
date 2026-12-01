@@ -106,65 +106,14 @@ namespace TakeTaikoSimulator.Charts
         public int[] NoteCounts { get; set; } = new int[3];
     }
 
-    // 曲1つのクリア種別。上ほど高い(高い記録は低い条件も満たす)
+    // 曲1つのクリア種別。数値が大きいほど上位。
     public enum SongClearType { None = 0, Cleared = 1, FullCombo = 2, AllPerfect = 3 }
 
     // 段位の合否
     public enum DanResultType { None = 0, Failed = 1, Red = 2, Gold = 3 }
 
     // 段位のクリア記録。赤/金 と フルコン/全良 の2軸で持つ
-    //   ドキュメントいわく「より高いクリア種別の記録は、より低いクリア条件も満たす」。
-    //   RedFullCombo と GoldClear のどちらが上かは書かれていないので、
-    //   TakeTaikoSimulator は「金かどうか」と「コンボの種別」の両方を満たしていれば合格、とする。
-    public readonly record struct DanClearRecord(bool Gold, SongClearType Combo)
-    {
-        public bool Satisfies(DanClearRecord need) => (Gold || !need.Gold) && Combo >= need.Combo;
-    }
-
-    public static class DanClearTypes
-    {
-        // requirements.json の songClear 用
-        public static SongClearType ParseSong(string? text) => (text ?? "").Trim().ToLowerInvariant() switch
-        {
-            "cleared" => SongClearType.Cleared,
-            "fullcombo" => SongClearType.FullCombo,
-            "allperfect" => SongClearType.AllPerfect,
-            _ => SongClearType.None,
-        };
-
-        // requirements.json の danClear 用。赤/金 と コンボ種別 に分解する
-        public static DanClearRecord? ParseDan(string? text) => (text ?? "").Trim().ToLowerInvariant() switch
-        {
-            "redclear" => new DanClearRecord(false, SongClearType.Cleared),
-            "goldclear" => new DanClearRecord(true, SongClearType.Cleared),
-            "redfullcombo" => new DanClearRecord(false, SongClearType.FullCombo),
-            "goldfullcombo" => new DanClearRecord(true, SongClearType.FullCombo),
-            "redallperfect" => new DanClearRecord(false, SongClearType.AllPerfect),
-            "goldallperfect" => new DanClearRecord(true, SongClearType.AllPerfect),
-            _ => null,
-        };
-    }
-
-    // 解禁条件(requirements.json)
-    public enum DanRequirementType { All, Any, Not, DanClear, SongClear, SongScore, SongRank }
-
-    public sealed class DanRequirement
-    {
-        public DanRequirementType Type { get; set; }
-        public List<DanRequirement> Children { get; } = new();   // all / any / not の中身
-
-        public string Path { get; set; } = "";                   // requirements.json からの相対パス
-        public string FullPath { get; set; } = "";
-        public CourseType Course { get; set; } = CourseType.Oni;
-        public SongClearType SongClear { get; set; }
-        public DanClearRecord DanClear { get; set; }
-        public long Score { get; set; }
-        public int Rank { get; set; }
-
-        /// <summary>読めなかった・解決できなかった条件。
-        /// ドキュメントいわく、この場合は「ロックせず、エラー通知を出す」</summary>
-        public string Error { get; set; } = "";
-    }
+    public readonly record struct DanClearRecord(bool Gold, SongClearType Combo);
 
     // 曲間演出(ChangeEffect/[名前]/Config.json)
     public sealed class DanChangeEffect
@@ -221,7 +170,6 @@ namespace TakeTaikoSimulator.Charts
         public bool HasGoldGauge => Gauge.Gold > 0;
 
         public List<DanExam> Exams { get; } = new();
-        public DanRequirement? Requirement { get; set; }          // requirements.json(任意)
         public List<DanChangeEffect> ChangeEffects { get; } = new();
 
         /// <summary>読み込みに失敗した理由。空でなければ段位選択画面に出す</summary>

@@ -59,16 +59,11 @@ namespace TakeTaikoSimulator.Audio
         // ミキサー(WASAPI / ASIO のときだけ。0 なら BASS に直接鳴らしてもらう)
         public static int Mixer { get; private set; } = 0;
 
-        // 共有出力では、打音を曲の先読みバッファに並べず、同じ機器の共有出力へ直接渡す。
-        // 準備できない場合は、今までどおり曲と同じミキサーを使う。
-        public static bool SharedEffectsUseSamples { get; private set; }
-        public static double SharedEffectsLatencyEstimateMs { get; private set; }
+        // BASS / DirectSound は、曲にミキサーを使う場合も効果音をサンプルで直接鳴らす。
+        internal static bool UseDirectEffectSamples => bassMixerMode;
 
         // ためた音を足していく間隔(ms)。BASS / DirectSound のとき
         private const int UpdatePeriodMs = 5;
-
-        // 共有の効果音用。機器側の最小単位に合わせて、実際の長さは切り上げられる。
-        private const int SharedEffectsBufferMs = 5;
 
         // ===== 共有のまま遅れを小さくする（Windows 10 から。11/27 たけらい「ほとんどの人は排他でやらない」） =====
         //   Windows の共有モードは、ふつう 10ms ごとに音をまとめて流すが、Windows 10 からは機器のドライバーが対応していれば
@@ -79,7 +74,6 @@ namespace TakeTaikoSimulator.Audio
         /// <summary>今、WASAPI 共有を短い間隔（低遅延）で鳴らしているか。このときバッファの長さは Windows が決める（設定のバッファは使わない）</summary>
         public static bool LowLatencySharedActive { get; private set; }
         private static int? defaultDevicePeriod;
-        private const bool UseSeparateSharedEffects = false;   // WASAPI 共有で、叩いた音だけ別の共有出力にするか（11/27 やめた）
 
         // BASS がもともと持っているバッファの長さ(ms)。バッファ 0(自動)のときに戻すため、最初に覚えておく
         private static int? defaultDeviceBufferMs = null;
@@ -282,7 +276,6 @@ namespace TakeTaikoSimulator.Audio
                 //   ミキサーは自分でも先に音をためておく（上の PlaybackBufferLength。30ms くらい）ので、
                 //   叩いた音をミキサーに入れると、そのぶん遅れて聞こえていた（1.0.22 から）。
                 //   曲はミキサーのまま（遅れは OutputLatencyMs で引いているので、譜面とはずれない）
-                SharedEffectsUseSamples = true;
             }
             else if (mixer != 0)
             {
@@ -299,40 +292,17 @@ namespace TakeTaikoSimulator.Audio
         // WASAPI 共有 / 排他(OpenTaiko の CSoundDeviceWASAPI と同じ流れ)
         private static bool InitWasapi(bool exclusive, int bufferMs, out string error)
         {
-            bool directEffectsReady = false;
-            if (!exclusive)
-            {
-                defaultDeviceBufferMs ??= Bass.GetConfig(Configuration.DeviceBufferLength);
-                Bass.Configure(Configuration.UpdatePeriod, 1);
-                Bass.Configure(Configuration.UpdateThreads, 1);
-                Bass.Configure(Configuration.DeviceBufferLength, SharedEffectsBufferMs);
-                // BASSの「Default」は機器IDを持たない別名なので、対応する実機を選ぶ。
-                // 11/27：叩いた音だけ別の共有出力で鳴らすのはやめた（測ったら曲より 68〜71ms 遅く、速くなっていなかった）。
-                //   OpenTaiko と同じく、曲と同じミキサーに入れる。戻すときは UseSeparateSharedEffects を true に
-                int effectsDeviceIndex = UseSeparateSharedEffects ? FindSharedEffectsDevice() : -1;
-                directEffectsReady = effectsDeviceIndex >= 0 && Bass.Init(effectsDeviceIndex, 44100, DeviceInitFlags.Latency);
-                if (directEffectsReady)
-                {
-                    bassInitialized = true;
-                    Bass.GetInfo(out var effectsInfo);
-                    SharedEffectsLatencyEstimateMs = effectsInfo.Latency;
-                }
-            }
+            // WASAPIが音を取りに来るので、BASS自身の更新は止める。
+            Bass.Configure(Configuration.UpdatePeriod, 0);
+            Bass.Configure(Configuration.UpdateThreads, 0);
 
-            if (!directEffectsReady)
+            // 0 = 「音を出さない機器」で BASS を準備(音を出すのは BASSWASAPI の係)
+            if (!Bass.Init(0, 44100, DeviceInitFlags.Default))
             {
-                // 従来経路ではWASAPIが音を取りに来るので、BASS自身の更新は止める。
-                Bass.Configure(Configuration.UpdatePeriod, 0);
-                Bass.Configure(Configuration.UpdateThreads, 0);
-
-                // 0 = 「音を出さない機器」で BASS を準備(音を出すのは BASSWASAPI の係)
-                if (!Bass.Init(0, 44100, DeviceInitFlags.Default))
-                {
-                    error = $"BASS の準備（{Bass.LastError}）";
-                    return false;
-                }
-                bassInitialized = true;
+                error = $"BASS の準備（{Bass.LastError}）";
+                return false;
             }
+            bassInitialized = true;
 
             // -1 = いつもの出力先。周波数とチャンネル数は 0 = 機器に合わせる
             WasapiInitFlags flags = WasapiInitFlags.AutoFormat | (exclusive ? WasapiInitFlags.Exclusive : WasapiInitFlags.Shared);
@@ -367,12 +337,6 @@ namespace TakeTaikoSimulator.Audio
 
             BassWasapi.GetInfo(out WasapiInfo info);
 
-            // 既定の機器の対応が違う場合、曲と打音が別の機器に出ないよう従来経路を使う。
-            SharedEffectsUseSamples = directEffectsReady
-                && Bass.GetDeviceInfo(Bass.CurrentDevice, out var effectsDevice)
-                && BassWasapi.GetDeviceInfo(BassWasapi.CurrentDevice, out var musicDevice)
-                && string.Equals(effectsDevice.Driver, musicDevice.ID, StringComparison.OrdinalIgnoreCase);
-
             // WASAPI と同じ形のミキサー(Decode = 自分では鳴らさない。WASAPI に渡すだけ)
             int mixer = BassMix.CreateMixerStream(info.Frequency, info.Channels, BassFlags.MixerNonStop | BassFlags.Float | BassFlags.Decode);
             if (mixer == 0)
@@ -406,25 +370,8 @@ namespace TakeTaikoSimulator.Audio
             string buffers = eventDriven ? $"{actualMs:0.#}ms×2" : $"{actualMs:0.#}ms";
             string engine = wasapiEngineMs > 0 ? $"＋エンジン {wasapiEngineMs:0.#}ms" : "";
             Status = $"{name}（バッファ {buffers}{engine}／希望 {wantedText}・{info.Frequency}Hz）";
-            if (SharedEffectsUseSamples) Status = $"{name}（曲 {actualMs:0.#}ms{engine}／打音は別共有）";
             error = "";
             return true;
-        }
-
-        private static int FindSharedEffectsDevice()
-        {
-            string? id = null;
-            for (int i = 0; BassWasapi.GetDeviceInfo(i, out var device); i++)
-                if (device.IsEnabled && device.IsDefault && !device.IsInput)
-                {
-                    id = device.ID;
-                    break;
-                }
-            if (string.IsNullOrEmpty(id)) return -1;
-            for (int i = 0; Bass.GetDeviceInfo(i, out var device); i++)
-                if (device.IsEnabled && string.Equals(device.Driver, id, StringComparison.OrdinalIgnoreCase))
-                    return i;
-            return -1;
         }
 
         // ASIO
@@ -504,9 +451,7 @@ namespace TakeTaikoSimulator.Audio
             wasapiInitialized = false;
             asioInitialized = false;
             bassInitialized = false;
-            SharedEffectsUseSamples = false;
             LowLatencySharedActive = false;
-            SharedEffectsLatencyEstimateMs = 0;
             Mixer = 0;
             bassMixerMode = false;
             mixerBytesPerSecond = 0;

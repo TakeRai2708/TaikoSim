@@ -8,8 +8,6 @@ using TakeTaikoSimulator.Charts;
 // Windows のコンソールは既定だと日本語が化けるので、UTF-8 にしておく
 try { Console.OutputEncoding = Encoding.UTF8; } catch { /* 変えられない環境もある */ }
 
-if (args.Contains("--requirements-test")) return RequirementTests.Run();
-
 string root = args.Length > 0 ? args[0] : ".";
 if (!Directory.Exists(root))
 {
@@ -91,7 +89,6 @@ foreach (DanCourse c in category.Courses)
     if (c.ShodanRedTextPaths.Length > 0) Console.WriteLine($"  昇段テキスト 赤 {c.ShodanRedTextPaths.Length} 枚");
     if (c.ShodanGoldTextPaths.Length > 0) Console.WriteLine($"  昇段テキスト 金 {c.ShodanGoldTextPaths.Length} 枚");
 
-    if (c.Requirement != null) Console.WriteLine($"  解禁条件：{Describe(c.Requirement, 0)}");
     foreach (DanChangeEffect fx in c.ChangeEffects)
         Console.WriteLine($"  曲間演出 {fx.TransitionIndex}：標準画面={fx.PlayDefaultScreen} 開始={fx.EffectStartMs}ms パネル={fx.ConditionPanelChangeMs}ms タイトル={fx.TitleFadeStartMs}ms");
 
@@ -108,19 +105,3 @@ if (args.Contains("--test"))
     return Tests.Run(category.Courses);
 }
 return 0;
-
-static string Describe(DanRequirement r, int depth)
-{
-    string pad = new(' ', depth * 2);
-    string error = r.Error.Length > 0 ? $" ⚠{r.Error}" : "";
-    return r.Type switch
-    {
-        DanRequirementType.All or DanRequirementType.Any or DanRequirementType.Not =>
-            $"{r.Type}{error}\n" + string.Join("\n", r.Children.Select(c => $"{pad}    - {Describe(c, depth + 1)}")),
-        DanRequirementType.DanClear => $"段位クリア {r.Path}（金={r.DanClear.Gold} {r.DanClear.Combo}）{error}",
-        DanRequirementType.SongClear => $"曲クリア {r.Path} [{r.Course}] {r.SongClear}{error}",
-        DanRequirementType.SongScore => $"曲スコア {r.Path} [{r.Course}] {r.Score}以上{error}",
-        DanRequirementType.SongRank => $"曲ランク {r.Path} [{r.Course}] {r.Rank}以上{error}",
-        _ => $"?{error}",
-    };
-}
