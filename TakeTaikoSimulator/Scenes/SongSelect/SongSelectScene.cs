@@ -69,7 +69,7 @@ namespace TakeTaikoSimulator.Scenes
         // ===== 一覧の項目 =====
 
         private enum Special { None, Recent, Added, Favorites, Search, DanSongs }
-        private enum Kind { Genre, Label, Back, Song, Random }
+        private enum Kind { Genre, Back, Song, Random }
 
         private sealed class Item
         {
@@ -256,7 +256,6 @@ namespace TakeTaikoSimulator.Scenes
         private static readonly Color BackBoxColor = new Color(81, 48, 9, 255);    // 「とじる」の縁(OpenTaiko の #513009)
         private static readonly Color BackFillColor = new Color(170, 122, 52, 255);
         private static readonly Color RandomColor = new Color(110, 80, 160, 255);
-        private static readonly Color LabelColor = new Color(20, 24, 36, 200);
         private static readonly Color InkColor = BarList.InkColor;
         private static readonly Color CursorColor = new Color(255, 240, 40, 255);  // 難易度のカードの枠(A-Style の Cursor_Effect.png と同じ黄色)
         private static readonly Color ErrorColor = new Color(255, 110, 100, 255);
@@ -390,7 +389,7 @@ namespace TakeTaikoSimulator.Scenes
                     byKey[song.Key] = (song, category);
 
             BuildGenres();
-            if (changed && !keepPlace) { inSongs = false; genrePos = FirstSelectable(genres); }
+            if (changed && !keepPlace) { inSongs = false; genrePos = 0; }
 
             // 開いていたジャンルが無くなっていたら、ジャンルの一覧へ
             if (inSongs && (openSpecial == Special.None && (openCat < 0 || openCat >= categories.Count)))
@@ -409,7 +408,6 @@ namespace TakeTaikoSimulator.Scenes
                 int first = genres.FindIndex(g => g.Kind == Kind.Genre && g.Category != null);
                 if (first >= 0) genrePos = first;
             }
-            if (genres.Count > 0 && genres[Mod(genrePos, genres.Count)].Kind == Kind.Label) genrePos = FirstSelectable(genres);
             list.Reset(CurrentPos);
             afterBlink = null;
         }
@@ -427,7 +425,6 @@ namespace TakeTaikoSimulator.Scenes
             genres.Add(new Item { Kind = Kind.Genre, Special = Special.Favorites, Title = "お気に入り", Color = new Color(228, 62, 104, 255), SongCount = Favorites().Count });
             // 全部の曲からランダム（11/14 たけらい「ジャンルのところにもランダムに選ぶを追加したい」）
             genres.Add(new Item { Kind = Kind.Random, Title = "ランダムにえらぶ", Color = RandomColor });
-            genres.Add(new Item { Kind = Kind.Label, Title = "カテゴリをえらぶ", Color = LabelColor });
 
             for (int i = 0; i < categories.Count; i++)
             {
@@ -627,12 +624,6 @@ namespace TakeTaikoSimulator.Scenes
             songPos = index;
         }
 
-        private static int FirstSelectable(List<Item> items)
-        {
-            int index = items.FindIndex(i => i.Kind != Kind.Label);
-            return Math.Max(0, index);
-        }
-
         private static int Mod(int value, int count) => count == 0 ? 0 : ((value % count) + count) % count;
 
         private List<Item> CurrentList => inSongs ? songs : genres;
@@ -710,7 +701,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // 背景の色を、選んでいるものの色にだんだん近づける
             Color target = diffOpen ? diffColor : CurrentItem?.Color ?? new Color(30, 40, 70, 255);
-            if (CurrentItem is { Kind: Kind.Back or Kind.Label }) target = new Color(30, 40, 70, 255);
+            if (CurrentItem is { Kind: Kind.Back }) target = new Color(30, 40, 70, 255);
             float k = Math.Min(1f, dt * 6f);
             backColor = new Color((byte)(backColor.R + (target.R - backColor.R) * k), (byte)(backColor.G + (target.G - backColor.G) * k),
                 (byte)(backColor.B + (target.B - backColor.B) * k), (byte)255);
@@ -889,7 +880,7 @@ namespace TakeTaikoSimulator.Scenes
             }
         }
 
-        // 通常移動では「とじる」も選べる。スキップでは「とじる」と見出しを数えない。
+        // 通常移動では「とじる」も選べる。スキップでは「とじる」を数えない。
         //   from：数え始める場所（スキップは、1打目で動く前の場所から 7つ。11/14 たけらい「いっこあとになる」）
         private void Move(int direction, int steps = 1, int? from = null)
         {
@@ -903,7 +894,7 @@ namespace TakeTaikoSimulator.Scenes
                 {
                     pos += Math.Sign(direction);
                     Kind kind = list[Mod(pos, list.Count)].Kind;
-                    if (kind == Kind.Label || (steps > 1 && kind == Kind.Back)) continue;
+                    if (steps > 1 && kind == Kind.Back) continue;
                     found = true;
                     break;
                 }
@@ -1446,7 +1437,7 @@ namespace TakeTaikoSimulator.Scenes
 
             IEnumerable<string> Texts()
             {
-                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りカテゴリをえらぶとじるランダムにえらぶ全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストEDCBASかんたんふつうむずかしいおに";
+                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶ全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストEDCBASかんたんふつうむずかしいおに";
                 foreach (SongCategory category in categories)
                 {
                     yield return category.Title;
@@ -1715,7 +1706,7 @@ namespace TakeTaikoSimulator.Scenes
                 {
                     if (selected && DanPickClickable && Gui.Clicked(selectedArea is Rectangle openBar ? openBar : area)) DecideDanPick();
                 }
-                else if (clickable && item.Kind != Kind.Label && Gui.Clicked(selected && selectedArea is Rectangle open ? open : area))
+                else if (clickable && Gui.Clicked(selected && selectedArea is Rectangle open ? open : area))
                 {
                     if (selected) Decide();
                     else if (skipLock <= 0f)
@@ -1872,18 +1863,6 @@ namespace TakeTaikoSimulator.Scenes
         //   contentAlpha：中身(文字・札)だけの濃さ(ジャンルを決めたあとのめくれる動きで使う)
         private void DrawBar(Item item, Rectangle area, float open, float alpha, bool framed = false, float contentAlpha = 1f)
         {
-            if (item.Kind == Kind.Label)
-            {
-                Rectangle labelInner = new Rectangle(area.X + 70, area.Y + 20, area.Width - 140, area.Height - 40);
-                if (!MenuSkin.NPatch(MenuSkin.SongFolder + "Bar_Label.png", area, 30, MenuSkin.White(alpha)))
-                {
-                    SmoothShapes.Rounded(area, Roundness(area, 22), 10, Fade(LabelColor, alpha));
-                    SmoothShapes.Rounded(labelInner, Roundness(labelInner, 8), 8, Fade(new Color(120, 122, 134, 200), alpha));
-                }
-                Outlined(item.Title, labelInner, 46, Fade(new Color(225, 225, 240, 255), alpha), Fade(new Color(60, 50, 110, 255), alpha));
-                return;
-            }
-
             // 縁 → 色 → 中の明るい板(スキンの画像があればそれで)
             Color ink = InkFor(item, false);
             bool plain = item.Kind is Kind.Back or Kind.Random; // 「とじる」「ランダム」は中の板なし
