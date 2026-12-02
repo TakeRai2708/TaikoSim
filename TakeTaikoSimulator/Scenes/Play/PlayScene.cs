@@ -285,13 +285,6 @@ namespace TakeTaikoSimulator.Scenes
 
         // 全部の連打数(風船も含む。OpenTaiko の成績と同じ数え方)
         private int totalRollHits = 0;
-        // 連打・風船：前に数えた打から RollMergeMs 未満の打は数えない（音も鳴らさない）。
-        //   12/3 たけらい「連打で1回で2打になる・一気に入力される」：12/3 のログで、連打の打の約75%が前の打から10ms以内。
-        //   同じ手の指が隣のキー（E＋F、E＋R など）を一緒に押していて、1ストロークが2打になっていた。
-        //   前の60打/秒制限は、余った打を捨てずに後ろへ送っていたので「詰まる」感じになっていた。ここでは待たせずに捨てる。
-        //   16.7ms ＝ 60fps の1フレーム（1フレームに1打まで）。実時間で数える（演奏速度を変えても同じ）
-        private const double RollMergeMs = 1000.0 / 60.0;
-        private double lastRollHitMs = double.NegativeInfinity;
 
         // 連打数の表示(最後に叩いた連打の音符と、あと何秒出すか)
         private int shownRoll = -1;
@@ -751,7 +744,6 @@ namespace TakeTaikoSimulator.Scenes
                 balloonPopped = new bool[course.Notes.Count];
             }
             totalRollHits = 0;
-            lastRollHitMs = double.NegativeInfinity;
             shownRoll = -1;
             rollShowTimer = 0f;
             rollOpenElapsed = 0f;
@@ -1532,9 +1524,6 @@ namespace TakeTaikoSimulator.Scenes
             // のどれかなら連打・風船。それ以外は普通の音符(連打より前の音符を叩き残しているとき)
             if (roll >= 0 && (target < 0 || IsPastBad(target, gameMs) || roll < target))
             {
-                // ほぼ同時の2打目（同じストロークで一緒に押されたキー）は数えない
-                if (gameMs - lastRollHitMs < RollMergeMs * PlaybackRate) return;
-                lastRollHitMs = gameMs;
                 HitRoll(roll, don, key, part, gameMs, volume);
                 return;
             }
