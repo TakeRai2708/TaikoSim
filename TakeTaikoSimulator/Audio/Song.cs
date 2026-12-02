@@ -136,6 +136,9 @@ namespace TakeTaikoSimulator.Audio
             }
         }
 
+        // F3 の表示用：TakeAudio で鳴らしている曲なら、曲の時計の状態。BASS の曲なら null
+        internal string? TakeAudioStateText => takeAudio?.LastStateText;
+
         // 鳴っている途中か(最後まで鳴り終わったら false)
         public bool IsPlaying => takeAudio?.IsPlaying ?? TryReadPlayingPositionMs(out _);
 

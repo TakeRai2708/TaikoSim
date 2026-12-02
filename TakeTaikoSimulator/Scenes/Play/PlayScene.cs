@@ -2542,6 +2542,11 @@ namespace TakeTaikoSimulator.Scenes
                     ? $"まだ鳴っていない量 平均 {latencyAverageMs:0.0} ms（曲の位置から引いている）"
                     : $"機器の遅れ＋エンジン 平均 {latencyAverageMs:0.0} ms（バッファ {AudioManager.BassBufferMs} ms。曲の位置から引いている）";
             string lagText = AudioManager.HitSoundLagMs > 0 ? $"　効果音の遅れ（補正はしない） 約{AudioManager.HitSoundLagMs:0.0} ms" : "";
+            // TakeAudioEngine：曲は Windows が鳴らした位置で合わせている（上の遅れの見積もりは、メニューの曲など用）
+            if (AudioManager.CurrentType == AudioOutputType.TakeAudioEngine)
+                latencyText = song?.TakeAudioStateText is { } state
+                    ? $"曲の時計：{state}（{TakeAudioOutput.ShortText}）"
+                    : $"曲は BASS のミキサー（{TakeAudioOutput.ShortText}）";
             Line($"出力 {AudioManager.GetTypeName(AudioManager.CurrentType)}　{latencyText}{lagText}", Color.White);
             Line($"入力 高精度 / 60打制限 {(DrumInputScheduler.LimitTo60PerSecond ? "ON" : "OFF")}",
                 Color.SkyBlue);

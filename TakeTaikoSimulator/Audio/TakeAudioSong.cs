@@ -36,6 +36,18 @@ namespace TakeTaikoSimulator.Audio
 
         public double LengthMs { get; }
 
+        // F3 の表示用：最後に求めた曲の時計の状態
+        public SongClockState LastState { get; private set; } = SongClockState.NotSubmitted;
+
+        public string LastStateText => LastState switch
+        {
+            SongClockState.NotSubmitted => "まだ出力に届いていない",
+            SongClockState.BeforeStart => "鳴り始め待ち",
+            SongClockState.Playing => "再生中",
+            SongClockState.Finished => "最後まで鳴った",
+            _ => "途切れた・止めた",
+        };
+
         private TakeAudioSong(int source, int resampler, int rate)
         {
             this.source = source;
@@ -193,9 +205,13 @@ namespace TakeTaikoSimulator.Audio
         {
             positionMs = lastPositionMs;
             if (current is not { } stream || TakeAudioOutput.Engine?.Clock is not { } clock || !clock.TryRead(out OutputClockReading reading))
+            {
+                LastState = current == null ? SongClockState.Interrupted : SongClockState.NotSubmitted;
                 return false;
+            }
             SongClockResult result = SongClock.Evaluate(stream.ReadSubmission(), reading, SongClock.NowQpc100ns(),
                 TakeAudioOutput.MaxExtrapolationMs);
+            LastState = result.State;
             if (result.State is not (SongClockState.Playing or SongClockState.BeforeStart)) return false;
             positionMs = currentStartMs + result.SourceMs * currentRate;
             lastPositionMs = positionMs;

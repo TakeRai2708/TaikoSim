@@ -35,6 +35,11 @@ namespace TakeTaikoSimulator.Audio
             ? info.QueueTargetFrames * 1000.0 / info.SampleRate + info.PeriodMs
             : 0;
 
+        // F3 の表示用（短く）
+        public static string ShortText => Info is { } info && info.SampleRate > 0
+            ? $"周期 {info.PeriodMs:0.##}ms・キュー {info.QueueTargetFrames * 1000.0 / info.SampleRate:0.#}ms{(IsRunning ? "" : "・停止中")}"
+            : "停止中";
+
         public static string Describe()
         {
             if (Info is not { } info) return "TakeAudioEngine（停止）";
