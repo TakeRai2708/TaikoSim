@@ -138,12 +138,12 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
         }
 
         output.Clear();
-        if (Volatile.Read(ref song) is { } source)
+        if (Volatile.Read(ref song) is { } songStream)
         {
-            PcmSongStream.Block block = source.Render(output);
+            PcmSongStream.Block block = songStream.Render(output);
             if (block.State != SongSubmissionState.Waiting)
             {
-                stagedSong = source;
+                stagedSong = songStream;
                 stagedSongBlock = block;
                 stagedSongOutputFrame = submittedFrame;
             }

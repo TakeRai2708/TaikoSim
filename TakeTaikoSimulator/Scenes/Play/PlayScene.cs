@@ -147,7 +147,7 @@ namespace TakeTaikoSimulator.Scenes
         // 曲(読み込めなかったら null。そのときは音なしで流す)
         private Song? song;
 
-        // 曲を鳴らし始めたか(時間が0になった瞬間に鳴らす)
+        // 曲の再生開始を試したか(時間が0になった瞬間に一度だけ試す)
         private bool songStarted = false;
 
         // 曲が読み込めなかった理由など(画面に出す)
@@ -619,6 +619,7 @@ namespace TakeTaikoSimulator.Scenes
         // .tja と同じフォルダにある WAVE: の曲を読み込む
         private void LoadSong()
         {
+            audioMessage = "";
             if (chart == null) return;
 
             if (string.IsNullOrWhiteSpace(chart.Wave))
@@ -666,6 +667,19 @@ namespace TakeTaikoSimulator.Scenes
             }
             foreach (SoundEffect voice in comboVoices.Values) voice.Dispose();
             comboVoices.Clear();
+        }
+
+        private void RestartFromBeginning()
+        {
+            if (!isTraining)
+            {
+                // やりなおしでは、停止・シーク前の状態を持たない新しいストリームを開く。
+                song?.Dispose();
+                song = null;
+                LoadSong();
+            }
+            Restart();
+            if (isTraining) { trainingPaused = false; trainingCountdown = 0; }
         }
 
         // 最初から(最初の小節の3秒前から始める)
@@ -788,11 +802,7 @@ namespace TakeTaikoSimulator.Scenes
             if (!localPlay && InputManager.IsSystemPressed(SystemAction.QuickRestart))
             {
                 if (dan != null) RetryDan();
-                else
-                {
-                    Restart();
-                    if (isTraining) { trainingPaused = false; trainingCountdown = 0; }
-                }
+                else RestartFromBeginning();
                 return;
             }
 
@@ -1139,10 +1149,13 @@ namespace TakeTaikoSimulator.Scenes
             // 時間が0(曲の頭)になったら鳴らし始める
             if (!songStarted)
             {
-                if (nowMs >= 0)
+                if (nowMs < 0) return;
+                songStarted = true;
+                if (song.LengthMs > 0 && nowMs >= song.LengthMs) return;
+                if (!song.TryPlay(nowMs, out string startError))
                 {
-                    song.Play(nowMs);
-                    songStarted = true;
+                    audioMessage = $"曲を再生できませんでした（{startError}）。譜面はそのまま続きます";
+                    DebugLog.Event("曲の再生失敗", audioMessage, nowMs);
                 }
                 return;
             }
@@ -1150,9 +1163,9 @@ namespace TakeTaikoSimulator.Scenes
             // 鳴っている間は、曲の再生位置に合わせる(ズレないようにする一番大事なところ)
             // ・大きくズレたら(処理落ちなど)一気に合わせる
             // ・少しのズレは、カクッとならないように少しずつ合わせる
-            if (song.IsPlaying)
+            if (song.TryGetPlayingPositionMs(out double songPositionMs))
             {
-                double diff = song.PositionMs - nowMs;
+                double diff = songPositionMs - nowMs;
                 if (Math.Abs(diff) > ResyncThresholdMs) nowMs += diff;
                 else nowMs += diff * SyncRate;
             }
@@ -2501,7 +2514,7 @@ namespace TakeTaikoSimulator.Scenes
                 string sync = song.IsPlaying ? $"（同期ズレ {song.PositionMs - nowMs:+0.0;-0.0;0.0} ms）" : "";
                 Line($"曲 {chart.Wave}　{song.PositionMs / 1000.0:F2} / {song.LengthMs / 1000.0:F2} 秒{sync}", Color.White);
             }
-            else Line(audioMessage, new Color(255, 170, 80, 255));
+            if (audioMessage.Length > 0) Line(audioMessage, new Color(255, 170, 80, 255));
 
             // 測る用：出力方式と、音が聞こえるまでの遅れの目安
             string latencyText = !latencyMeasured ? "（曲が鳴ると出ます）"

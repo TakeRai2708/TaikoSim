@@ -106,31 +106,41 @@ namespace TakeTaikoSimulator.Audio
         {
             get
             {
-                if (handle == 0) return 0;
-                if (!inMixer)
-                {
-                    // BASS / DirectSound：送り出した位置 − まだ聞こえていない分（機器の遅れ＋バッファ。AudioManager.BassOutputLatencyMs）
-                    double sentMs = Bass.ChannelBytes2Seconds(handle, Bass.ChannelGetPosition(handle)) * 1000.0;
-                    return Bass.ChannelIsActive(handle) == PlaybackState.Playing ? sentMs - AudioManager.BassOutputLatencyMs * playbackRate : sentMs;
-                }
-
-                double mixedMs = Bass.ChannelBytes2Seconds(handle, BassMix.ChannelGetPosition(handle)) * 1000.0;
-                return mixerPlaying ? mixedMs - AudioManager.OutputLatencyMs * playbackRate : mixedMs;
+                if (!TryReadPositionMs(out double positionMs)) return 0;
+                bool playing = inMixer ? mixerPlaying : Bass.ChannelIsActive(handle) == PlaybackState.Playing;
+                return playing ? positionMs - PlaybackLatencyMs : positionMs;
             }
         }
 
         // 鳴っている途中か(最後まで鳴り終わったら false)
-        public bool IsPlaying
-        {
-            get
-            {
-                if (handle == 0) return false;
-                if (!inMixer) return Bass.ChannelIsActive(handle) == PlaybackState.Playing;
+        public bool IsPlaying => TryReadPlayingPositionMs(out _);
 
-                // ミキサーの中の曲は「最後まで行ったか」を位置で見る
-                double mixedMs = Bass.ChannelBytes2Seconds(handle, BassMix.ChannelGetPosition(handle)) * 1000.0;
-                return mixerPlaying && mixedMs < LengthMs;
-            }
+        internal bool TryGetPlayingPositionMs(out double positionMs)
+        {
+            if (!TryReadPlayingPositionMs(out positionMs)) return false;
+            positionMs -= PlaybackLatencyMs;
+            return true;
+        }
+
+        private double PlaybackLatencyMs =>
+            (inMixer ? AudioManager.OutputLatencyMs : AudioManager.BassOutputLatencyMs) * playbackRate;
+
+        private bool TryReadPlayingPositionMs(out double positionMs)
+        {
+            positionMs = 0;
+            if (handle == 0 || (inMixer ? !mixerPlaying : Bass.ChannelIsActive(handle) != PlaybackState.Playing))
+                return false;
+            return TryReadPositionMs(out positionMs) && (!inMixer || positionMs < LengthMs);
+        }
+
+        private bool TryReadPositionMs(out double positionMs)
+        {
+            positionMs = 0;
+            if (handle == 0) return false;
+            long bytes = inMixer ? BassMix.ChannelGetPosition(handle) : Bass.ChannelGetPosition(handle);
+            if (bytes < 0) return false;   // BASS は取得失敗を -1 で返す
+            positionMs = Bass.ChannelBytes2Seconds(handle, bytes) * 1000.0;
+            return double.IsFinite(positionMs) && positionMs >= 0;
         }
 
         // 特訓用。再生周波数を変えるので、速度と一緒に音程も下がる。
@@ -158,22 +168,24 @@ namespace TakeTaikoSimulator.Audio
         }
 
         // startMs の位置から鳴らす
-        public void Play(double startMs)
+        public void Play(double startMs) => TryPlay(startMs, out _);
+
+        internal bool TryPlay(double startMs, out string error)
         {
-            if (handle == 0) return;
+            if (handle == 0)
+            {
+                error = "曲を読み込んでいません";
+                return false;
+            }
             long bytes = Bass.ChannelSeconds2Bytes(handle, Math.Max(0, startMs) / 1000.0);
 
-            if (!inMixer)
-            {
-                Bass.ChannelSetPosition(handle, bytes);
-                Bass.ChannelPlay(handle);
-                return;
-            }
-
-            // ミキサーの中の曲は BassMix の方で位置を変える(ミキサーにたまっている分も捨ててくれる)
-            BassMix.ChannelSetPosition(handle, bytes);
-            BassMix.ChannelRemoveFlag(handle, BassFlags.MixerChanPause);
-            mixerPlaying = true;
+            // シークに失敗した場合は、古い位置から再生を始めない。
+            bool started = bytes >= 0 && (inMixer
+                ? BassMix.ChannelSetPosition(handle, bytes) && BassMix.ChannelRemoveFlag(handle, BassFlags.MixerChanPause)
+                : Bass.ChannelSetPosition(handle, bytes) && Bass.ChannelPlay(handle));
+            if (inMixer) mixerPlaying = started;
+            error = started ? "" : Bass.LastError.ToString();
+            return started;
         }
 
         // 止める

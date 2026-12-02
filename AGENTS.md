@@ -58,7 +58,8 @@ This file (AGENTS.md) is where we record **values we actually measured** from vi
 - Japanese commit messages; summarize what changed as bullet points
 - Work on branches (e.g. `codex/xxx`; earlier ones were `claude/xxx`)
 - **Merge into master only when たけらい says 「マージして」**
-- **Push only when たけらい says 「上げて」** (explain first and get an OK)
+- **Push completed, verified fixes to their working branch** (standing approval from たけらい, 2026-12-02)
+- Pushing directly to master still requires an explicit request.
   - In practice (since 10/31) たけらい has had Claude commit directly on master and push, then sync `claude/aot`:
     `git branch -f claude/aot master && git push -f origin claude/aot`
 - Remote branches are deleted by たけらい in Visual Studio
