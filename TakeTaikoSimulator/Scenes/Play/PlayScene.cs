@@ -1186,7 +1186,7 @@ namespace TakeTaikoSimulator.Scenes
             while (key != 0)
             {
                 KeyboardKey pressed = (KeyboardKey)key;
-                if (localPlay && !localLeader && (pressed is KeyboardKey.F3 or KeyboardKey.F6 or KeyboardKey.F7 or KeyboardKey.F8 or KeyboardKey.F10) && IsFreeInPlay(pressed)) { }
+                if (localPlay && !localLeader && (pressed is KeyboardKey.F3 or KeyboardKey.F8 or KeyboardKey.F10) && IsFreeInPlay(pressed)) { }
                 else if (dan != null && pressed == KeyboardKey.F3 && IsFreeInPlay(KeyboardKey.F3))
                 {
                     // 段位道場の F3 は「強制終了」（TaikøNauts と同じ）。デバッグ表示は段位のときは出せない
@@ -1198,7 +1198,7 @@ namespace TakeTaikoSimulator.Scenes
                     RetryDan();   // 段位道場の F2 は「クイックリトライ」（1曲目から）
                     return;
                 }
-                else if (!ConfigManager.Game.DebugPlayKeys && pressed is KeyboardKey.F3 or KeyboardKey.F6 or KeyboardKey.F7 or KeyboardKey.F8 or KeyboardKey.F10
+                else if (!ConfigManager.Game.DebugPlayKeys && pressed is KeyboardKey.F3 or KeyboardKey.F8 or KeyboardKey.F10
                     && IsFreeInPlay(pressed)) { }   // 設定の「デバッグ」で OFF にしたときは、何もしない（11/26）
                 else if (pressed == KeyboardKey.F3 && IsFreeInPlay(KeyboardKey.F3))
                 {
@@ -1222,21 +1222,6 @@ namespace TakeTaikoSimulator.Scenes
                     UpdateDiagnosticsRecording();
                     SetDiagnosticMessage(showDiagnostics ? "入力診断：ON（F3 の表示も ON のときに出ます）" : "入力診断：OFF");
                 }
-                else if (pressed == KeyboardKey.F6 && IsFreeInPlay(KeyboardKey.F6))
-                {
-                    GameConfig settings = ConfigManager.Game;
-                    settings.InputTiming = settings.InputTiming == InputTimingMode.HighPrecision
-                        ? InputTimingMode.Compatible60Hz : InputTimingMode.HighPrecision;
-                    SaveInputTimingSettings($"入力判定：{DrumInputScheduler.ModeName(settings.InputTiming)}");
-                }
-                else if (pressed == KeyboardKey.F7 && IsFreeInPlay(KeyboardKey.F7))
-                {
-                    GameConfig settings = ConfigManager.Game;
-                    // 保存しない設定（次に起動したら必ず OFF。GameConfig.LimitDrumHitsTo60PerSecond の説明）
-                    settings.LimitDrumHitsTo60PerSecond = !settings.LimitDrumHitsTo60PerSecond;
-                    SetDiagnosticMessage(settings.LimitDrumHitsTo60PerSecond
-                        ? "60打/秒制限：ON（この起動中だけ。次の起動で OFF に戻ります）" : "60打/秒制限：OFF");
-                }
                 else if (isTraining && IsTrainingKey(pressed)) { }
                 else if (!autoPlay && TryGetDrumPart(pressed, out DrumPart part))
                 {
@@ -1248,8 +1233,8 @@ namespace TakeTaikoSimulator.Scenes
                     double eventGameMs = gameMs - Math.Max(0, elapsedMs) * PlaybackRate;
                     // 音符に対する入力時刻を計算してから、必要なら60Hzへ量子化する。
                     inputScheduler.Enqueue(new DrumInputEvent(part, pressed, eventGameMs,
-                        collectedAt, native), ConfigManager.Game.InputTiming,
-                        ConfigManager.Game.LimitDrumHitsTo60PerSecond, PlaybackRate);
+                        collectedAt, native), InputTimingMode.HighPrecision,
+                        DrumInputScheduler.LimitTo60PerSecond, PlaybackRate);
                 }
                 key = NextLocalKey();
             }
@@ -1267,7 +1252,7 @@ namespace TakeTaikoSimulator.Scenes
             AdvanceTo(gameMs);
         }
 
-        // 演奏画面で F3・F6〜F8・F10 を使ってよいか(叩くキーやほかの役割と重なっていないか)
+        // 演奏画面で F3・F8・F10 を使ってよいか(叩くキーやほかの役割と重なっていないか)
         //   「検索」は選曲画面でしか使わないので、F3 が検索に割り当てられていても演奏画面では使う
         private static bool IsFreeInPlay(KeyboardKey key)
         {
@@ -1468,20 +1453,6 @@ namespace TakeTaikoSimulator.Scenes
                     item.Input.CollectedAt, processedAt, item.Input.NativeEvent,
                     startedAt, item.Input.EventGameMs, item.JudgeGameMs,
                     item.JudgeGameMs - item.Input.EventGameMs, item.Mode, item.Limited);
-            }
-        }
-
-        private void SaveInputTimingSettings(string message)
-        {
-            if (localPlay) { SetDiagnosticMessage(message); return; }
-            try
-            {
-                ConfigManager.SaveAll();
-                SetDiagnosticMessage(message + "（設定を保存しました）");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                SetDiagnosticMessage(message + $"（保存失敗：{ex.Message}）");
             }
         }
 
@@ -2023,7 +1994,7 @@ namespace TakeTaikoSimulator.Scenes
             Line($"Windows：押下 {diagnostics.WindowsDownCount} / 解放 {diagnostics.WindowsUpCount} / リピート {diagnostics.WindowsRepeatCount}", Color.White);
             Line($"Raylibとの照合：一致 {diagnostics.NativeMatchedCount} / 未照合 {diagnostics.NativeUnmatchedCount} / バッファ超過 {windowsInput.DroppedEvents}", Color.White);
             Line($"Windows→Raylib：{InputDiagnostics.FormatMs(diagnostics.LastNativeToRaylibMs)}（OS時刻の概算） / {windowsInput.Status}", Color.LightGray);
-            Line($"判定：{DrumInputScheduler.ModeName(ConfigManager.Game.InputTiming)}  /  60打/秒制限：{(ConfigManager.Game.LimitDrumHitsTo60PerSecond ? "ON" : "OFF")}", Color.White);
+            Line($"判定：高精度  /  60打/秒制限：{(DrumInputScheduler.LimitTo60PerSecond ? "ON" : "OFF")}", Color.White);
             Line($"処理待ち：{inputScheduler.PendingCount}打　最終入力：{InputDiagnostics.FormatMs(diagnostics.LastScheduledWaitMs)} 待機", Color.LightGray);
         }
 
@@ -2546,14 +2517,14 @@ namespace TakeTaikoSimulator.Scenes
                     : $"機器の遅れ＋エンジン 平均 {latencyAverageMs:0.0} ms（バッファ {AudioManager.BassBufferMs} ms。曲の位置から引いている）";
             string lagText = AudioManager.HitSoundLagMs > 0 ? $"　効果音の遅れ（補正はしない） 約{AudioManager.HitSoundLagMs:0.0} ms" : "";
             Line($"出力 {AudioManager.GetTypeName(AudioManager.CurrentType)}　{latencyText}{lagText}", Color.White);
-            Line($"入力 {DrumInputScheduler.ModeName(ConfigManager.Game.InputTiming)} / 60打制限 {(ConfigManager.Game.LimitDrumHitsTo60PerSecond ? "ON" : "OFF")}",
+            Line($"入力 高精度 / 60打制限 {(DrumInputScheduler.LimitTo60PerSecond ? "ON" : "OFF")}",
                 Color.SkyBlue);
 
             // 譜面分岐の状態
             Line(branches.GetDebugText(), new Color(255, 170, 230, 255));
 
             KeyboardKey restartKey = ConfigManager.Key.SystemKeys.GetValueOrDefault(SystemAction.QuickRestart, KeyboardKey.F5);
-            Line($"{restartKey} 最初から　Esc もどる　F3 表示　F6 モード　F7 60打制限　F8 診断　F10 見た目（F6〜F10 は未割り当て時のみ）",
+            Line($"{restartKey} 最初から　Esc もどる　F3 表示　F8 診断　F10 見た目（F3・F8・F10 は未割り当て時のみ）",
                 Color.SkyBlue);
         }
 

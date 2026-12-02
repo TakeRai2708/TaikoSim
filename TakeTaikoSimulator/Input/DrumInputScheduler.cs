@@ -23,6 +23,10 @@ namespace TakeTaikoSimulator.Input
 
         public int PendingCount => pending.Count;
 
+        // 60打/秒制限（試験用）。設定の「デバッグ」から ON/OFF だけ。保存せず、起動のたびに OFF（制限なし）。
+        //   設定画面は GameConfig をJSONで複製して取り消せる作りなので、保存しないこの値は GameConfig に置かない。
+        public static bool LimitTo60PerSecond { get; set; }
+
         public static string ModeName(InputTimingMode mode) => mode == InputTimingMode.Compatible60Hz
             ? "60Hz互換" : "高精度";
 

@@ -288,7 +288,7 @@ namespace TakeTaikoSimulator.UI
                 long pressedAt = press.Native?.CapturedAt ?? press.CollectedAt;
                 double elapsed = Stopwatch.GetElapsedTime(pressedAt, frameClock).TotalMilliseconds;
                 inputScheduler.Enqueue(new DrumInputEvent(part, press.Key, nowMs - Math.Max(0, elapsed),
-                    press.CollectedAt, press.Native), ConfigManager.Game.InputTiming, ConfigManager.Game.LimitDrumHitsTo60PerSecond);
+                    press.CollectedAt, press.Native), InputTimingMode.HighPrecision, DrumInputScheduler.LimitTo60PerSecond);
             }
 
             inputScheduler.ProcessReady(nowMs, ApplyDrumHit, maxHits: 1);
