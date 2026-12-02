@@ -98,7 +98,7 @@ internal static class StartupUpdate
             }
             CleanCompletedUpdates(root);
 
-            using var settings = OpenSettings(root);
+            using var settings = OpenSettings(root, out _);
             if (settings is null)
                 return true;
 
@@ -269,7 +269,7 @@ internal static class StartupUpdate
 
     private static void Install(string setupDirectory)
     {
-        using var settings = OpenSettings(setupDirectory);
+        using var settings = OpenSettings(setupDirectory, out bool settingsEmbedded);
         if (settings is null)
         {
             SafeNotice("配布先が設定されていません", "配布担当者から受け取った update-feed.json を、インストーラーの隣に置いてください。");
@@ -319,7 +319,9 @@ internal static class StartupUpdate
                 try
                 {
                     Download(feed, release, stage, install: true);
-                    File.WriteAllBytes(Path.Combine(stage, "expanded", UpdatePackage.FeedFile), installedSettings);
+                    string? setupWithPublicFeed = settingsEmbedded && release.GitHub is { IsPublic: true }
+                        ? Environment.ProcessPath : null;
+                    UpdatePackage.StageInstallFeed(stage, installedSettings, setupWithPublicFeed);
                     ApplyWithMarker(location, stage, install: true);
                 }
                 catch (RollbackFailedExceptionMarker)
@@ -507,10 +509,11 @@ internal static class StartupUpdate
     private static HttpClient CreateClient() =>
         new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    private static Stream? OpenSettings(string folder)
+    private static Stream? OpenSettings(string folder, out bool settingsEmbedded)
     {
         // 配布時に組み込んだ公開鍵と配布先を優先する。
         var embedded = typeof(StartupUpdate).Assembly.GetManifestResourceStream("TakeTaiko.UpdateFeed.json");
+        settingsEmbedded = embedded is not null;
         string local = Path.Combine(folder, UpdatePackage.FeedFile);
         var settings = embedded ?? (File.Exists(local) ? File.OpenRead(local) : null);
         if (settings is not null && settings.Length > UpdateFeed.MetadataLimit)

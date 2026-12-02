@@ -12,7 +12,8 @@ internal sealed class GitHubReleaseSource
     private readonly Uri releases;
     private readonly string? token;
     private readonly string publicAssetPrefix;
-    internal string AssetUrlField => token is null ? "browser_download_url" : "url";
+    internal bool IsPublic => token is null;
+    internal string AssetUrlField => IsPublic ? "browser_download_url" : "url";
 
     internal GitHubReleaseSource(HttpClient http, string? repository, string? accessToken = null, bool anonymous = false)
     {

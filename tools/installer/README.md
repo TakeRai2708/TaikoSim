@@ -47,6 +47,10 @@ dotnet publish ./TakeTaikoSimulator/TakeTaikoSimulator.csproj -c Release -r win-
 
 配布 ZIP を添付し、署名する `-DownloadUrl` にその ZIP の `browser_download_url`（`https://github.com/…/releases/download/…`）を使います。署名済み `latest.json` と組み込み設定入りの `TakeTaikoSetup.exe` を同じリリースに添付します。公開後、友達にはインストーラーのリンクを渡せます。ゲームを更新するときは同じ鍵で署名して、新しい正式リリースを最新に設定します。
 
+`New-ReleasePackage.ps1` は同じ発行済み exe から ZIP とセットアップを作ります。公開 GitHub の設定が組み込まれ、インストール時に両方の exe が一致した場合は、ゲームの隣に `update-feed.json` を作りません。旧セットアップが別バージョンの ZIP を取得した場合や、外部設定・認証・招待を使う場合は設定を従来どおり引き継ぎます。今後の正式版も `TakeTaikoFeedConfig` を指定して、現在の配布先と公開鍵をゲーム本体に組み込んでください。既存のインストール先にある設定ファイルは更新時に保持されます。
+
+模擬の署名付き ZIP で設定の引き継ぎを検証するには、リポジトリのルートで `dotnet run --project tools/installer-check/InstallerCheck.csproj -c Release` を実行します。
+
 ## 非公開 GitHub リリースで試す
 
 1. 配布 ZIP をリリースに添付し、GitHub API が返す添付ファイルの `url`（`https://api.github.com/repos/…/releases/assets/…`）を署名スクリプトの `-DownloadUrl` に指定します。

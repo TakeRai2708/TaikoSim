@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../TakeTaikoSimulator/Updates/UpdatePackage.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Updates/UpdateFeed.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Updates/GitHubReleaseSource.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Updates/InviteReleaseSource.cs" />
+  </ItemGroup>
+</Project>

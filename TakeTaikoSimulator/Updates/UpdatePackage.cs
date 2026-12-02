@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Security.Cryptography;
 
 namespace TakeTaikoSimulator.Updates;
 
@@ -93,6 +94,30 @@ internal static class UpdatePackage
             !File.Exists(Path.Combine(expanded, "bass.dll")) ||
             !File.Exists(Path.Combine(expanded, "Assets", "Fonts", "NotoSansJP-Regular.ttf"))))
             throw new InvalidDataException("初回インストールには DLL とフォントを含む配布 ZIP が必要です。");
+    }
+
+    internal static void StageInstallFeed(string stage, ReadOnlySpan<byte> settings, string? setupWithPublicFeed)
+    {
+        string expanded = Path.Combine(stage, "expanded");
+        // 同じ exe なら、ゲームにもセットアップと同じ設定が組み込まれている。
+        if (setupWithPublicFeed is not null && ExecutablesMatch(setupWithPublicFeed, Path.Combine(expanded, GameExe)))
+            return;
+
+        File.WriteAllBytes(Path.Combine(expanded, FeedFile), settings);
+    }
+
+    private static bool ExecutablesMatch(string setupPath, string gamePath)
+    {
+        try
+        {
+            using var setup = File.OpenRead(setupPath);
+            using var game = File.OpenRead(gamePath);
+            return setup.Length == game.Length && SHA256.HashData(setup).AsSpan().SequenceEqual(SHA256.HashData(game));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     internal static void Apply(string root, string stage, bool install)
