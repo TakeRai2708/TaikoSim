@@ -635,7 +635,8 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             string folder = Path.GetDirectoryName(path) ?? "";
-            song = Song.Load(Path.Combine(folder, chart.Wave), out string loadError);
+            // TakeAudioEngine のときは、Windows が実際に鳴らした位置で合わせる曲にする（2人の画面分割は今までどおり）
+            song = Song.Load(Path.Combine(folder, chart.Wave), out string loadError, forPlay: !localPlay);
 
             if (song == null)
             {
@@ -1150,6 +1151,7 @@ namespace TakeTaikoSimulator.Scenes
         // 曲の再生位置に合わせて時間を直す
         private void UpdateSongSync()
         {
+            TakeAudioOutput.CheckHealth();
             if (song == null) return;
 
             // 時間が0(曲の頭)になったら鳴らし始める

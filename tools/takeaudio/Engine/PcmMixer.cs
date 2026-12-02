@@ -24,6 +24,16 @@ public sealed class PcmClip
 }
 
 public readonly record struct ClockSample(ulong Position, ulong Qpc100ns);
+
+/// <summary>
+/// 出力のたびに音声スレッドから呼ばれて、ステレオPCM（出力レート、-1〜1）を渡す音源。
+/// ゲーム側のミキサー（メニューのBGM・効果音など）をつなぐのに使う。短時間で返し、割り当てをしないこと。
+/// 戻り値は埋めたフレーム数。残りは無音として扱う。
+/// </summary>
+public interface IPcmSource
+{
+    int Read(Span<float> stereo);
+}
 public readonly record struct RenderPoint(long SubmittedFrame, long EnqueuedTicks, long RenderTicks, ClockSample Clock)
 {
     public long SubmittedTicks { get; init; }
@@ -48,7 +58,8 @@ public sealed class PlaybackMarker
     internal void Cancel() => Volatile.Write(ref state, 3);
 }
 
-internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCapacity = 64, float outputGain = 1f)
+internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCapacity = 64, float outputGain = 1f,
+    int maxBlockFrames = 4096)
 {
     private readonly record struct Request(PcmClip Clip, float Gain, bool Loop, PlaybackMarker? Marker, long Ticks);
 
@@ -64,6 +75,9 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
     private readonly (PlaybackMarker Marker, RenderPoint Point)[] stagedMarkers = new (PlaybackMarker, RenderPoint)[voiceCount];
     private readonly object producerLock = new();
     private PcmSongStream? song;
+    private IPcmSource? bus;
+    private readonly float[] busBuffer = new float[Math.Max(1, maxBlockFrames) * 2];
+    private long busFailures;
     private PcmSongStream? stagedSong;
     private PcmSongStream.Block stagedSongBlock;
     private long stagedSongOutputFrame;
@@ -88,6 +102,12 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
             return true;
         }
     }
+
+    // ゲーム側のミキサーをつなぐ（null で外す）。次のブロックから混ぜる。
+    internal void SetBus(IPcmSource? source) => Volatile.Write(ref bus, source);
+
+    // つないだ音源が例外を出した回数（出したら外す）。
+    internal long BusFailures => Interlocked.Read(ref busFailures);
 
     // 書き込み側同士だけを同期する。音声スレッドはロックを取らない。
     internal bool TryPlay(PcmClip clip, float gain, bool loop, PlaybackMarker? marker)
@@ -153,6 +173,8 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
                 stagedSongOutputFrame = submittedFrame;
             }
         }
+        if (Volatile.Read(ref bus) is { } busSource)
+            MixBus(busSource, output);
         foreach (ref Voice voice in voices.AsSpan())
         {
             if (!voice.Active)
@@ -189,6 +211,31 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
             output[i] = Math.Clamp(sample, -1f, 1f);
         }
         return clipped;
+    }
+
+    private void MixBus(IPcmSource source, Span<float> output)
+    {
+        try
+        {
+            for (int offset = 0; offset < output.Length;)
+            {
+                Span<float> chunk = busBuffer.AsSpan(0, Math.Min(busBuffer.Length, output.Length - offset));
+                int frames = Math.Clamp(source.Read(chunk), 0, chunk.Length / 2);
+                Span<float> target = output.Slice(offset, chunk.Length);
+                for (int i = 0; i < frames * 2; i++)
+                {
+                    float sample = chunk[i];
+                    if (float.IsFinite(sample)) target[i] += sample;
+                }
+                offset += chunk.Length;
+            }
+        }
+        catch
+        {
+            // ゲーム側の音源の失敗で、曲と打音の出力まで止めない。外して数える。
+            Interlocked.CompareExchange(ref bus, null, source);
+            Interlocked.Increment(ref busFailures);
+        }
     }
 
     internal void CommitRender()

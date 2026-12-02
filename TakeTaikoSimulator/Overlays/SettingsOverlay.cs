@@ -928,7 +928,7 @@ namespace TakeTaikoSimulator.Overlays
             AudioOutputType.WasapiShared => "Windows の普通の出し方です。ほかのアプリの音も一緒に鳴ります。Windows の音声エンジンの遅れ（ふつう約20ms）は、自動で引いて合わせます。※ bassmix.dll と basswasapi.dll が必要です",
             AudioOutputType.WasapiExclusive => "TakeTaikoSimulator が音の出口を独り占めします。遅延がかなり減るかわりに、起動中はほかのアプリの音が出なくなります。※ bassmix.dll と basswasapi.dll が必要です",
             AudioOutputType.Asio => "ASIO ドライバで出します。いちばん速いですが、対応した機器（オーディオインターフェースなど）が必要です。※ bassmix.dll と bassasio.dll が必要です",
-            AudioOutputType.TakeAudioEngine => "TakeTaiko 独自の音声エンジンです。通常1Pの曲・打音・効果音を1つにまとめて Windows の WASAPI 共有へ直接出力し、BASS は音源の読み込みに使う予定です。\nこの版では選択を保存でき、再生には BASS を使います。",
+            AudioOutputType.TakeAudioEngine => "TakeTaiko 独自の音声エンジン（試作）です。曲・打音・効果音を1つにまとめて、Windows の WASAPI 共有へ直接出します（BASS は音源の読み込みだけ）。演奏中の曲は、Windows が実際に鳴らした位置で譜面と合わせます。使えないときは自動で WASAPI 共有（BASS）に戻ります。",
             _ => "",
         };
 
@@ -1005,6 +1005,7 @@ namespace TakeTaikoSimulator.Overlays
                     || AudioManager.GetBufferMs(sound, sound.OutputType) != AudioManager.CurrentBufferMs
                     || (sound.OutputType == AudioOutputType.Asio && sound.AsioDevice != AudioManager.CurrentAsioDevice);
             }
+            else pending |= AudioManager.CurrentType != AudioOutputType.TakeAudioEngine;
 
             string label = pending ? "適用（まだ反映されていません）" : "適用";
             if (!fullScreen && Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), label))
@@ -1024,7 +1025,7 @@ namespace TakeTaikoSimulator.Overlays
             bool ok = AudioManager.IsAvailable && AudioManager.CurrentType == sound.OutputType;
             if (ok) ShowMessage($"音の出力を {AudioManager.GetTypeName(AudioManager.CurrentType)} にしました", SuccessColor);
             else if (AudioManager.IsAvailable && sound.OutputType == AudioOutputType.TakeAudioEngine)
-                ShowMessage("TakeAudioEngine を選択しました。現在は BASS で再生します", SuccessColor);
+                ShowMessage("TakeAudioEngine を使えなかったので、ほかの方式で鳴らしています（今の出力を見てね）", ErrorColor);
             else ShowMessage(AudioManager.Status, ErrorColor);
         }
 

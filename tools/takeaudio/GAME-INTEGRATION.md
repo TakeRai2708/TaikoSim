@@ -83,3 +83,13 @@
 - [IAudioClient::Reset](https://learn.microsoft.com/windows/win32/api/audioclient/nf-audioclient-iaudioclient-reset)
 - [共有モードの実周期](https://learn.microsoft.com/windows/win32/api/audioclient/nf-audioclient-iaudioclient3-getcurrentsharedmodeengineperiod)
 - [BASSのデコード用ストリーム](https://www.un4seen.com/doc/bass/BASS_StreamCreateFile.html)
+
+## 2026-12-03 JST：ゲーム本体への接続（Claude、`PDCA-20261203-07`）
+
+設定の出力方式で「TakeAudioEngine」を選ぶと、本体が TakeAudio で鳴らす。
+
+- `AudioManager.InitTakeAudio`：BASS は音を出さない機器（0番）で準備し、`TakeAudioOutput.Start` でエンジンを専用スレッドで動かす（低遅延の共有周期・キューは実周期2回分）。準備に3秒以上かかる・失敗したら WASAPI 共有（BASS）、それもだめなら BASS に戻す。
+- メニューのBGM・プレビュー・ボイス・効果音・打音は、今までどおり BASS のミキサー（デコード専用、出力と同じレート）に入れる。エンジンの音声スレッドが出力のたびに `IPcmSource` として直接取り出して混ぜる。先にためないので、遅れは出力のキューと Windows の周期だけ。再生位置の見積もりは `TakeAudioOutput.LatencyEstimateMs`。
+- 演奏中の曲（`Song.Load(..., forPlay: true)`、2人の画面分割以外）は `TakeAudioSong`：BASS で読み、デコード専用ミキサーで出力レートに変換（演奏速度も）、読み込みスレッドが `PcmSongStream` に書く。リングは250ms。鳴らし直すたびに新しいリング。再生位置は `SongClock`。音量は `PcmSongStream.Gain` で音声スレッド側に掛けるので、フェードがリングの長さだけ遅れない。
+- 出力が途中で止まったら、演奏中の曲の位置は取れなくなり、譜面はゲーム自身の時計で続く（`TakeAudioOutput.CheckHealth` がログに1回書く）。
+- 未確認：Windows で鳴るか、曲と譜面のずれ、打音の遅れ、メニューの音、段位で曲が続くか、ポーズ・F5・演奏速度。

@@ -29,6 +29,7 @@ internal static class SelfTests
             ("再生位置から曲の位置へ換算し、曲の前・再生中・終わり・途切れを区別", SongClockMapping),
             ("時刻を先に延ばす量に上限をつけ、QPCを100ns単位へ換算", SongClockExtrapolation),
             ("止めた曲は次のブロックから鳴らさず外れ、次の曲を登録できる", SongStopAndReplace),
+            ("つないだ外部音源を混ぜ、失敗したら外す。曲の音量はすぐ効き、割り当ては0", BusAndSongGain),
             ("固定ゲインでミックスのクリッピングを防ぐ", MixHeadroom),
             ("ブロック境界をまたぐ再生・終了・無音", Continuation),
             ("短い音のループと同時発音上限", LoopAndVoiceLimit),
@@ -447,6 +448,61 @@ internal static class SelfTests
         closing.Render(output, 0, default);
         closing.Close();
         Equal(new SongSubmission(0, null, 0, SongSubmissionState.Stopped), last.ReadSubmission());
+    }
+
+    private sealed class ConstantSource(float value, int framesPerRead) : IPcmSource
+    {
+        public int Calls;
+        public bool Throw;
+        public int Read(Span<float> stereo)
+        {
+            Calls++;
+            if (Throw) throw new InvalidOperationException("テスト用の失敗");
+            int frames = Math.Min(framesPerRead, stereo.Length / 2);
+            stereo[..(frames * 2)].Fill(value);
+            stereo[(frames * 2)..].Fill(float.NaN);   // 埋めなかった所は使われない
+            return frames;
+        }
+    }
+
+    private static void BusAndSongGain()
+    {
+        Span<float> output = stackalloc float[8];
+        var mixer = new PcmMixer(Rate, maxBlockFrames: 3);     // 4フレームのブロックを3フレームずつ読む
+        var bus = new ConstantSource(0.25f, 2);
+        mixer.SetBus(bus);
+        var song = new PcmSongStream(Rate, 8) { Gain = 0.5f };
+        True(mixer.TryStartSong(song));
+        Equal(4, song.WriteFrames([0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f]));
+        mixer.Render(output, 0, default);
+        mixer.CommitRender();
+        // 1回目の読み出し(3フレーム分)で2フレーム、2回目(1フレーム分)で1フレームを外部音源が埋める
+        Samples([0.5f, 0.5f, 0.5f, 0.5f, 0.25f, 0.25f, 0.5f, 0.5f], output);
+        Equal(2, bus.Calls);
+
+        song.Gain = float.NaN;
+        Equal(0f, song.Gain);
+        song.Gain = 2f;
+        Equal(1f, song.Gain);
+
+        bus.Throw = true;
+        mixer.Render(output, 4, default);   // 外部音源が失敗しても例外を出さない
+        mixer.CommitRender();
+        Equal(1L, mixer.BusFailures);
+        bus.Throw = false;
+        int calls = bus.Calls;
+        mixer.Render(output, 8, default);
+        mixer.CommitRender();
+        Equal(calls, bus.Calls);            // 外れたので、もう呼ばれない
+        Samples([0, 0, 0, 0, 0, 0, 0, 0], output);
+
+        var steady = new PcmMixer(Rate, maxBlockFrames: 4);
+        steady.SetBus(new ConstantSource(0.125f, 4));
+        for (int i = 0; i < 100; i++) { steady.Render(output, i * 4, default); steady.CommitRender(); }
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 100; i < 10100; i++) { steady.Render(output, i * 4, default); steady.CommitRender(); }
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - start);
+        Samples([0.125f, 0.125f, 0.125f, 0.125f, 0.125f, 0.125f, 0.125f, 0.125f], output);
     }
 
     private static void Continuation()

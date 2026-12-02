@@ -18,6 +18,7 @@
 | PDCA-20261130-01 | PDCA開発ルールの導入 | 完了 | 次回の開発依頼からPDCAを適用 |
 | REVIEW-20261130-01 | 初回AI相互レビュー | Claude回答待ち | [AI-REVIEW.md](AI-REVIEW.md) に独立評価・反論・次のPlanを記録 |
 | PDCA-20261201-01 | 演奏オプションの太鼓入力と音色 | 模擬入力・発音確認済み | Windowsで同時押しと実際の発音を確認 |
+| PDCA-20261203-07 | TakeAudio を演奏画面につなぐ（曲は曲の時計、ほかは BASS のデコード専用ミキサーを音声スレッドが取り出す） | ビルド・セルフテスト30/30／Windows未確認 | Windows で鳴らして確かめる |
 | PDCA-20261203-06 | TakeAudio：曲の時計（OutputClock・SongClock）と曲の差し替え | セルフテスト29/29／Windows未確認 | 手順3：演奏画面につなぐ |
 | PDCA-20261203-05 | 60打/秒制限を標準ON（高精度固定・デバッグでOFF可・保存しない） | ビルドOK／実機未確認 | 前と同じ感覚か確認 |
 | PDCA-20261203-03 | キーのチャタリングを捨てる（同じキー25ms未満）・入力診断の遅れの測り方 | ビルド・ログ照合OK／実機未確認 | Release ビルドで連打の体感を確認 |
@@ -617,3 +618,33 @@
 
 **A**
 - 手順3：演奏画面（通常1P・等速）につなぐ。BASS でデコードして出力レートの PCM にするワーカー、`PlayScene` の曲の同期を `SongClock` に切り替え、失敗したら従来の BASS に戻す。
+
+### PDCA-20261203-07 — TakeAudio を演奏画面につなぐ
+
+- 日付 (JST)：2026-12-03
+- 担当 AI：Claude
+- 基点：`claude/takeaudio`（PDCA-20261203-06 の後）
+- 関連：TakeAudio 開発の手順3。ユーザー「行けるところまで行ってー」
+
+**P**
+- 設定で TakeAudioEngine を選べても、実際は BASS（WASAPI 共有）で鳴っていた。
+- エンジンは同時に曲1本しか持てない。メニューのBGM・プレビュー・ボイス・効果音は別の方法が要る。
+
+**D**
+- エンジン：`IPcmSource`（出力のたびに音声スレッドが外部の音を取り出して混ぜる。例外を出したら外す）、`WasapiEngine.TrySetBus`、`PcmSongStream.Gain`。
+- 本体：`TakeAudioOutput`（エンジンを専用スレッドで動かす・BASS のデコード専用ミキサーをつなぐ）、`TakeAudioSong`（演奏中の曲。読み込みスレッド・250ms のリング・曲の時計で位置）、`Song.Load(forPlay)`、`AudioManager.InitTakeAudio`（失敗したら WASAPI 共有→BASS）、設定画面の説明。
+- 本体のプロジェクトとビルド確認用プロジェクトに `tools/takeaudio/Engine` の参照を追加。ソリューションにも追加。
+
+**C**
+
+| 検証項目 | 結果 |
+| --- | --- |
+| `tools/build-check` でのビルド（エンジン込み） | PASS / 0エラー |
+| TakeAudio Engine の Release ビルド（`-warnaserror`） | PASS |
+| セルフテスト | PASS / 30/30（外部音源と曲の音量を追加） |
+| Windows で鳴るか・曲と譜面のずれ・打音の遅れ・メニューの音 | NOT RUN |
+| 段位で曲が続くか・ポーズ・F5・演奏速度・設定の［適用］で作り直し | NOT RUN |
+
+**A**
+- ユーザーの Windows で、設定の出力方式を TakeAudioEngine にして［適用］し、上の未確認項目を確かめる。F3 の「同期ズレ」と、ログ（System/TaikoSim.log の `[音]`）を見る。
+- 測定曲（tools/latency-check）で、BASS と比べて打音・曲の遅れを測る。

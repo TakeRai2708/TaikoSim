@@ -60,6 +60,17 @@ public sealed class WasapiEngine
     // 前の曲が終わるか source.RequestStop() で外れた後なら、次の曲を登録できる（やりなおし・ポーズ後の再開）。
     public bool TryStartSong(PcmSongStream source) => Volatile.Read(ref mixer)?.TryStartSong(source) ?? false;
 
+    // ゲーム側のミキサーをつなぐ。Ready の後に呼ぶ。null で外す。Ready 前なら false。
+    public bool TrySetBus(IPcmSource? source)
+    {
+        if (Volatile.Read(ref mixer) is not { } pcm) return false;
+        pcm.SetBus(source);
+        return true;
+    }
+
+    // つないだ音源が例外を出して外れた回数。
+    public long BusFailures => Volatile.Read(ref mixer)?.BusFailures ?? 0;
+
     // Ready の後に使える出力の時計。曲の位置は SongClock.Evaluate(source.ReadSubmission(), reading, now, 上限) で求める。
     public OutputClock? Clock => Volatile.Read(ref outputClock);
 
@@ -157,7 +168,7 @@ public sealed class WasapiEngine
             if (clockFrequency == 0)
                 throw new InvalidOperationException("WASAPI のクロック周波数が無効です。");
 
-            var pcm = new PcmMixer(format.Rate, outputGain: outputGain);
+            var pcm = new PcmMixer(format.Rate, outputGain: outputGain, maxBlockFrames: (int)capacity);
             var playedClock = new OutputClock(format.Rate, clockFrequency);
             float[] scratch = new float[checked((int)capacity * 2)];
             byte* buffer;

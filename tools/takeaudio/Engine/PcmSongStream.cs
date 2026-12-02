@@ -16,6 +16,7 @@ public sealed class PcmSongStream
     private long writeBoundary, readFrame; // EOF付きの書き込み位置はビット反転して負の値にする。
     private int attached;
     private int stopRequested;
+    private float gain = 1f;
 
     // 音声スレッドが1組として書き、ゲーム側は版番号を読んで整合性を確認する。
     private long submissionVersion;
@@ -93,6 +94,13 @@ public sealed class PcmSongStream
     /// </summary>
     public void RequestStop() => Volatile.Write(ref stopRequested, 1);
 
+    /// <summary>曲の音量（0〜1）。音声スレッドが次のブロックから使うので、先に書いたPCMにもすぐ効く（フェード用）。</summary>
+    public float Gain
+    {
+        get => Volatile.Read(ref gain);
+        set => Volatile.Write(ref gain, float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f);
+    }
+
     internal bool StopRequested => Volatile.Read(ref stopRequested) != 0;
 
     // シークや再試行には新しいリングを使う。1つのリングは1つの出力だけが読む。
@@ -117,6 +125,12 @@ public sealed class PcmSongStream
         buffer.AsSpan(offset, first).CopyTo(stereo);
         buffer.AsSpan(0, frames * 2 - first).CopyTo(stereo[first..]);
         Volatile.Write(ref readFrame, read + frames);
+        float level = Volatile.Read(ref gain);
+        if (level != 1f)
+        {
+            Span<float> written = stereo[..(frames * 2)];
+            for (int i = 0; i < written.Length; i++) written[i] *= level;
+        }
 
         if (eof && frames == available)
             return new Block(frames, SongSubmissionState.EndOfStream);
