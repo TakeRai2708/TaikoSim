@@ -55,6 +55,9 @@ public sealed class WasapiEngine
     public bool TryPlay(PcmClip clip, float gain = 1f, bool loop = false, PlaybackMarker? marker = null) =>
         Volatile.Read(ref mixer)?.TryPlay(clip, gain, loop, marker) ?? false;
 
+    // Ready の後、出力1回につき曲を1本だけ受け付ける。結果は source.ReadSubmission() で読む。
+    public bool TryStartSong(PcmSongStream source) => Volatile.Read(ref mixer)?.TryStartSong(source) ?? false;
+
     // 専用スレッドで1回だけ呼ぶ。COMの生成、使用、解放をすべてここで行う。
     public void Run(CancellationToken cancellationToken, bool lowLatency = true, bool trimQueue = false, float outputGain = 1f)
     {

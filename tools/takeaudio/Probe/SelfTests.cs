@@ -21,6 +21,10 @@ internal static class SelfTests
             ("出力初期化前の中止と設定エラーを終了通知で識別する", EngineCompletion),
             ("2声の混合・ゲイン・クリッピング", Mix),
             ("WASAPI書き込みの確定と失敗時の打音通知", RenderCommitAndClose),
+            ("曲PCMをリングで折り返し、打音と混ぜて書き込み後に曲位置を公開", StreamedSongMix),
+            ("開始前の無音とEOF、途中の曲PCM不足を区別", SongEndAndUnderrun),
+            ("曲PCMの不正入力、レート不一致、二重登録を拒否", SongInput),
+            ("曲PCMを出力する間に割り当てが発生しない", SongRenderAllocation),
             ("固定ゲインでミックスのクリッピングを防ぐ", MixHeadroom),
             ("ブロック境界をまたぐ再生・終了・無音", Continuation),
             ("短い音のループと同時発音上限", LoopAndVoiceLimit),
@@ -178,6 +182,139 @@ internal static class SelfTests
         Span<float> output = stackalloc float[2];
         Equal(0, mixer.Render(output, 0, default));
         Samples([0.75f, -0.75f], output);
+    }
+
+    private static void StreamedSongMix()
+    {
+        foreach (int rate in new[] { 44100, Rate, 96000 })
+        {
+            var mixer = new PcmMixer(rate);
+            var source = new PcmSongStream(rate, 3, sourceStartFrame: 100);
+            var marker = new PlaybackMarker();
+            Span<float> output = new float[8];
+            Equal(3, source.WriteFrames([0.125f, -0.125f, 0.25f, -0.25f, 0.375f, -0.375f, 0.5f, -0.5f]));
+            Equal(0, source.WriteFrames([0.5f, -0.5f]));
+            True(mixer.TryStartSong(source));
+            True(mixer.TryPlay(new PcmClip(rate, [0.125f, -0.125f]), 1, false, marker));
+
+            Equal(0, mixer.Render(output[..4], 480, default));
+            Samples([0.25f, -0.25f, 0.25f, -0.25f], output[..4]);
+            Equal(new SongSubmission(100, null, 0, SongSubmissionState.Waiting), source.ReadSubmission());
+            True(marker.Point == null);
+            mixer.CommitRender();
+            Equal(new SongSubmission(100, 480, 2, SongSubmissionState.Submitting), source.ReadSubmission());
+            Equal(480L, marker.Point!.Value.SubmittedFrame);
+
+            Equal(2, source.WriteFrames([0.5f, -0.5f, 0.625f, -0.625f], endOfStream: true));
+            mixer.Render(output, 482, default);
+            Samples([0.375f, -0.375f, 0.5f, -0.5f, 0.625f, -0.625f, 0, 0], output);
+            Equal(2L, source.ReadSubmission().SubmittedFrames);
+            mixer.CommitRender();
+            Equal(new SongSubmission(100, 480, 5, SongSubmissionState.EndOfStream), source.ReadSubmission());
+
+            mixer.Render(output, 486, default);
+            mixer.CommitRender();
+            Samples([0, 0, 0, 0, 0, 0, 0, 0], output);
+            mixer.Close();
+            Equal(new SongSubmission(100, 480, 5, SongSubmissionState.EndOfStream), source.ReadSubmission());
+        }
+    }
+
+    private static void SongEndAndUnderrun()
+    {
+        Span<float> output = stackalloc float[4];
+        var mixer = new PcmMixer(Rate);
+        var source = new PcmSongStream(Rate, 4);
+        True(mixer.TryStartSong(source));
+        mixer.Render(output, 100, default);
+        mixer.CommitRender();
+        Samples([0, 0, 0, 0], output);
+        Equal(new SongSubmission(0, null, 0, SongSubmissionState.Waiting), source.ReadSubmission());
+
+        Equal(2, source.WriteFrames([0.125f, 0.25f, 0.375f, 0.5f]));
+        mixer.Render(output, 102, default);
+        mixer.CommitRender();
+        Equal(1, source.WriteFrames([0.625f, 0.75f]));
+        mixer.Render(output, 104, default);
+        Samples([0.625f, 0.75f, 0, 0], output);
+        Equal(new SongSubmission(0, 102, 2, SongSubmissionState.Submitting), source.ReadSubmission());
+        mixer.CommitRender();
+        Equal(new SongSubmission(0, 102, 3, SongSubmissionState.Underrun), source.ReadSubmission());
+        Equal(0, source.WriteFrames([0.625f, 0.75f]));
+        mixer.Render(output, 106, default);
+        mixer.CommitRender();
+        Samples([0, 0, 0, 0], output);
+
+        var emptyMixer = new PcmMixer(Rate);
+        var empty = new PcmSongStream(Rate, 4);
+        Equal(0, empty.WriteFrames([], endOfStream: true));
+        True(emptyMixer.TryStartSong(empty));
+        emptyMixer.Render(output, 300, default);
+        emptyMixer.CommitRender();
+        Equal(new SongSubmission(0, null, 0, SongSubmissionState.EndOfStream), empty.ReadSubmission());
+
+        var failedMixer = new PcmMixer(Rate);
+        var failed = new PcmSongStream(Rate, 4, sourceStartFrame: 25);
+        True(failedMixer.TryStartSong(failed));
+        Equal(4, failed.WriteFrames([0.125f, -0.125f, 0.25f, -0.25f, 0.375f, -0.375f, 0.5f, -0.5f]));
+        failedMixer.Render(output, 400, default);
+        failedMixer.CommitRender();
+        failedMixer.Render(output, 402, default);
+        failedMixer.Close(); // 最後のブロックは ReleaseBuffer 失敗を想定して確定しない。
+        Equal(new SongSubmission(25, 400, 2, SongSubmissionState.Stopped), failed.ReadSubmission());
+        Equal(0, failed.WriteFrames([0.625f, 0.75f]));
+    }
+
+    private static void SongInput()
+    {
+        Throws<ArgumentOutOfRangeException>(() => new PcmSongStream(0, 1));
+        Throws<ArgumentOutOfRangeException>(() => new PcmSongStream(Rate, 0));
+        Throws<ArgumentOutOfRangeException>(() => new PcmSongStream(Rate, 1, sourceStartFrame: -1));
+        var source = new PcmSongStream(Rate, 1);
+        Throws<ArgumentException>(() => source.WriteFrames([1]));
+        Throws<ArgumentException>(() => source.WriteFrames([0.25f, float.NaN]));
+        Throws<ArgumentException>(() => new PcmMixer(44100).TryStartSong(source));
+        True(new PcmMixer(Rate).TryStartSong(source));
+        True(!new PcmMixer(Rate).TryStartSong(source));
+        var engine = new WasapiEngine();
+        True(!engine.TryStartSong(new PcmSongStream(Rate, 1)));
+
+        var partial = new PcmSongStream(Rate, 1);
+        var mixer = new PcmMixer(Rate);
+        Span<float> frame = stackalloc float[2];
+        True(mixer.TryStartSong(partial));
+        Equal(1, partial.WriteFrames([0.25f, -0.25f, 0.5f, -0.5f], endOfStream: true));
+        mixer.Render(frame, 0, default);
+        mixer.CommitRender();
+        Equal(new SongSubmission(0, 0, 1, SongSubmissionState.Submitting), partial.ReadSubmission());
+        Equal(1, partial.WriteFrames([0.5f, -0.5f], endOfStream: true));
+        mixer.Render(frame, 1, default);
+        mixer.CommitRender();
+        Equal(new SongSubmission(0, 0, 2, SongSubmissionState.EndOfStream), partial.ReadSubmission());
+    }
+
+    private static void SongRenderAllocation()
+    {
+        var mixer = new PcmMixer(Rate);
+        var source = new PcmSongStream(Rate, 3);
+        True(mixer.TryStartSong(source));
+        Span<float> input = stackalloc float[4] { 0.25f, -0.25f, 0.5f, -0.5f };
+        Span<float> output = stackalloc float[4];
+        for (int i = 0; i < 100; i++)
+        {
+            source.WriteFrames(input);
+            mixer.Render(output, i * 2, default);
+            mixer.CommitRender();
+        }
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 100; i < 10100; i++)
+        {
+            source.WriteFrames(input);
+            mixer.Render(output, i * 2, default);
+            mixer.CommitRender();
+        }
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - start);
+        Equal(20200L, source.ReadSubmission().SubmittedFrames);
     }
 
     private static void Continuation()

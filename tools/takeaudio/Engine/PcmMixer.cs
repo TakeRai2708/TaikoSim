@@ -63,10 +63,29 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
     private readonly Voice[] voices = new Voice[voiceCount];
     private readonly (PlaybackMarker Marker, RenderPoint Point)[] stagedMarkers = new (PlaybackMarker, RenderPoint)[voiceCount];
     private readonly object producerLock = new();
+    private PcmSongStream? song;
+    private PcmSongStream? stagedSong;
+    private PcmSongStream.Block stagedSongBlock;
+    private long stagedSongOutputFrame;
     private int nextRead;
     private int nextWrite;
     private int stagedCount;
     private bool closed;
+
+    internal bool TryStartSong(PcmSongStream source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.SampleRate != sampleRate)
+            throw new ArgumentException("曲と出力のサンプルレートを合わせてください。", nameof(source));
+
+        lock (producerLock)
+        {
+            if (closed || song != null || !source.TryAttach())
+                return false;
+            Volatile.Write(ref song, source);
+            return true;
+        }
+    }
 
     // 書き込み側同士だけを同期する。音声スレッドはロックを取らない。
     internal bool TryPlay(PcmClip clip, float gain, bool loop, PlaybackMarker? marker)
@@ -91,7 +110,7 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
 
     internal int Render(Span<float> output, long submittedFrame, ClockSample clock)
     {
-        if (stagedCount != 0)
+        if (stagedCount != 0 || stagedSong != null)
             throw new InvalidOperationException("前の音声ブロックの書き込みが確定していません。");
         // このブロックの処理量をキュー容量内に抑える。
         int write = Volatile.Read(ref nextWrite);
@@ -119,6 +138,16 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
         }
 
         output.Clear();
+        if (Volatile.Read(ref song) is { } source)
+        {
+            PcmSongStream.Block block = source.Render(output);
+            if (block.State != SongSubmissionState.Waiting)
+            {
+                stagedSong = source;
+                stagedSongBlock = block;
+                stagedSongOutputFrame = submittedFrame;
+            }
+        }
         foreach (ref Voice voice in voices.AsSpan())
         {
             if (!voice.Active)
@@ -159,6 +188,11 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
 
     internal void CommitRender()
     {
+        if (stagedSong is { } source)
+        {
+            source.Commit(stagedSongOutputFrame, stagedSongBlock);
+            stagedSong = null;
+        }
         if (stagedCount == 0) return;
         long submittedTicks = Stopwatch.GetTimestamp();
         for (int i = 0; i < stagedCount; i++)
@@ -176,6 +210,7 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
         lock (producerLock)
         {
             closed = true;
+            song?.Stop();
             while (nextRead != nextWrite)
             {
                 queue[nextRead].Marker?.Cancel();
@@ -187,5 +222,6 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
             stagedMarkers[i].Marker.Cancel();
         Array.Clear(stagedMarkers, 0, stagedCount);
         stagedCount = 0;
+        stagedSong = null;
     }
 }
