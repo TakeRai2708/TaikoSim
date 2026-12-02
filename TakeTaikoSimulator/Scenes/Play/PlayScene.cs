@@ -251,6 +251,12 @@ namespace TakeTaikoSimulator.Scenes
         private readonly InputDiagnostics diagnostics = new();
         // Windowsの入力時刻も記録する。ゲームの判定・打音は今までどおりRaylib側で行う。
         private readonly WindowsKeyCapture windowsInput = new();
+        // キーのチャタリング（1回たたいたのに、スイッチが跳ねて2回押したことになる）を捨てる。
+        //   12/3 たけらい「1回叩いたのに2回出る」：12/3 01:59 のログで、同じキーを 30ms 未満で押し直した 48 回は
+        //   全部「押す→8ms未満で離す→8ms未満でまた押す」の形だった（指で同じキーを 30ms 未満で打ち直すのは無理）。
+        //   同じキーの前の押下から ChatterMs 未満の押下は数えない（ほかのキーは関係なし）。
+        private const double ChatterMs = 25.0;
+        private readonly Dictionary<KeyboardKey, long> lastDrumDownAt = new();
         // 生の入力時刻を受け取り、必要な場合だけ60Hzで判定する。
         private readonly DrumInputScheduler inputScheduler = new();
         private string diagnosticMessage = "";
@@ -1228,13 +1234,18 @@ namespace TakeTaikoSimulator.Scenes
                     long collectedAt = Stopwatch.GetTimestamp();
                     WindowsKeyEvent? native = windowsInput.Match(pressed, collectedAt);
                     long pressedAt = native?.CapturedAt ?? collectedAt;
-                    double elapsedMs = Stopwatch.GetElapsedTime(pressedAt, frameClockAt).TotalMilliseconds;
-                    // 同じフレームのうち少し後に採れた時刻は未来にしない。
-                    double eventGameMs = gameMs - Math.Max(0, elapsedMs) * PlaybackRate;
-                    // 音符に対する入力時刻を計算してから、必要なら60Hzへ量子化する。
-                    inputScheduler.Enqueue(new DrumInputEvent(part, pressed, eventGameMs,
-                        collectedAt, native), InputTimingMode.HighPrecision,
-                        DrumInputScheduler.LimitTo60PerSecond, PlaybackRate);
+                    bool chatter = lastDrumDownAt.TryGetValue(pressed, out long previousAt)
+                        && Stopwatch.GetElapsedTime(previousAt, pressedAt).TotalMilliseconds < ChatterMs;
+                    lastDrumDownAt[pressed] = pressedAt;
+                    if (!chatter)
+                    {
+                        double elapsedMs = Stopwatch.GetElapsedTime(pressedAt, frameClockAt).TotalMilliseconds;
+                        // 同じフレームのうち少し後に採れた時刻は未来にしない。
+                        double eventGameMs = gameMs - Math.Max(0, elapsedMs) * PlaybackRate;
+                        inputScheduler.Enqueue(new DrumInputEvent(part, pressed, eventGameMs,
+                            collectedAt, native), InputTimingMode.HighPrecision,
+                            DrumInputScheduler.LimitTo60PerSecond, PlaybackRate);
+                    }
                 }
                 key = NextLocalKey();
             }
@@ -1993,7 +2004,7 @@ namespace TakeTaikoSimulator.Scenes
             Line($"直近の入力処理：{InputDiagnostics.FormatMs(diagnostics.LastInputHandlingMs)}", Color.LightGray);
             Line($"Windows：押下 {diagnostics.WindowsDownCount} / 解放 {diagnostics.WindowsUpCount} / リピート {diagnostics.WindowsRepeatCount}", Color.White);
             Line($"Raylibとの照合：一致 {diagnostics.NativeMatchedCount} / 未照合 {diagnostics.NativeUnmatchedCount} / バッファ超過 {windowsInput.DroppedEvents}", Color.White);
-            Line($"Windows→Raylib：{InputDiagnostics.FormatMs(diagnostics.LastNativeToRaylibMs)}（OS時刻の概算） / {windowsInput.Status}", Color.LightGray);
+            Line($"Windows→Raylib：{InputDiagnostics.FormatMs(diagnostics.LastNativeToRaylibMs)}（フック時刻から） / {windowsInput.Status}", Color.LightGray);
             Line($"判定：高精度  /  60打/秒制限：{(DrumInputScheduler.LimitTo60PerSecond ? "ON" : "OFF")}", Color.White);
             Line($"処理待ち：{inputScheduler.PendingCount}打　最終入力：{InputDiagnostics.FormatMs(diagnostics.LastScheduledWaitMs)} 待機", Color.LightGray);
         }
