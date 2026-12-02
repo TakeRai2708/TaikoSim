@@ -93,6 +93,9 @@ namespace TakeTaikoSimulator.Audio
         {
             StopCurrent();
             startMs = Math.Max(0, startMs);
+            // 変換用ミキサーは、曲を最後まで読むと「終わった」状態になる。先に位置を0に戻して、また読めるようにする
+            //   （ミキサーの位置は出した長さを数えるだけ。曲の位置は、この後のシークで決める）
+            Bass.ChannelSetPosition(resampler, 0, PositionFlags.Bytes);
             long bytes = Bass.ChannelSeconds2Bytes(source, startMs / 1000.0);
             // MixerReset：変換用ミキサーの中に残っている前の位置の音も捨てる
             if (bytes < 0 || !BassMix.ChannelSetPosition(source, bytes, PositionFlags.Bytes | PositionFlags.MixerReset))
