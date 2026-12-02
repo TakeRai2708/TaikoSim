@@ -1232,9 +1232,10 @@ namespace TakeTaikoSimulator.Scenes
                 else if (pressed == KeyboardKey.F7 && IsFreeInPlay(KeyboardKey.F7))
                 {
                     GameConfig settings = ConfigManager.Game;
+                    // 保存しない設定（次に起動したら必ず OFF。GameConfig.LimitDrumHitsTo60PerSecond の説明）
                     settings.LimitDrumHitsTo60PerSecond = !settings.LimitDrumHitsTo60PerSecond;
-                    SaveInputTimingSettings(settings.LimitDrumHitsTo60PerSecond
-                        ? "60打/秒制限：ON" : "60打/秒制限：OFF");
+                    SetDiagnosticMessage(settings.LimitDrumHitsTo60PerSecond
+                        ? "60打/秒制限：ON（この起動中だけ。次の起動で OFF に戻ります）" : "60打/秒制限：OFF");
                 }
                 else if (isTraining && IsTrainingKey(pressed)) { }
                 else if (!autoPlay && TryGetDrumPart(pressed, out DrumPart part))

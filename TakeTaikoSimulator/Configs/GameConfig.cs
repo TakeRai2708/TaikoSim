@@ -1,4 +1,6 @@
-﻿namespace TakeTaikoSimulator.Configs
+﻿using System.Text.Json.Serialization;
+
+namespace TakeTaikoSimulator.Configs
 {
     // フルスクリーンの方式
     public enum FullscreenType
@@ -73,6 +75,11 @@
         public InputTimingMode InputTiming { get; set; } = InputTimingMode.HighPrecision;
 
         // 4キー合計の入力を秒間60打ペースに制限（余った分はキューで待つ）
+        //   12/3 たけらい「標準で高精度・60打/秒制限なしって頼んだのに、そうなってない気がする」：
+        //   たけらいの GameConfig.json で、これが true で保存されていた（演奏中の F7 は押すとすぐ保存される。隠しキーは初期で ON）。
+        //   うっかり押しても次の起動に残らないよう、保存も読み込みもしない（JsonIgnore）。
+        //   起動のたびに必ず false（制限なし）。F7 で切り替えても、その起動中だけ。
+        [JsonIgnore]
         public bool LimitDrumHitsTo60PerSecond { get; set; } = false;
 
         // 選曲画面の演奏オプション。初期値は手動、切り替えた状態は保存する。
