@@ -137,7 +137,9 @@ namespace TakeTaikoSimulator.Input
                 scan = item.ScanCode;
                 osMs = RelativeMs(item.OsEstimatedAt);
                 callbackMs = RelativeMs(item.CapturedAt);
-                delayMs = Stopwatch.GetElapsedTime(item.OsEstimatedAt, collectedAt).TotalMilliseconds;
+                // 12/3：OS時刻の推定（TickCount 由来）は 15.6ms 刻みで、ほんとうは 1ms 未満でも 15〜16ms の遅れに見えていた。
+                //   判定と同じ、フックで受け取った時刻（Stopwatch）から測る。
+                delayMs = Stopwatch.GetElapsedTime(item.CapturedAt, collectedAt).TotalMilliseconds;
                 queueMs = item.QueueAgeMs;
                 LastNativeToRaylibMs = delayMs;
                 status = "一致";

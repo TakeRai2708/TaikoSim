@@ -1,4 +1,5 @@
-﻿namespace TakeTaikoSimulator.Configs
+﻿
+namespace TakeTaikoSimulator.Configs
 {
     // フルスクリーンの方式
     public enum FullscreenType
@@ -69,11 +70,10 @@
         // 目標フレームレート(0 は無制限)
         public int TargetFps { get; set; } = 60;
 
-        // 打鍵時刻そのまま / 16.67ms刻みにそろえる（初期値は高精度）
-        public InputTimingMode InputTiming { get; set; } = InputTimingMode.HighPrecision;
-
-        // 4キー合計の入力を秒間60打ペースに制限（余った分はキューで待つ）
-        public bool LimitDrumHitsTo60PerSecond { get; set; } = false;
+        // 12/3 たけらい「確定だけにして、設定画面のデバッグ項目でオンオフだけ」「高精度、60/s打 on だ！」：
+        //   入力方式（高精度／60Hz互換）と60打/秒制限は、設定ファイルに持たない。入力は高精度で固定。
+        //   60打/秒制限は起動のたびに ON。設定の「デバッグ」で OFF にできる（DrumInputScheduler.LimitTo60PerSecond。保存しない）。
+        //   古い GameConfig.json に InputTiming・LimitDrumHitsTo60PerSecond が残っていても読み込まず、次の保存で消える。
 
         // 選曲画面の演奏オプション。初期値は手動、切り替えた状態は保存する。
         public bool AutoPlay { get; set; } = false;
@@ -139,7 +139,7 @@
         //   設定を開いているときに キーボードで d・e・b・u・g と打つ か、上の「設定」の文字を7回クリック。もう一度やると隠れる
         public bool DebugMenu { get; set; } = false;
 
-        // 演奏中のデバッグ用のキー(F3 表示・F6 入力判定・F7 60打制限・F8 入力診断・F10 見た目)を使うか(11/26)
+        // 演奏中のデバッグ用のキー(F3 表示・F8 入力診断・F10 見た目)を使うか(11/26)
         //   段位道場の F3(強制終了)は、これと関係なく使える
         public bool DebugPlayKeys { get; set; } = true;
 
@@ -158,8 +158,6 @@
         {
             if (!Enum.IsDefined(RecordGroup)) RecordGroup = RecordGroup.OniAndUra;
             if (!Enum.IsDefined(GraphicsBackend)) GraphicsBackend = Graphics.GraphicsBackendType.DirectX11;
-            // 未知の値なら高精度に戻す（JSONを直接編集した場合など）。
-            if (!Enum.IsDefined(InputTiming)) InputTiming = InputTimingMode.HighPrecision;
             if (!float.IsFinite(HiSpeed) || HiSpeed < 0f) HiSpeed = 0f;
             HiSpeed = Math.Min(HiSpeed, 100f);
             if (!Enum.IsDefined(Random)) Random = NoteRandom.Off;
