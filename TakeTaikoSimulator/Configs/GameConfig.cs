@@ -70,9 +70,9 @@ namespace TakeTaikoSimulator.Configs
         // 目標フレームレート(0 は無制限)
         public int TargetFps { get; set; } = 60;
 
-        // 12/3 たけらい「高精度で60/s打制限なし。これは確定だけに。設定画面のデバッグ項目でオンオフだけ」：
-        //   入力方式（高精度／60Hz互換）と60打/秒制限は、設定ファイルに持たない。入力は高精度・制限なしで固定。
-        //   60打/秒制限だけ、設定の「デバッグ」から試験用に ON/OFF できる（DrumInputScheduler.LimitTo60PerSecond。保存せず、起動のたびに OFF）。
+        // 12/3 たけらい「確定だけにして、設定画面のデバッグ項目でオンオフだけ」「高精度、60/s打 on だ！」：
+        //   入力方式（高精度／60Hz互換）と60打/秒制限は、設定ファイルに持たない。入力は高精度で固定。
+        //   60打/秒制限は起動のたびに ON。設定の「デバッグ」で OFF にできる（DrumInputScheduler.LimitTo60PerSecond。保存しない）。
         //   古い GameConfig.json に InputTiming・LimitDrumHitsTo60PerSecond が残っていても読み込まず、次の保存で消える。
 
         // 選曲画面の演奏オプション。初期値は手動、切り替えた状態は保存する。

@@ -590,11 +590,11 @@ namespace TakeTaikoSimulator.Overlays
             game.DebugPlayKeys = CheckboxRow("デバッグ用のキーを使う", game.DebugPlayKeys);
             NoteRow("F3 デバッグ表示・F8 入力診断・F10 見た目（段位道場の F3 は別）");
 
-            // 12/3 たけらい：入力は高精度・制限なしで固定。60打/秒制限だけ、試験用にここで ON/OFF
-            SubHeader("入力（試験用）");
+            // 12/3 たけらい：入力は高精度で固定。60打/秒制限は起動のたびに ON、ここで OFF にもできる
+            SubHeader("入力");
             TakeTaikoSimulator.Input.DrumInputScheduler.LimitTo60PerSecond = CheckboxRow("60打/秒制限をかける",
                 TakeTaikoSimulator.Input.DrumInputScheduler.LimitTo60PerSecond);
-            NoteRow("ふだんは OFF（高精度・制限なし）。今の起動中だけ有効で、次に起動すると OFF に戻ります");
+            NoteRow("ふだんは ON（高精度・60打/秒まで）。OFF は今の起動中だけで、次に起動すると ON に戻ります");
 
             NoteRow("このカテゴリを隠すには、もう一度 d・e・b・u・g と打つか、上の「設定」を7回クリック");
         }

@@ -23,9 +23,11 @@ namespace TakeTaikoSimulator.Input
 
         public int PendingCount => pending.Count;
 
-        // 60打/秒制限（試験用）。設定の「デバッグ」から ON/OFF だけ。保存せず、起動のたびに OFF（制限なし）。
+        // 60打/秒制限。12/3 たけらい「高精度、60/s打 on だ！」：起動のたびに ON。
+        //   設定の「デバッグ」で OFF にできるが保存せず、次の起動でまた ON に戻る。
+        //   （片手で3〜4キーを一緒に叩く連打でも、だいたい1ストローク1打になる。余った打は次の枠へ送る）
         //   設定画面は GameConfig をJSONで複製して取り消せる作りなので、保存しないこの値は GameConfig に置かない。
-        public static bool LimitTo60PerSecond { get; set; }
+        public static bool LimitTo60PerSecond { get; set; } = true;
 
         public static string ModeName(InputTimingMode mode) => mode == InputTimingMode.Compatible60Hz
             ? "60Hz互換" : "高精度";
