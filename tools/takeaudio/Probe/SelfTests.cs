@@ -25,6 +25,10 @@ internal static class SelfTests
             ("開始前の無音とEOF、途中の曲PCM不足を区別", SongEndAndUnderrun),
             ("曲PCMの不正入力、レート不一致、二重登録を拒否", SongInput),
             ("曲PCMを出力する間に割り当てが発生しない", SongRenderAllocation),
+            ("出力の時計を1組で公開し、読み書きで割り当てが発生しない", OutputClockPublish),
+            ("再生位置から曲の位置へ換算し、曲の前・再生中・終わり・途切れを区別", SongClockMapping),
+            ("時刻を先に延ばす量に上限をつけ、QPCを100ns単位へ換算", SongClockExtrapolation),
+            ("止めた曲は次のブロックから鳴らさず外れ、次の曲を登録できる", SongStopAndReplace),
             ("固定ゲインでミックスのクリッピングを防ぐ", MixHeadroom),
             ("ブロック境界をまたぐ再生・終了・無音", Continuation),
             ("短い音のループと同時発音上限", LoopAndVoiceLimit),
@@ -315,6 +319,134 @@ internal static class SelfTests
         }
         Equal(0L, GC.GetAllocatedBytesForCurrentThread() - start);
         Equal(20200L, source.ReadSubmission().SubmittedFrames);
+    }
+
+    private static void OutputClockPublish()
+    {
+        var clock = new OutputClock(Rate, 384000);
+        True(!clock.TryRead(out _));
+        clock.Publish(3840, 123456789);
+        True(clock.TryRead(out OutputClockReading reading));
+        Equal(new OutputClockReading(Rate, 384000, 3840, 123456789), reading);
+        Equal(480d, reading.PlayedFrames);
+        Throws<ArgumentOutOfRangeException>(() => new OutputClock(0, 1));
+        Throws<ArgumentOutOfRangeException>(() => new OutputClock(Rate, 0));
+
+        for (int i = 0; i < 100; i++) { clock.Publish((ulong)i, (ulong)i); clock.TryRead(out _); }
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) { clock.Publish((ulong)i * 8, (ulong)i); clock.TryRead(out _); }
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - start);
+    }
+
+    private static void SongClockMapping()
+    {
+        // 48kHz、時計は8単位/フレーム。曲の100フレーム目から、出力の480フレーム目に書き始めた。
+        const ulong freq = 384000, qpc = 1_000_000;
+        OutputClockReading At(double playedFrames) => new(Rate, freq, (ulong)Math.Round(playedFrames * 8), qpc);
+        var playing = new SongSubmission(100, 480, 960, SongSubmissionState.Submitting);
+
+        True(SongClock.Evaluate(new SongSubmission(100, null, 0, SongSubmissionState.Waiting), At(900), qpc, 20).State == SongClockState.NotSubmitted);
+        True(SongClock.Evaluate(playing, new OutputClockReading(Rate, 0, 0, qpc), qpc, 20).State == SongClockState.NotSubmitted);
+
+        SongClockResult before = SongClock.Evaluate(playing, At(400), qpc, 20);
+        True(before.State == SongClockState.BeforeStart);
+        Equal(20d, before.SourceFrame);                       // 先頭の80フレーム前
+
+        SongClockResult head = SongClock.Evaluate(playing, At(480), qpc, 20);
+        True(head.State == SongClockState.Playing);
+        Equal(100d, head.SourceFrame);
+
+        SongClockResult middle = SongClock.Evaluate(playing, At(480 + 480), qpc, 20);
+        True(middle.State == SongClockState.Playing);
+        Equal(580d, middle.SourceFrame);
+        Equal(580 * 1000d / Rate, middle.SourceMs);
+
+        // 書いた範囲を再生し終わったときの扱い
+        Equal(new SongClockResult(SongClockState.Playing, 1060, Rate), SongClock.Evaluate(playing, At(480 + 2000), qpc, 20));
+        Equal(new SongClockResult(SongClockState.Finished, 1060, Rate),
+            SongClock.Evaluate(playing with { State = SongSubmissionState.EndOfStream }, At(480 + 2000), qpc, 20));
+        Equal(new SongClockResult(SongClockState.Interrupted, 1060, Rate),
+            SongClock.Evaluate(playing with { State = SongSubmissionState.Underrun }, At(480 + 2000), qpc, 20));
+        Equal(new SongClockResult(SongClockState.Interrupted, 1060, Rate),
+            SongClock.Evaluate(playing with { State = SongSubmissionState.Stopped }, At(480 + 2000), qpc, 20));
+        // 止めても、書いた範囲の中を再生している間は曲の位置を返す（もう鳴っている分）
+        True(SongClock.Evaluate(playing with { State = SongSubmissionState.Stopped }, At(900), qpc, 20).State == SongClockState.Playing);
+
+        foreach (int rate in new[] { 44100, 96000 })
+        {
+            var reading = new OutputClockReading(rate, (ulong)rate, (ulong)rate * 2, qpc); // 2秒再生済み
+            SongClockResult r = SongClock.Evaluate(new SongSubmission(0, rate, (long)rate * 10, SongSubmissionState.Submitting), reading, qpc, 20);
+            Equal(1000d, r.SourceMs);
+        }
+    }
+
+    private static void SongClockExtrapolation()
+    {
+        const ulong qpc = 50_000_000;
+        var submission = new SongSubmission(0, 0, Rate * 10, SongSubmissionState.Submitting);
+        var reading = new OutputClockReading(Rate, Rate, Rate, qpc);      // 1秒再生済み
+        Equal(1000d, SongClock.Evaluate(submission, reading, qpc, 20).SourceMs);
+        Equal(1005d, SongClock.Evaluate(submission, reading, qpc + 50_000, 20).SourceMs);   // 5ms後
+        Equal(1020d, SongClock.Evaluate(submission, reading, qpc + 1_000_000, 20).SourceMs); // 100ms後でも上限20ms
+        Equal(1000d, SongClock.Evaluate(submission, reading, qpc - 10_000, 20).SourceMs);   // 測った時刻より前は延ばさない
+        Equal(1000d, SongClock.Evaluate(submission, reading, qpc + 50_000, -1).SourceMs);
+
+        Equal(0UL, SongClock.ToQpc100ns(0, 10_000_000));
+        Equal(12_345UL, SongClock.ToQpc100ns(12_345, 10_000_000));
+        Equal(20_000_000UL + 3_333_333UL, SongClock.ToQpc100ns(7, 3));
+        Equal(10_000_000UL * 100_000, SongClock.ToQpc100ns(3_579_545L * 100_000, 3_579_545)); // 大きな値で桁あふれしない
+        True(SongClock.NowQpc100ns() > 0);
+    }
+
+    private static void SongStopAndReplace()
+    {
+        Span<float> output = stackalloc float[4];
+        var mixer = new PcmMixer(Rate);
+        var first = new PcmSongStream(Rate, 8, sourceStartFrame: 10);
+        True(mixer.TryStartSong(first));
+        Equal(4, first.WriteFrames([0.125f, 0.125f, 0.25f, 0.25f, 0.375f, 0.375f, 0.5f, 0.5f]));
+        mixer.Render(output, 100, default);
+        mixer.CommitRender();
+        Samples([0.125f, 0.125f, 0.25f, 0.25f], output);
+
+        var second = new PcmSongStream(Rate, 8);
+        True(!mixer.TryStartSong(second));          // 1本目が鳴っている間は登録できない
+        first.RequestStop();
+        True(!mixer.TryStartSong(second));          // 外れるのは次のブロック
+        mixer.Render(output, 102, default);
+        Samples([0, 0, 0, 0], output);              // 止めたブロックから鳴らさない
+        mixer.CommitRender();
+        Equal(new SongSubmission(10, 100, 2, SongSubmissionState.Stopped), first.ReadSubmission());
+        Equal(0, first.WriteFrames([0.5f, 0.5f]));
+
+        True(mixer.TryStartSong(second));
+        Equal(2, second.WriteFrames([0.75f, 0.75f, 0.875f, 0.875f], endOfStream: true));
+        mixer.Render(output, 104, default);
+        mixer.CommitRender();
+        Samples([0.75f, 0.75f, 0.875f, 0.875f], output);
+        Equal(new SongSubmission(0, 104, 2, SongSubmissionState.EndOfStream), second.ReadSubmission());
+        Equal(new SongSubmission(10, 100, 2, SongSubmissionState.Stopped), first.ReadSubmission()); // 前の曲の記録は変わらない
+
+        // 最後まで鳴った曲も外れるので、同じ出力で次の曲を鳴らせる
+        var third = new PcmSongStream(Rate, 8);
+        True(mixer.TryStartSong(third));
+        True(!mixer.TryStartSong(new PcmSongStream(Rate, 8)));
+
+        // 書く前に止めた曲は、1フレームも書かずに Stopped になる
+        third.RequestStop();
+        mixer.Render(output, 106, default);
+        mixer.CommitRender();
+        Equal(new SongSubmission(0, null, 0, SongSubmissionState.Stopped), third.ReadSubmission());
+        True(mixer.TryStartSong(new PcmSongStream(Rate, 8)));
+
+        // 書き込みを確定できなかったブロック（ReleaseBuffer 失敗）の後に閉じると Stopped
+        var closing = new PcmMixer(Rate);
+        var last = new PcmSongStream(Rate, 8);
+        True(closing.TryStartSong(last));
+        last.WriteFrames([0.25f, 0.25f, 0.25f, 0.25f]);
+        closing.Render(output, 0, default);
+        closing.Close();
+        Equal(new SongSubmission(0, null, 0, SongSubmissionState.Stopped), last.ReadSubmission());
     }
 
     private static void Continuation()

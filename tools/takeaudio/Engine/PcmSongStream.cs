@@ -15,6 +15,7 @@ public sealed class PcmSongStream
     private readonly float[] buffer;
     private long writeBoundary, readFrame; // EOF付きの書き込み位置はビット反転して負の値にする。
     private int attached;
+    private int stopRequested;
 
     // 音声スレッドが1組として書き、ゲーム側は版番号を読んで整合性を確認する。
     private long submissionVersion;
@@ -85,6 +86,15 @@ public sealed class PcmSongStream
         }
     }
 
+    /// <summary>
+    /// 曲を止めるよう頼む（ゲーム側から呼んでよい）。実際に止めて出力から外すのは音声スレッドで、
+    /// 次の出力ブロックからこの曲は鳴らなくなり、ReadSubmission の状態が Stopped になる。
+    /// 止めた後は、同じ出力に新しい曲（新しい PcmSongStream）を登録できる。
+    /// </summary>
+    public void RequestStop() => Volatile.Write(ref stopRequested, 1);
+
+    internal bool StopRequested => Volatile.Read(ref stopRequested) != 0;
+
     // シークや再試行には新しいリングを使う。1つのリングは1つの出力だけが読む。
     internal bool TryAttach() => Interlocked.CompareExchange(ref attached, 1, 0) == 0;
 
@@ -130,6 +140,6 @@ public sealed class PcmSongStream
             Commit(0, new Block(0, SongSubmissionState.Stopped));
     }
 
-    private static bool IsTerminal(SongSubmissionState value) =>
+    internal static bool IsTerminal(SongSubmissionState value) =>
         value is SongSubmissionState.EndOfStream or SongSubmissionState.Underrun or SongSubmissionState.Stopped;
 }

@@ -72,6 +72,8 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
     private int stagedCount;
     private bool closed;
 
+    // 出力1つにつき、同時に鳴らす曲は1本。前の曲が終わる（EOF・途切れ・止めた）と音声スレッドが外すので、
+    // その後なら次の曲を登録できる。止めて頼んだ直後は、外れるまで（次の出力ブロックまで）false を返す。
     internal bool TryStartSong(PcmSongStream source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -80,7 +82,7 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
 
         lock (producerLock)
         {
-            if (closed || song != null || !source.TryAttach())
+            if (closed || Volatile.Read(ref song) != null || !source.TryAttach())
                 return false;
             Volatile.Write(ref song, source);
             return true;
@@ -140,7 +142,10 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
         output.Clear();
         if (Volatile.Read(ref song) is { } songStream)
         {
-            PcmSongStream.Block block = songStream.Render(output);
+            // 止めてと頼まれた曲は、このブロックから鳴らさない（書いた長さは増やさず、状態だけ Stopped にする）
+            PcmSongStream.Block block = songStream.StopRequested
+                ? new PcmSongStream.Block(0, SongSubmissionState.Stopped)
+                : songStream.Render(output);
             if (block.State != SongSubmissionState.Waiting)
             {
                 stagedSong = songStream;
@@ -192,6 +197,9 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
         {
             source.Commit(stagedSongOutputFrame, stagedSongBlock);
             stagedSong = null;
+            // 終わった曲は外して、次の曲を登録できるようにする（書き込み元は音声スレッドとこの関数だけ）
+            if (PcmSongStream.IsTerminal(stagedSongBlock.State))
+                Interlocked.CompareExchange(ref song, null, source);
         }
         if (stagedCount == 0) return;
         long submittedTicks = Stopwatch.GetTimestamp();
