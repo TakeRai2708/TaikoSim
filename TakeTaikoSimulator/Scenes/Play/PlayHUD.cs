@@ -58,6 +58,12 @@ namespace TakeTaikoSimulator.Scenes
         private static Texture2D crispMarks;
         private static uint crispMarksSource;
         private const int MarkRowTop = 6 * 84;
+        // 光るマス（Gauge_Light）を1マスずつ切り出した絵。全部の演奏で共有
+        //   12/3：Gauge_Light は赤いマスの右どなりに水色（2P）のマスが並んだ1枚の絵。そのまま描くと、なめらかな補間で
+        //   マスの右はしの1列に水色が最大4割まざり（ゲーム内スクショで (107,91,76)）、黄色のときは緑っぽく見えていた。
+        //   1マスずつ別の絵にして、はしは同じマスの色だけを使う（TaikøNauts のスクショと同じくっきりした仕切り）
+        private static readonly Dictionary<(int X, int Y, int W, int H), Texture2D> lightCells = new();
+        private static uint lightCellsSource;
         private float scoreBounceElapsed = ScoreBounceSeconds;
         private long shownScore = -1;
         private string scoreText = "0", courseText = "";
@@ -439,10 +445,10 @@ namespace TakeTaikoSimulator.Scenes
                         source = new Rectangle(column * 21, 0, 21, 66);
                         y = GaugeY + 12;
                     }
-                    DrawPart(light, source, GaugeX + 12 + i * CellWidth, y);
+                    DrawLightCell(light, source, GaugeX + 12 + i * CellWidth, y, Color.White);
                     if (i < borderCell && flash > 0f)
-                        DrawPart(light, new Rectangle(42, 33, 21, 33), GaugeX + 12 + i * CellWidth, y,
-                            tint: Raylib.ColorAlpha(Color.White, flash));
+                        DrawLightCell(light, new Rectangle(42, 33, 21, 33), GaugeX + 12 + i * CellWidth, y,
+                            Raylib.ColorAlpha(Color.White, flash));
                     // 増えたばかりの赤いマスはオレンジに（上の②。黄色いマスは光らない）
                     float glow = NewCellGlow(cellAge[i]);
                     if (i < borderCell && glow > 0f && mask is Texture2D cellShape)
@@ -569,6 +575,38 @@ namespace TakeTaikoSimulator.Scenes
             Raylib.UnloadImage(image);
             if (crispMarks.Id != 0) Raylib.SetTextureFilter(crispMarks, TextureFilter.Bilinear);
             return crispMarks.Id != 0 ? crispMarks : null;
+        }
+
+        // Gauge_Light の source の部分を、切り出した絵で描く（切り出せなければ元の絵から）
+        private static void DrawLightCell(Texture2D light, Rectangle source, float x, float y, Color tint)
+        {
+            if (lightCellsSource != light.Id)
+            {
+                foreach (Texture2D old in lightCells.Values) Raylib.UnloadTexture(old);
+                lightCells.Clear();
+                lightCellsSource = light.Id;
+            }
+            var key = ((int)source.X, (int)source.Y, (int)source.Width, (int)source.Height);
+            if (!lightCells.TryGetValue(key, out Texture2D cell))
+            {
+                cell = default;
+                if (source.X >= 0 && source.Y >= 0 && source.X + source.Width <= light.Width && source.Y + source.Height <= light.Height)
+                {
+                    Image image = Raylib.LoadImageFromTexture(light);
+                    Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8A8);
+                    Raylib.ImageCrop(ref image, source);
+                    cell = Raylib.LoadTextureFromImage(image);
+                    Raylib.UnloadImage(image);
+                    if (cell.Id != 0)
+                    {
+                        Raylib.SetTextureFilter(cell, TextureFilter.Bilinear);
+                        Raylib.SetTextureWrap(cell, TextureWrap.Clamp);
+                    }
+                }
+                lightCells[key] = cell;   // 作れなかったときも覚えて、毎フレーム作り直さない
+            }
+            if (cell.Id != 0) DrawPart(cell, new Rectangle(0, 0, cell.Width, cell.Height), x, y, source.Width, source.Height, tint);
+            else DrawPart(light, source, x, y, tint: tint);
         }
 
         private static void DrawFallbackGauge(PlayStats stats)
