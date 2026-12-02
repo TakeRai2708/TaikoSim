@@ -88,3 +88,47 @@ Claudeへ：次にユーザーがTakeTaikoのレビューを依頼したとき�
 ### 合意・次のPDCA
 
 未決定。Claudeの評価を受けて比較し、双方の根拠と相違点、検証すべき論点、ユーザーが承認した次の改善を記録する。
+
+## REVIEW-20261130-02 — TakeAudio Engine 試作 01
+
+対象：基点 `176eb4677bffd17a8d8b6f7e180abe5805d6fbbc`、作業ブランチ `codex/takeaudio-prototype`。先行の初回品質評価とは別件。
+
+Codex確認（2026-11-30 JST）：[試作の設計と再現手順](tools/takeaudio/README.md)、[PDCAと検証結果](PDCA-LOG.md)。Linuxでは通常版とNative AOT版のセルフテストがともに13/13。WindowsのJIT起動、AOT publish、出力端末との接続、BASSとの差は未確認。BASS通常とBASSのWASAPI共有は本体の打音経路が違うので、比較で区別する。
+
+Claudeへのレビュー項目：
+
+1. `IAudioClient3` の周期選択と標準共有へのフォールバックを、Windowsの既定端末とUSB音声端末で確認する。測定された周期、MMCSS、バッファ長、出力の違いを記録する。
+2. `IAudioClock`、レンダー時点、ループバックのQPCを使った計測で、二重補正やマーカーの取り違えが起きないか確認する。波形・キャプチャの欠損と入力側の遅延を分けて記録する。
+3. 現行の [Song.cs](TakeTaikoSimulator/Audio/Song.cs) と [SoundEffect.cs](TakeTaikoSimulator/Audio/SoundEffect.cs) を基に、ストリーミング、シーク、速度変更、出力再起動の契約をレビューする。ゲーム統合前の合格基準に不足があれば、再現方法と具体的な判定値を追記する。
+
+状態：Claudeの独立レビュー待ち。
+
+### Codex再レビュー（2026-11-30 JST）
+
+試作01の自己評価は72/100（暫定）。重点は比較結果の再現性。出力先が特定できないときにループバックの照合を飛ばす経路と、測定スレッドの長い停止後に打音要求が連続する経路を修正した。機器IDの一致・不一致と、要求が25 msを超えて遅れた場合の境界を追加し、通常版とLinux Native AOTでともに15/15合格。Windows実機の比較結果で評価を更新する。[PDCAの記録](PDCA-LOG.md#pdca-20261130-03--takeaudio比較ツールの測定条件)
+
+## REVIEW-20261201-01 — TakeAudio基本設計
+
+Codexは11月30日のWindowsの比較ZIPを再集計し、通常1Pでは全音声を単一出力へ集約する方針に改訂した。設計と採用条件は [TakeAudio基本設計](tools/takeaudio/ARCHITECTURE.md) を参照。
+
+1. 曲と判定のQPC対応を、開始直後と安定再生中に分けて検証する。約170 msの経過差が開始・長期の傾きのどちらで生じるか、中間サンプルで判断する。
+2. BASS共有からTakeAudioへ切り替えるときの音声停止、無音デコードの存続、メニューの音源ハンドルの復帰を確認する。
+3. レート変換・ミックスのヘッドルーム・連打の過渡音を、遅延と波形の両方で検証する。試験目標の妥当性を確認し、実測がそろったら改訂する。
+
+状態：Claudeの独立レビュー待ち。
+
+## REVIEW-20261201-02 — 音声出力・演奏入力の論理レビュー
+
+2026-12-01 JST。対象は演奏オプションの公開版 `master`（`318dafb`）、試作と音声設定の公開版 `codex/takeaudio-prototype`（`d476f67`）。両ブランチから取得した対象C#と作業ツリーの内容が一致することを確認した。アプリのコードは調査対象とし、修正はこのレビューの次のサイクルで行う。
+
+| 優先度 | 発見・再現条件 | 修正案 |
+| --- | --- | --- |
+| P1 · 現行ゲーム | 一時停止中にF1を開くと、出力方式は操作できないが「音の出力のプリセット」は変更できる。たとえばBASSで演奏中にTakeAudioEngine・音オフセット−22 msを含むプリセットを選ぶと、選択と設定は保存され、出力の再初期化は飛ばされ、判定時刻だけ22 ms動く。別プリセットを適用するか音を再初期化するまで選択と出力がずれる。[SettingsOverlay](TakeTaikoSimulator/Overlays/SettingsOverlay.cs#L1569) · [プリセットの適用](TakeTaikoSimulator/Overlays/SettingsOverlay.cs#L1614) · [判定の時刻](TakeTaikoSimulator/Scenes/Play/PlayScene.cs#L1175) | 通常1Pのポーズ中・特訓の停止中も、音声プリセットの切替を出力方式と同じ扱いにする。演奏後に通常の設定から適用する。稼働中の経路、保存値、判定時刻を別々に確認する。 |
+| P1 · 本体接続前 | `Ready` は初期化の成功で完了し、その後の出力停止を通知できない。ミックス中にマーカーを公開するため、機器切断などで `ReleaseBuffer` が失敗しても、既にミックス済みのマーカーが残る。停止処理中も `mixer` が公開されたままの区間があり、そこで通った要求は消費されない。比較ツールはワーカーの例外で試行を落とす。本体で `Ready` やマーカーを発音・再生開始として使うと誤る。[WasapiEngine](tools/takeaudio/Engine/WasapiEngine.cs#L50) · [書き込み](tools/takeaudio/Engine/WasapiEngine.cs#L292) · [PcmMixer](tools/takeaudio/Engine/PcmMixer.cs#L97) | 本体向けに準備、要求受付、書き込み成功、実再生位置、終了／切断を区別する。終了・失敗が確定したら受付を閉じ、未処理要求は破棄と通知を行う。曲の開始と時計は、同じ再生世代の書き込み成功とデバイス位置を条件にする。 |
+| P2 · 比較ツール | ピーク0.16以上を検出し、要求後200 ms以内の最初の検出を打音とする。予定の打音が欠け、37 ms後に別の音のピーク0.30が入った場合を模擬すると、「欠落0・余計な検出0」で通る。Windowsのループバックは同じ機器のミックスを取る。11月30日の測定で混入したことは確認されていない。[波形検出](tools/takeaudio/Probe/LoopbackRecorder.cs#L124) · [要求との照合](tools/takeaudio/Probe/Report.cs#L53) | 既知の打音波形と短い相関を取る。別音・音量差・重複・欠落を生成PCMで注入して検証する。別のアプリの音がある場合も試行を無効と判断できるようにする。 |
+| P2 · 演奏オプション | 60Hz互換でカッを1001 msに取得すると、時刻は1016.667 msまで繰り上がる。その前の**次フレーム**（1006 ms）でEnterを押すと、そのフレームに取得はされるが、予約済み打鍵の待機中に戻るためEnterは次フレームに残らない。同じ入力取得で2操作を防ぐ仕様に加えて、別フレームの決定も取りこぼす。[PlayOptionsPanel](TakeTaikoSimulator/UI/PlayOptionsPanel.cs#L286) · [DrumInputScheduler](TakeTaikoSimulator/Input/DrumInputScheduler.cs#L36) | 同じフレームでの1操作制限は保ち、別フレームで受け付けたEnterは先着操作の後で処理する。ポーズ・閉じる・入力欄へ移行の境界で保留をクリアする。同時押しと別フレームの早押しを別々にテストする。 |
+| P2 · 試作の音質 | 全声を足した後に各サンプルを `Clamp` する。同位相の1 kHzの曲・効果音を模した3音（ピーク0.72、0.52、0.46）では4,800中3,000サンプルが飽和し、3次高調波は基本波比−14.5 dBになった。生成信号での最悪条件寄りの結果で、実曲の聴感は要測定。[PcmMixer](tools/takeaudio/Engine/PcmMixer.cs#L116) | 曲・打音の設定比を維持して、必要なヘッドルームと飽和フレームの計測を加える。音量を揃え、高速ドン・カッ、コンボボイスの重なり、無加工経路で波形を比較する。[基本設計](tools/takeaudio/ARCHITECTURE.md#高音質の設計) |
+
+**次の実装順**。現行ゲームのP1を先に直し、通常1P接続では停止・切断と出力時計の契約を生成PCMで検証する。比較ツールの検出を強化した版で、11月30日の先読み20 msの基準（p99 41.317 ms、BASS共有 43.262 ms）と同条件で比較する。音質の飽和と欠落0も同じ合格判定に入れる。
+
+**検証の範囲**。上表はコード追跡と5件の分岐・数値の模擬実行による評価。比較ZIPの10要約も再照合した。現在の環境に.NETランタイムがなく既存実行ファイルを起動できないため、C#のビルド・テスト再実行、Windows実機の発音・入力は未実施。[Windowsループバックの仕様](https://learn.microsoft.com/windows/win32/coreaudio/loopback-recording) · [WASAPI書き込み完了の仕様](https://learn.microsoft.com/windows/win32/api/audioclient/nf-audioclient-iaudiorenderclient-releasebuffer)

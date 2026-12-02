@@ -15,6 +15,7 @@ namespace TakeTaikoSimulator.Audio
         WasapiShared = 2,    // WASAPI 共有(ほかのアプリの音も一緒に鳴る)
         WasapiExclusive = 3, // WASAPI 排他(TakeTaikoSimulator が音の出口を独り占めする。遅延が少ない)
         Asio = 4,            // ASIO(専用ドライバ。一番速い)
+        TakeAudioEngine = 5, // TakeTaiko 専用エンジン
     }
 
     // 音の係(BASSの準備と片付け)
@@ -34,6 +35,20 @@ namespace TakeTaikoSimulator.Audio
 
         // 今使っている出し方(設定と違うことがある：選んだ方式が使えなくて BASS にしたときなど)
         public static AudioOutputType CurrentType { get; private set; } = AudioOutputType.Bass;
+
+        // ［適用］した選択肢。設定で選んだ値と、実際に鳴らしている方式を区別する。
+        internal static AudioOutputType AppliedType { get; private set; } = AudioOutputType.Bass;
+
+        // 設定値ではなく、初期化に成功した方式を表示する。
+        internal static string CurrentEngineLabel => !IsAvailable ? "音声エンジン　利用不可" : CurrentType switch
+        {
+            AudioOutputType.DirectSound => "音声エンジン　BASS / DirectSound",
+            AudioOutputType.WasapiShared when LowLatencySharedActive => "音声エンジン　BASS / WASAPI 共有（低遅延）",
+            AudioOutputType.WasapiShared => "音声エンジン　BASS / WASAPI 共有",
+            AudioOutputType.WasapiExclusive => "音声エンジン　BASS / WASAPI 排他",
+            AudioOutputType.Asio => "音声エンジン　BASS / ASIO",
+            _ => "音声エンジン　BASS / 標準出力",
+        };
 
         // 今のバッファ(ms)。0 なら自動
         public static int CurrentBufferMs { get; private set; } = 0;
@@ -118,12 +133,16 @@ namespace TakeTaikoSimulator.Audio
         {
             Generation++;
             SoundConfig sound = ConfigManager.Sound;
-            AudioOutputType wanted = sound.OutputType;
+            AppliedType = sound.OutputType;
+            bool waitingForTakeAudio = AppliedType == AudioOutputType.TakeAudioEngine;
+            // 本体でまだ試作エンジンを開けない間は、既存のBASS共有で鳴らす。
+            AudioOutputType wanted = waitingForTakeAudio ? AudioOutputType.WasapiShared : AppliedType;
             int bufferMs = GetBufferMs(sound, wanted);
 
             // ----- 選んだ方式で準備 -----
             if (TryInit(wanted, bufferMs, sound.AsioDevice, out string error))
             {
+                if (waitingForTakeAudio) Status = $"BASS / {Status}。TakeAudioEngine は本体接続待ちです";
                 Console.WriteLine($"[音] {Status}");
                 return;
             }
@@ -138,6 +157,7 @@ namespace TakeTaikoSimulator.Audio
                 if (TryInit(AudioOutputType.Bass, fallbackBuffer, 0, out string fallbackError))
                 {
                     Status = $"{GetTypeName(wanted)} が使えなかったので BASS で鳴らしています（{error}）";
+                    if (waitingForTakeAudio) Status += "。TakeAudioEngine は本体接続待ちです";
                     Console.WriteLine($"[音] {Status}");
                     return;
                 }
@@ -627,6 +647,7 @@ namespace TakeTaikoSimulator.Audio
             AudioOutputType.WasapiShared => "WASAPI 共有",
             AudioOutputType.WasapiExclusive => "WASAPI 排他",
             AudioOutputType.Asio => "ASIO",
+            AudioOutputType.TakeAudioEngine => "TakeAudioEngine",
             _ => type.ToString(),
         };
 

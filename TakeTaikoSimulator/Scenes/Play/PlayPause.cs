@@ -77,7 +77,7 @@ public partial class PlayScene
         {
             pauseOpen = false;
             pauseCountdown = 0f;
-            Restart();
+            RestartFromBeginning();
         }
         else QuitPlay();
     }
