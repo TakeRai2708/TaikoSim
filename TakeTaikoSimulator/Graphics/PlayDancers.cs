@@ -51,6 +51,12 @@ namespace TakeTaikoSimulator.Graphics
         private double[] progress = Array.Empty<double>(); // 今の動きの何割まで進んだか(0〜1)。Loop は何周目かも込み
         // おどりのくり返しは全員で同じ時計を使う(TaikøNauts は全員が同じポーズでそろっている)
         private double sharedMeasures;
+        // ループの0コマ目にする時刻（sharedMeasures）。最初に誰かが登場を終えてループに入ったとき決める
+        //   12/3 たけらい「最初の踊り子3体の出方がたまにおかしい。普通に出てきて、体の真ん中まで下がって急に元の位置に戻る」：
+        //   前は演奏画面が始まった時刻を0コマ目にしていたので、最初の3体は登場（1小節）が終わったとき、
+        //   ループの途中（A-Style は 1/4 進んだ所）からいきなり始まり、登場の最後のポーズから飛んで見えていた。
+        //   あとから出てくる4・5人目は、この時計に合わせて途中から入る（全員のポーズがそろうのは前と同じ）
+        private double? loopOrigin;
 
         public static void Unload()
         {
@@ -202,6 +208,7 @@ namespace TakeTaikoSimulator.Graphics
             state = new State[slotTypes.Length];
             progress = new double[slotTypes.Length];
             sharedMeasures = 0;
+            loopOrigin = null;
         }
 
         public void Update(float dt, float gaugePercent, double measureSeconds)
@@ -221,7 +228,14 @@ namespace TakeTaikoSimulator.Graphics
                         break;
                     case State.In:
                         progress[i] += measures / type.InMeasures;
-                        if (progress[i] >= 1) { state[i] = wanted ? State.Loop : State.Out; progress[i] = 0; }
+                        if (progress[i] >= 1)
+                        {
+                            // 登場が終わったのは、このフレームの途中（はみ出した分だけ前）
+                            double overshoot = (progress[i] - 1) * type.InMeasures;
+                            state[i] = wanted ? State.Loop : State.Out;
+                            progress[i] = 0;
+                            if (state[i] == State.Loop) loopOrigin ??= sharedMeasures - overshoot;
+                        }
                         break;
                     case State.Loop:
                         progress[i] += measures / type.LoopMeasures;
@@ -259,7 +273,7 @@ namespace TakeTaikoSimulator.Graphics
                         break;
                     case State.Loop:
                         // 出てきた時刻に関係なく、みんなの時計で何周目かを決める → 全員同じ動きになる
-                        double loops = sharedMeasures / Math.Max(0.001, type.LoopMeasures);
+                        double loops = (sharedMeasures - (loopOrigin ?? 0)) / Math.Max(0.001, type.LoopMeasures);
                         double phase = loops - Math.Floor(loops);
                         if (type.LoopClip is PlayBackground.Aup2Clip clip)
                             clip.DrawFrame((int)(phase * clip.FrameCount), At(type.LoopX, i), At(type.LoopY, i), 1f);
