@@ -86,6 +86,8 @@ namespace TakeTaikoSimulator.Scenes
             requested = false;
             timer = shownTime = afterLoad = 0f;
             phase = Phase.Wait;
+            // 演奏画面の背景・踊り子を先に決めて、画像をほどく所までを裏で始める（幕が閉じてからの準備を短くする）
+            if (scene is PlayScene) PlayBackground.BeginPrepare();
             Preload();
             FontManager.PreloadSkinMain(new[] { title, subtitle }); // 曲名の字を先に作っておく(出た瞬間に止まらないように)
         }

@@ -60,15 +60,20 @@ namespace TakeTaikoSimulator.Graphics
             slotPercent = Array.Empty<float>();
         }
 
+        // 出す組と個体を決めたもの（まだ読んでいない）
+        public sealed record Plan(string Set, int[] Types, float[] Percents);
+
         // 組を1つ選んで、出す個体を決めて読み込む（PlayBackground.Randomize から。曲の読み込み中）
-        public static void Randomize(string? set)
+        public static void Randomize(string? set) => Load(Choose(set));
+
+        // 出す個体を決める（画像はまだ読まない）。出さないなら null
+        public static Plan? Choose(string? set)
         {
-            Unload();
-            if (set == null) return;
+            if (set == null) return null;
             try
             {
                 JsonElement main = ReadJson(set + "/MainConfig.json");
-                if (main.ValueKind != JsonValueKind.Object) return;
+                if (main.ValueKind != JsonValueKind.Object) return null;
                 int count = Math.Clamp(ReadInt(main, "dancerShowCount", 0), 0, 16);
                 int[] locks = ReadInts(main, "dancerTypeLock");
                 float[] percents = ReadFloats(main, "dancerGaugePercent");
@@ -76,24 +81,70 @@ namespace TakeTaikoSimulator.Graphics
                 int[] available = Directory.EnumerateDirectories(full)
                     .Select(path => int.TryParse(Path.GetFileName(path), out int n) ? n : -1)
                     .Where(n => n >= 0).OrderBy(n => n).ToArray();
-                if (available.Length == 0 || count == 0) return;
-
-                var cache = new Dictionary<int, DancerType?>();
-                var types = new DancerType?[count];
+                if (available.Length == 0 || count == 0) return null;
+                var types = new int[count];
                 for (int i = 0; i < count; i++)
                 {
                     int want = i < locks.Length ? locks[i] : -1;
-                    int type = want >= 0 && available.Contains(want) ? want : available[Random.Shared.Next(available.Length)];
+                    types[i] = want >= 0 && available.Contains(want) ? want : available[Random.Shared.Next(available.Length)];
+                }
+                return new Plan(set, types, Enumerable.Range(0, count).Select(i => i < percents.Length ? percents[i] : 0f).ToArray());
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException)
+            {
+                Console.WriteLine($"[Dancer] 読み込みに失敗しました: {ex.Message}");
+                return null;
+            }
+        }
+
+        // 決めた個体が使う画像（先読み用。Graphics/ImagePrefetch.cs）。読む所（LoadType）と同じ決まりで集める
+        public static IEnumerable<string> ImagePaths(Plan? plan)
+        {
+            if (plan == null) yield break;
+            foreach (int type in plan.Types.Distinct())
+            {
+                string folder = plan.Set + "/" + type;
+                JsonElement config = ReadJson(folder + "/Config.json");
+                if (config.ValueKind != JsonValueKind.Object) continue;
+                bool sameImage = ReadBool(config, "useSameImageForInOut", true);
+                bool sameMotion = ReadBool(config, "useSameMotionForInOut", true);
+                string outFolder = folder + (sameImage ? "/In" : "/Out");
+                foreach (string path in SequencePaths(folder + "/In", ReadInts(config, "dancerInMotionIndex"))) yield return path;
+                if (!sameMotion)
+                    foreach (string path in SequencePaths(outFolder, ReadInts(config, "dancerOutMotionIndex"))) yield return path;
+                foreach (string path in ImagePrefetch.Aup2Images(PlayBackground.FullPath(folder + "/In/Anime.aup2"))) yield return path;
+                if (!sameMotion)
+                    foreach (string path in ImagePrefetch.Aup2Images(PlayBackground.FullPath(outFolder + "/Anime.aup2"))) yield return path;
+                string loopClip = PlayBackground.FullPath(folder + "/Loop/Anime.aup2");
+                if (File.Exists(loopClip))
+                    foreach (string path in ImagePrefetch.Aup2Images(loopClip)) yield return path;
+                else
+                    foreach (string path in SequencePaths(folder + "/Loop", ReadInts(config, "dancerLoopMotionIndex"))) yield return path;
+            }
+        }
+
+        // 決めた個体を読み込む（前に読んだものは捨てる）
+        public static void Load(Plan? plan)
+        {
+            Unload();
+            if (plan == null) return;
+            try
+            {
+                var cache = new Dictionary<int, DancerType?>();
+                var types = new DancerType?[plan.Types.Length];
+                for (int i = 0; i < types.Length; i++)
+                {
+                    int type = plan.Types[i];
                     if (!cache.TryGetValue(type, out DancerType? dancer))
                     {
-                        dancer = LoadType(set + "/" + type);
+                        dancer = LoadType(plan.Set + "/" + type);
                         cache[type] = dancer;
                     }
                     types[i] = dancer;
                 }
                 slotTypes = types;
-                slotPercent = Enumerable.Range(0, count).Select(i => i < percents.Length ? percents[i] : 0f).ToArray();
-                Console.WriteLine($"[Dancer] {set}（{count}人・画像 {loaded.Count}枚）");
+                slotPercent = plan.Percents;
+                Console.WriteLine($"[Dancer] {plan.Set}（{types.Length}人・画像 {loaded.Count}枚）");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException)
             {
@@ -153,10 +204,8 @@ namespace TakeTaikoSimulator.Graphics
         {
             var frames = new Frame?[order.Length];
             var byContent = new Dictionary<string, Frame?>();
-            int step = order.Distinct().Count() > 60 ? 2 : 1;
-            for (int i = 0; i < order.Length; i += step)
+            foreach ((int i, string path) in SequenceFrames(folder, order))
             {
-                string path = PlayBackground.FullPath($"{folder}/{order[i]}.png");
                 if (files.TryGetValue(path, out Frame? frame)) { frames[i] = frame; continue; }
                 frame = null;
                 if (File.Exists(path))
@@ -165,7 +214,8 @@ namespace TakeTaikoSimulator.Graphics
                     string key = bytes.Length + ":" + Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(bytes));
                     if (!byContent.TryGetValue(key, out frame))
                     {
-                        frame = LoadFrame(bytes);
+                        // 先読みしてあれば（透明な所の色も埋めてある）、GPU に送るだけ
+                        frame = ImagePrefetch.TryTake(path, out Image ready) ? LoadFrame(ready, bled: true) : LoadFrame(bytes);
                         byContent[key] = frame;
                     }
                 }
@@ -175,17 +225,34 @@ namespace TakeTaikoSimulator.Graphics
             return frames;
         }
 
+        // 連番のうち読むコマ（何番目・ファイルの場所）。使う画像がたくさん(60枚より多い)ときだけ1コマおき
+        private static IEnumerable<(int Index, string Path)> SequenceFrames(string folder, int[] order)
+        {
+            int step = order.Distinct().Count() > 60 ? 2 : 1;
+            for (int i = 0; i < order.Length; i += step)
+                yield return (i, PlayBackground.FullPath($"{folder}/{order[i]}.png"));
+        }
+
+        private static IEnumerable<string> SequencePaths(string folder, int[] order) =>
+            SequenceFrames(folder, order).Select(frame => frame.Path);
+
         private static Frame? LoadFrame(byte[] bytes)
         {
             Image image = Raylib.LoadImageFromMemory(".png", bytes);
-            if (image.Width <= 0) return null;
+            return LoadFrame(image, bled: false);
+        }
+
+        // image は、ここで片付ける。bled：透明な所の色をもう埋めてあるか
+        private static Frame? LoadFrame(Image image, bool bled)
+        {
+            if (image.Width <= 0) { Raylib.UnloadImage(image); return null; }
             float width = image.Width, height = image.Height;
             // 11/19 たけらい：ダンサーの足もとに、ダンサー3人ぶんの幅の黒い線が出た。切り取った画像のはしと同じ高さだったので、
             //   まわりの透明を切り取るのをやめた（何も写っていないコマだけ読まない）。重さは「1コマおき・同じ中身はまとめる」で減らす
             Rectangle box = Raylib.GetImageAlphaBorder(image, 0f);
             if (box.Width <= 0 || box.Height <= 0) { Raylib.UnloadImage(image); return null; } // まだ何も写っていないコマ
             box = new Rectangle(0, 0, width, height);
-            AlphaBleed.Apply(ref image);   // 透明な所の色を、となりの絵の色で埋める（なめらかに描いたとき、ふちに黒い線が出ないように）
+            if (!bled) AlphaBleed.Apply(ref image);   // 透明な所の色を、となりの絵の色で埋める（なめらかに描いたとき、ふちに黒い線が出ないように）
             Texture2D texture = Raylib.LoadTextureFromImage(image);
             Raylib.UnloadImage(image);
             Raylib.SetTextureFilter(texture, TextureFilter.Bilinear);

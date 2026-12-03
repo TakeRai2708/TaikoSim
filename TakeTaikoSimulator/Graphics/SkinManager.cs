@@ -281,6 +281,22 @@ namespace TakeTaikoSimulator.Graphics
             return texture;
         }
 
+        // もう読んである（または、無いと分かっている）画像か。先読みで二重に読まないために使う
+        internal static bool IsCached(string relativePath) => textures.ContainsKey(relativePath);
+
+        // もう読んである画像の、パソコンの中の場所（先読みで二重に読まないために使う）
+        internal static HashSet<string> CachedFullPaths()
+        {
+            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string relative in textures.Keys)
+                if (FullPathOf(relative) is string full) result.Add(Path.GetFullPath(full));
+            return result;
+        }
+
+        // スキンの中の場所（区切りは「/」）を、パソコンの中の場所にする。スキンが無ければ null
+        internal static string? FullPathOf(string relativePath) => CurrentPath == null ? null
+            : Path.Combine(CurrentPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+
         // 画像を真っ白にしたもの(透明なところはそのまま)。元の画像が無ければ null
         // テスト用：true の間は、スキンの画像を全部「無い」ことにする(TakeTaikoSimulator が自分で描く見た目になる)
         //   読み込んだ画像は捨てないので、false に戻すとすぐ元のスキンに戻る
@@ -524,18 +540,18 @@ namespace TakeTaikoSimulator.Graphics
 
             try
             {
-                byte[] data = File.ReadAllBytes(fullPath);
-                Image image = Raylib.LoadImageFromMemory(Path.GetExtension(fullPath).ToLowerInvariant(), data);
-
-                if (image.Width == 0 || image.Height == 0)
+                // 先読みしてあれば、GPU に送るだけ（Graphics/ImagePrefetch.cs）。無ければここでほどく
+                //   踊り子の画像は、ほどくときに透明な所の色を埋めておく（Graphics/AlphaBleed.cs）
+                Image image;
+                if (!ImagePrefetch.TryTake(fullPath, out image))
                 {
-                    Raylib.UnloadImage(image);
-                    Console.WriteLine($"[Skin] 画像を読めませんでした: {fullPath}");
-                    return null;
+                    if (ImagePrefetch.Decode(fullPath) is not Image decoded)
+                    {
+                        Console.WriteLine($"[Skin] 画像を読めませんでした: {fullPath}");
+                        return null;
+                    }
+                    image = decoded;
                 }
-
-                // 踊り子の画像は動きながら半端な場所に描かれるので、ふちの黒いにじみが目立つ。透明な所の色を埋めておく（Graphics/AlphaBleed.cs）
-                if (fullPath.Replace('\\', '/').Contains("/Dancer/", StringComparison.OrdinalIgnoreCase)) AlphaBleed.Apply(ref image);
                 Texture2D texture = Raylib.LoadTextureFromImage(image);
                 Raylib.UnloadImage(image);
                 Raylib.SetTextureFilter(texture, TextureFilter.Bilinear); // 拡大・縮小してもガタガタにしない
