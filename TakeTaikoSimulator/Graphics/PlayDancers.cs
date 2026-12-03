@@ -57,6 +57,8 @@ namespace TakeTaikoSimulator.Graphics
         //   ループの途中（A-Style は 1/4 進んだ所）からいきなり始まり、登場の最後のポーズから飛んで見えていた。
         //   あとから出てくる4・5人目は、この時計に合わせて途中から入る（全員のポーズがそろうのは前と同じ）
         private double? loopOrigin;
+        // 今の BPM での1小節の秒（登場・退場の aup2 を、aup2 自身の速さで再生するのに使う）
+        private double measureSecondsNow = 2.0;
 
         public static void Unload()
         {
@@ -214,7 +216,8 @@ namespace TakeTaikoSimulator.Graphics
         public void Update(float dt, float gaugePercent, double measureSeconds)
         {
             if (state.Length != slotTypes.Length) Reset();
-            double measures = Math.Max(0f, dt) / Math.Max(0.1, measureSeconds);
+            measureSecondsNow = Math.Max(0.1, measureSeconds);
+            double measures = Math.Max(0f, dt) / measureSecondsNow;
             sharedMeasures += measures;
             for (int i = 0; i < state.Length; i++)
             {
@@ -259,15 +262,19 @@ namespace TakeTaikoSimulator.Graphics
                 {
                     case State.In:
                         if (type.InClip is PlayBackground.Aup2Clip inClip)
-                            DrawClip(inClip, progress[i], At(type.InX, i), At(type.InY, i));
+                            DrawClipAt(inClip, ClipFrame(inClip, progress[i] * type.InMeasures), At(type.InX, i), At(type.InY, i));
                         else DrawSequence(type.In, progress[i], type.InBase, At(type.InX, i), At(type.InY, i));
                         break;
                     case State.Out:
                         // 退場：Out の aup2 → 登場の aup2 の逆再生 → 連番（同じ考え方）
                         if (type.OutClip is PlayBackground.Aup2Clip outClip)
-                            DrawClip(outClip, progress[i], At(type.OutX, i), At(type.OutY, i));
+                            DrawClipAt(outClip, ClipFrame(outClip, progress[i] * type.OutMeasures), At(type.OutX, i), At(type.OutY, i));
                         else if (type.OutReversesIn && type.InClip is PlayBackground.Aup2Clip backClip)
-                            DrawClip(backClip, 1 - progress[i], At(type.OutX, i), At(type.OutY, i));
+                        {
+                            // 登場で見せた所（登場の長さぶん）から、逆に戻る
+                            int shown = ClipFrame(backClip, type.InMeasures);
+                            DrawClipAt(backClip, (int)Math.Round((1 - progress[i]) * shown), At(type.OutX, i), At(type.OutY, i));
+                        }
                         else if (type.OutReversesIn) DrawSequence(type.In, 1 - progress[i], type.OutBase, At(type.OutX, i), At(type.OutY, i));
                         else DrawSequence(type.Out, progress[i], type.OutBase, At(type.OutX, i), At(type.OutY, i));
                         break;
@@ -284,10 +291,22 @@ namespace TakeTaikoSimulator.Graphics
             }
         }
 
-        // aup2 を progress(0〜1)のコマで描く。x・y はキャンバスの左上
-        private static void DrawClip(PlayBackground.Aup2Clip clip, double progress, float x, float y)
+        // 登場・退場の aup2 は、aup2 自身の速さ（ふつう 60コマ/秒）で再生する。measures … 動き始めてから何小節たったか
+        //   12/3 たけらい「最初の踊り子3体の出方がたまにおかしい。普通に出てきて、体の真ん中まで下がって急に元の位置に戻る」：
+        //   前は aup2 の全部のコマを登場の長さ（0.5小節など）に押しこんで再生していた。A-Style の Dancer/2 の In は
+        //   136コマ（2.3秒）あって、72〜87コマ目でループと同じ位置に落ち着いたあと、88〜135コマ目に 302px 下（体の半分）の
+        //   ポーズが入っている。押しこむと毎回そこまで映り、ループに切り替わって元の位置に戻っていた（6組から選ぶので「たまに」）。
+        //   背景・Mob の aup2 は前から aup2 の速さで再生している。aup2 より登場が長いときは最後のコマのまま
+        private int ClipFrame(PlayBackground.Aup2Clip clip, double measures)
         {
-            int frame = Math.Clamp((int)(progress * clip.FrameCount), 0, Math.Max(0, clip.FrameCount - 1));
+            double seconds = Math.Max(0, measures) * measureSecondsNow;
+            return Math.Clamp((int)(seconds * clip.Fps), 0, Math.Max(0, clip.FrameCount - 1));
+        }
+
+        // aup2 のコマを描く。x・y はキャンバスの左上
+        private static void DrawClipAt(PlayBackground.Aup2Clip clip, int frame, float x, float y)
+        {
+            frame = Math.Clamp(frame, 0, Math.Max(0, clip.FrameCount - 1));
             clip.DrawFrame(frame, MathF.Round(x), MathF.Round(y), 1f);
         }
 
