@@ -33,9 +33,9 @@ public partial class PlayScene
     private float pauseAge;          // メニューを開いてからの秒
     private float pauseCountdown;    // 再開までの残り秒（0 なら数えていない）
 
-    private string[] PauseItems => dan != null
-        ? new[] { "つづける", "やめる" }
-        : new[] { "つづける", "最初からやりなおす", "曲選択にもどる" };
+    // 段位も同じ3つ（12/6 たけらい「段位のesc押したときのポーズも同じようにして」）。
+    //   段位の「最初からやりなおす」は段位の1曲目から（F5 と同じ）、「曲選択にもどる」は段位選択へ（途中でやめた扱い）
+    private static readonly string[] PauseItems = { "つづける", "最初からやりなおす", "曲選択にもどる" };
 
     /// <summary>今、ポーズで止まっているか（メニューが出ている・再開のカウント中）</summary>
     private bool PauseActive => pauseOpen || pauseCountdown > 0f;
@@ -77,7 +77,8 @@ public partial class PlayScene
         {
             pauseOpen = false;
             pauseCountdown = 0f;
-            RestartFromBeginning();
+            if (dan != null) RetryDan();
+            else RestartFromBeginning();
         }
         else QuitPlay();
     }
@@ -141,11 +142,11 @@ public partial class PlayScene
     //     Bar.png（1200×450）… えらんでいない項目。150px ずつ3段（つづける・やりなおす・曲選択）。i 段目を (360, 265 + 200×i)
     //     Select_Bar.png（1300×450）… えらんでいる項目（オレンジ）。i 段目を (310, 265 + 200×i)
     //     うしろの演奏画面は 0.7 倍の明るさ（黒を 30% 重ねる）
-    //   段位（つづける・やめる の2つ）は字が合わないので、今までの自前の UI のまま
+    //   段位も同じ絵を使う（前は項目が2つで字が合わないので自前の UI だった。12/6 から段位も同じ3つにした）
     private const string PauseFolder = "Image/04.EnsoGame/Pause/";
     private bool DrawPauseImages(float ease, bool open)
     {
-        if (dan != null || SkinManager.GetTexture(PauseFolder + "Panel.png") is not Texture2D panel
+        if (SkinManager.GetTexture(PauseFolder + "Panel.png") is not Texture2D panel
             || SkinManager.GetTexture(PauseFolder + "Bar.png") is not Texture2D bar
             || SkinManager.GetTexture(PauseFolder + "Select_Bar.png") is not Texture2D select) return false;
         Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, new Color(0, 0, 0, (int)(77 * ease)));

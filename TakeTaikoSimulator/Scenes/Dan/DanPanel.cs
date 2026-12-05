@@ -13,9 +13,9 @@ namespace TakeTaikoSimulator.Scenes
     // 段位道場の演奏画面だけに出すもの（PlayScene が段位モードのときに描く）
     //   TaikøNauts の動画（10/31 の 2026-10-31_01-44-20.mp4、七段・AUTO）を測った値：
     //     ・下半分（y540〜1080）がずっと条件パネル。右はしに段位プレート
-    //     ・右上の曲名の下に「1曲目 / 3曲」
+    //     ・右上の曲名の下に「1曲目 / 3曲」（12/6 からは PlayScene が、ふつうの演奏画面と同じ札で出す）
     //     ・魂ゲージの上に「魂ゲージ 99%以上」の札
-    //     ・左上に段位用の小さいカウンター（良・可・不可・連打数）
+    //     ・左上に良・可・不可・連打数（12/6 からは PlayScene が、ふつうの演奏画面と同じスコアボードで出す）
     //   ★「未満」系（可・不可）のバーは残り回数を出して減っていく（DanPlay.Displayed）
     public sealed class DanPanel
     {
@@ -35,16 +35,12 @@ namespace TakeTaikoSimulator.Scenes
         private const float PlateX = 1560f, PlateY = 560f, PlateWidth = 230f, PlateHeight = 485f;
 
         // ===== 上 =====
-        private const float SongCountX = 1587f, SongCountY = 103f, SongCountWidth = 288f, SongCountHeight = 32f;
         // 「魂ゲージ 99%以上」の札：本家（八段のスクショ）は x1190〜1775・y175〜235、タブは幅300。
         //   字は x1722 で右をそろえ、その右にゲージのボーダーをさす赤い下向きの矢印（y190〜228）
         private const float GaugeLabelX = 1190f, GaugeLabelY = 175f, GaugeLabelWidth = 585f, GaugeLabelHeight = 60f;
         private const float GaugeTabWidth = 300f, GaugeTabHeight = 38f;
         private const float GaugeTextRight = 1722f;
         private const float ArrowTop = 190f, ArrowBottom = 228f;
-        // 11/5 たけらい「判定の数の文字が小さい」→ 箱を少し大きくして、ラベル 17→21px・数字 22→27px
-        private const float CounterX = 28f, CounterY = 98f, CounterWidth = 212f, CounterHeight = 128f;
-        private const float CounterLabelSize = 21f, CounterValueSize = 27f;
 
         // ===== 色（動画から拾った） =====
         private static readonly Color PanelBack = new(230, 232, 238, 255);
@@ -59,8 +55,6 @@ namespace TakeTaikoSimulator.Scenes
         private static readonly Color BarYellow = new(254, 252, 41, 255);   // あと少し／「未満」で金だけ割った
         private static readonly Color BarRed = new(247, 104, 50, 255);      // 「未満」の残りが少ない
         private static readonly Color FailedText = new(232, 24, 24, 255);   // 「達成失敗」
-        private const float PillSeconds = 2f;                               // 「1曲目/3曲」とジャンルを入れかえる間隔
-        private const float PillFade = 0.2f;
         private const string FailSound = "Sound/DanGame/Disqualify.ogg";     // A-Style。無ければ OpenTaiko の名前も見る
         private const string FailSoundOpenTaiko = "Sounds/Dan/Failed.ogg";
         private static readonly Color[] SongColors =
@@ -136,47 +130,11 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== 上の3つ =====
 
+        // 曲数・ジャンルの札と良・可・不可・連打数は、ふつうの演奏画面と同じもの（PlayScene が SongCounter・PlayScoreboard で描く）
+        //   12/6 たけらい「段位の専用以外は演奏と同じやつ使ってほしい」。ここは段位専用の「魂ゲージ ○%以上」の札だけ
         public void DrawTop()
         {
-            DrawSongCount();
             DrawGaugeLabel();
-            DrawCounter();
-        }
-
-        // 「1曲目 / 3曲」（左が白で今の曲、右が水色で全部の曲数）と、ジャンルの札を2秒ごとに入れかえる
-        //   10/31 の九段の動画：曲名の下の札が「1曲目 3曲」→「ナムコオリジナル」→… と約2秒ずつ交互に出ていた
-        private void DrawSongCount()
-        {
-            Rectangle all = new(SongCountX, SongCountY, SongCountWidth, SongCountHeight);
-            string genre = dan.Course.Songs.Count > 0
-                ? dan.Course.Songs[Math.Clamp(dan.SongIndex, 0, dan.SongCount - 1)].Genre : "";
-
-            float countAlpha = 1f;
-            if (genre.Length > 0)
-            {
-                // 0〜2秒：曲数、2〜4秒：ジャンル。それぞれの最後の0.2秒で次のものへじわっと入れかわる
-                float t = clock % (PillSeconds * 2f);
-                countAlpha = t < PillSeconds
-                    ? Math.Clamp((PillSeconds - t) / PillFade, 0f, 1f)
-                    : 1f - Math.Clamp((PillSeconds * 2f - t) / PillFade, 0f, 1f);
-            }
-
-            if (countAlpha > 0f)
-            {
-                SmoothShapes.Rounded(all, 1f, 12, Fade(new Color(200, 228, 246, 255), countAlpha));
-                Rectangle left = new(all.X, all.Y, all.Width * 0.56f, all.Height);
-                SmoothShapes.Rounded(left, 1f, 12, Fade(Color.White, countAlpha));
-                Centered($"{dan.SongIndex + 1}曲目", left, 22f, Fade(Ink, countAlpha));
-                Centered($"{dan.SongCount}曲", new Rectangle(left.X + left.Width, all.Y, all.Width - left.Width, all.Height), 22f, Fade(Ink, countAlpha));
-            }
-            if (genre.Length > 0 && countAlpha < 1f)
-            {
-                float a = 1f - countAlpha;
-                Color c = Tint(SongList.GenreColor(genre), 0.2f);
-                SmoothShapes.Rounded(all, 1f, 12, Fade(c, a));
-                Outlined(genre, new Rectangle(all.X + 8f, all.Y, all.Width - 16f, all.Height), 22f,
-                    Fade(Color.White, a), Fade(new Color(20, 20, 24, 255), a));
-            }
         }
 
         // 魂ゲージの上の「魂ゲージ 99%以上」
@@ -218,36 +176,6 @@ namespace TakeTaikoSimulator.Scenes
             Vector2 l = new(x - 14f - grow, headTop), r = new(x + 14f + grow, headTop), b = new(x, bottom);
             SmoothShapes.Triangle(l, b, r, color);
             SmoothShapes.Triangle(l, r, b, color);
-        }
-
-        // 左上の小さいカウンター（良・可・不可・連打数）
-        private void DrawCounter()
-        {
-            Rectangle box = new(CounterX, CounterY, CounterWidth, CounterHeight);
-            SmoothShapes.Rounded(box, Roundness(box, 10f), 8, new Color(232, 128, 56, 235));
-            Rectangle inner = new(box.X + 4f, box.Y + 4f, box.Width - 8f, box.Height - 8f);
-            SmoothShapes.Rounded(inner, Roundness(inner, 8f), 8, new Color(120, 40, 30, 200));
-
-            // 全部の曲の合計（10/31 の動画：1曲目の終わり 良1088 → 2曲目で 1140 と続いていた）
-            (string Label, Color Color, long Value)[] rows =
-            {
-                ("良", new Color(255, 214, 60, 255), dan.Total(DanExamType.Great)),
-                ("可", Color.White, dan.Total(DanExamType.Good)),
-                ("不可", new Color(120, 170, 255, 255), dan.Total(DanExamType.Miss)),
-                ("連打数", new Color(255, 170, 90, 255), dan.Total(DanExamType.Roll)),
-            };
-            float rowHeight = (inner.Height - 4f) / rows.Length;
-            for (int i = 0; i < rows.Length; i++)
-            {
-                float y = inner.Y + 2f + i * rowHeight;
-                Rectangle labelBox = new(inner.X + 4f, y + 2f, 104f, rowHeight - 4f);
-                SmoothShapes.Rounded(labelBox, 1f, 8, new Color(255, 255, 255, 60));
-                Centered(rows[i].Label, labelBox, CounterLabelSize, rows[i].Color);
-                string value = rows[i].Value.ToString(CultureInfo.InvariantCulture);
-                Vector2 size = Measure(value, CounterValueSize);
-                OutlinedAt(value, inner.X + inner.Width - 8f - size.X, y + (rowHeight - size.Y) / 2f, CounterValueSize,
-                    Color.White, new Color(20, 20, 24, 255));
-            }
         }
 
         // ===== 下の条件パネル =====

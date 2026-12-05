@@ -1107,6 +1107,28 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.Event("段位", $"{dan.Course.Title} {dan.SongIndex + 1}曲目：{chart?.Title}");
         }
 
+        // 段位専用のもの（条件パネル・扉・魂ゲージの札・不合格など）を描く間だけ、文字の縁を本家に合わせて細くする
+        //   12/6 たけらい「段位の専用以外は演奏と同じやつ使ってほしい」：前は演奏画面ぜんぶを細くしていた
+        private MenuDraw.OutlineRatioScope DanText() =>
+            dan != null ? MenuDraw.UseOutlineRatio(MenuDraw.DanOutlineRatio) : default;
+
+        // 段位の今の課題曲のジャンル（曲が変わったときだけ探し直す）
+        private int danGenreIndex = -1;
+        private (string Name, Color Color) danGenre = ("", Color.White);
+        private (string Name, Color Color) DanGenre()
+        {
+            if (dan == null || dan.SongCount == 0) return ("", Color.White);
+            int index = Math.Clamp(dan.SongIndex, 0, dan.SongCount - 1);
+            if (index != danGenreIndex)
+            {
+                DanSong song = dan.Course.Songs[index];
+                danGenre = SongCounter.GenreInfo(song.FullPath, song.Genre);
+                FontManager.PreloadDetail(new[] { danGenre.Name });
+                danGenreIndex = index;
+            }
+            return danGenre;
+        }
+
         // 段位の課題曲の曲名とサブタイトル（扉が開いたときにレーンに出す）
         private (string Title, string Subtitle) DanSongTitle(int index)
         {
@@ -1842,8 +1864,6 @@ namespace TakeTaikoSimulator.Scenes
         // 通常演奏と特訓で配置・重なり順まで共用する。
         private void DrawPlayScreen()
         {
-            // 段位道場のときは、文字の縁を本家に合わせて細くする（MenuDraw.DanOutlineRatio）
-            using MenuDraw.OutlineRatioScope outlineScope = dan != null ? MenuDraw.UseOutlineRatio(MenuDraw.DanOutlineRatio) : default;
             if (localPlay) Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(24, 26, 36, 255));
             else Raylib.ClearBackground(new Color(24, 26, 36, 255));
 
@@ -1874,7 +1894,7 @@ namespace TakeTaikoSimulator.Scenes
             if (dan != null && danPanel != null)
             {
                 SyncDanLive();
-                danPanel.DrawBottom();
+                using (DanText()) danPanel.DrawBottom();
             }
             DebugLog.End(PerfSection.PlayBackground, t);
 
@@ -1930,7 +1950,7 @@ namespace TakeTaikoSimulator.Scenes
             // 音合わせのガイド(音符より手前、左のパネルより後ろ)
             if (testView > 0) DrawGuides(chart, course, viewMs);
             // 段位：曲と曲のあいだの扉と、開いたときの曲名(音符の上・左のパネルの下)
-            danShutter?.Draw();
+            using (DanText()) danShutter?.Draw();
             DebugLog.End(PerfSection.PlayNotes, t);
 
             t = DebugLog.Begin();
@@ -1962,21 +1982,37 @@ namespace TakeTaikoSimulator.Scenes
 
             t = DebugLog.Begin();
             hud.DrawSongTitle();
-            // 曲名の下：「N曲目 / 3曲」とジャンルを2秒ずつ交互に（段位は DanPanel が出す。特訓は出さない）
-            if (dan == null && !isTraining)
+            // 曲名の下：「N曲目 / 3曲」とジャンルを2秒ずつ交互に（特訓は出さない）
+            //   段位も同じ札で「何曲目 / 課題曲の数」と、その課題曲のジャンル（12/6 たけらい「段位の専用以外は演奏と同じやつ使ってほしい」）
+            if (dan != null && dan.SongCount > 0)
+            {
+                (string name, Color color) = DanGenre();
+                SongCounter.DrawPlay(Math.Clamp(dan.SongIndex, 0, dan.SongCount - 1) + 1, name, color, infoBarAge, dan.SongCount);
+            }
+            else if (dan == null && !isTraining)
                 SongCounter.DrawPlay(SongCounter.Number(LocalSession.SongsPlayed), genreName, genreColor, infoBarAge);
             PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, "ensoGame");
             NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, 0, 450, .96f);
             branchLane.DrawPopup();  // 「レベルアップ／レベルダウン」
-            scoreboard.Set(goodCount, okCount, badCount, totalRollHits);
-            if (danPanel != null) danPanel.DrawTop();   // 段位：「1曲目/3曲」・魂ゲージの札・左上のカウンター
-            else if (!isTraining && ConfigManager.Game.ShowScoreboard) scoreboard.Draw(); // 良・可・不可・連打数(左下。選曲画面のオプションで消せる)
+            if (dan != null && danPanel != null)
+            {
+                // 段位：良・可・不可・連打数は、ふつうと同じスコアボード（スキンの絵）に全部の曲の合計を出す。場所は左上
+                scoreboard.Set((int)dan.Total(DanExamType.Great), (int)dan.Total(DanExamType.Good),
+                    (int)dan.Total(DanExamType.Miss), (int)dan.Total(DanExamType.Roll));
+                scoreboard.Draw(PlayScoreboard.DanBoardX, PlayScoreboard.DanBoardY);
+                using (DanText()) danPanel.DrawTop();   // 段位専用：魂ゲージの上の「魂ゲージ ○%以上」の札
+            }
+            else
+            {
+                scoreboard.Set(goodCount, okCount, badCount, totalRollHits);
+                if (!isTraining && ConfigManager.Game.ShowScoreboard) scoreboard.Draw(); // 良・可・不可・連打数(左下。選曲画面のオプションで消せる)
+            }
             if (dan == null && !isTraining) scoreRank.Draw();    // 粋・雅・極(段位では出さない)
             DebugLog.End(PerfSection.PlayHud, t);
 
             t = DebugLog.Begin();
             end.Draw();          // 演奏後の演出(クリア成功・フルコンボなど)。段位では最後のフルコンボ・ドンダフルコンボだけ
-            if (!end.Started) danEnd.Draw();   // 段位：最後の曲の終わりの「不合格」など（フルコンボの帯に切りかわったら消す）
+            if (!end.Started) using (DanText()) danEnd.Draw();   // 段位：最後の曲の終わりの「不合格」など（フルコンボの帯に切りかわったら消す）
             // オート演奏の印は、左上の黄緑の箱から A-Style のバッジ(UI/OptionBadges.cs)に移した。
             // 曲名の下に「AUTO」のバッジが出る(スキンに画像が無ければ文字の札で代わりに出る)
             if (showDebugInfo)
