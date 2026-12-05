@@ -770,7 +770,7 @@ Found by cross-correlating every A-Style `Sound/*.ogg` against the audio of Taik
     values in a white box (band (178, 6)), dark text with white outline; the selected band has no box and shows ◀ value ▶ (arrows at band (186, 10) and (326, 10)) / ON/OFF are 「する」「しない」
   - Motion (same video): open = rises from the bottom at 3000 px/s, overshoots 60 px, settles in 0.07 s. Close = rises 54 px in 0.04 s, returns in 0.04 s, then drops at 3100 px/s
   - Text uses the skin's title font (`Font/default.*`) for now. TaikøNauts can apparently set a system font in `SkinConfig.json` (support it once we learn its contents)
-  - Open sound `Sound/SongSelect/Option.ogg` (fallback: don). Simple's images: `option_images()` in `menu.py`
+  - Open sound: don (TaikøNauts does not play `Sound/SongSelect/Option.ogg` here; confirmed by recording 12/6). Simple's images: `option_images()` in `menu.py`
   - Items (10/30): auto play, speed, auto roll, hit sound, same note pattern every time, judge panel. Auto accuracy (良/可/不可) moved to Settings "演奏", debug log to Settings "一般"
 - Oni ⇔ Ura Oni: on Oni, press right (ka / → re-press) **10 times** to switch (like the real new cabinet; たけらい's wish). Moving left resets the count; Tab switches immediately
   - OpenTaiko switches with one press (`nスイッチカウント` exists but nothing ever decrements it; unchanged since the first commit)
