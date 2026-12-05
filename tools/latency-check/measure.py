@@ -1,5 +1,8 @@
 import subprocess, numpy as np, sys
+# python measure.py 録画.mkv        … 曲の「ピッ」（2kHz）と、音符が判定枠に来る時刻の差
+# python measure.py 録画.mkv --hit  … 打音（オートで叩いたドン。曲は無音の「遅れ測定（打音）」）と、音符が判定枠に来る時刻の差
 f=sys.argv[1]; W,H=1920,1080
+hit='--hit' in sys.argv[2:]
 # video: only lane band y 370..410, x 640..1600
 x0,x1,y0,y1=640,1600,372,406
 cmd=['ffmpeg','-v','error','-i',f,'-vf',f'crop={x1-x0}:{y1-y0}:{x0}:{y0}','-f','rawvideo','-pix_fmt','rgb24','-']
@@ -43,7 +46,11 @@ print('speed px/s',round(v,1),'notes',len(vis))
 a=subprocess.run(['ffmpeg','-v','error','-i',f,'-ac','1','-ar','48000','-f','f32le','-'],capture_output=True).stdout
 a=np.frombuffer(a,np.float32)
 from scipy.signal import butter,sosfilt
-sos=butter(4,[1500,2600],btype='band',fs=48000,output='sos'); b=np.abs(sosfilt(sos,a))
+if hit:
+    # ドンの音は低い音が中心なので、帯域をしぼらずに全体の大きさで鳴り始めを見る（曲は無音）
+    sos=butter(2,40,btype='high',fs=48000,output='sos'); b=np.abs(sosfilt(sos,a))
+else:
+    sos=butter(4,[1500,2600],btype='band',fs=48000,output='sos'); b=np.abs(sosfilt(sos,a))
 env=np.convolve(b,np.ones(48)/48,'same')
 thr=env.max()*0.25
 on=[]; i=0
