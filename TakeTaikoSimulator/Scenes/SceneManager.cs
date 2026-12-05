@@ -150,7 +150,10 @@ namespace TakeTaikoSimulator.Scenes
                 _ => 0f,
             };
             if (black <= 0f) return;
-            Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, Raylib.ColorAlpha(Color.Black, black));
+            // 画面より少し大きくぬる（12/6 たけらい「画面が移り変わるとき、一番下の中央がなんか表示されてる」）
+            //   Vulkan（ANGLE）で、F11 の絵の一番下の1行（y=1079）だけ、0〜1080 をぬる四角が届いていなかった
+            //   （四角が1px 上にずれているらしい）。画面の下にはみ出して描いたモード選択・選曲のバーの1行だけが、幕の外に見えていた
+            Raylib.DrawRectangle(-4, -4, Screen.Width + 8, Screen.Height + 8, Raylib.ColorAlpha(Color.Black, black));
             if (phase == Phase.Hold)
             {
                 showBlackBeforeSwap = false;
