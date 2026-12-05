@@ -41,7 +41,11 @@ namespace TakeTaikoSimulator.Configs
 
         // 音オフセット(ミリ秒)：判定のタイミングごとずらす
         // マイナスで早く、プラスで遅く
-        public int AudioOffsetMs { get; set; } = 0;
+        //   初期値は −6（12/5 たけらい「これをデフォでいい」）：TakeAudio・BASS とも、0 だと叩いたズレの平均が −5〜−8ms（早い）で、
+        //   −6 にすると ADAMAS で平均 −1.5ms・良 97.9% になった。TaikøNauts で遊び慣れた叩き方に合う
+        //   保存した設定がある人はその値のまま（変わるのは、新しく入れた人と、まだ保存していない人だけ）
+        public const int DefaultAudioOffsetMs = -6;
+        public int AudioOffsetMs { get; set; } = DefaultAudioOffsetMs;
 
         // 譜面オフセット(ミリ秒)：音符の見た目(表示位置)だけずらす。判定は変わらない
         // マイナスで早く、プラスで遅く
