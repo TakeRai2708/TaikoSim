@@ -139,8 +139,28 @@ public static class SongRecordPanel
         }
     }
 
-    private static void Count(long value, Vector2 center, float alpha) =>
-        Number("ScorePanel_Number.png", value, center.X, center.Y, Layout.CountWidth, Layout.CountHeight, Layout.CountSpacing, Layout.CountMaxWidth, alpha);
+    // 記録パネルの個数は、スキンのメインのフォント（白い字・黒いふち）で書く
+    //   12/6 たけらい「元の画像がずれてるせいじゃね？もういっそのことシステムで書いてフォントを main のやつ使う？」→ A。
+    //   前は ScorePanel_Number.png の数字の絵を使っていた。高さは「0」の字の上下の真ん中を center.Y にそろえる
+    //   （数字によって高さが変わらないように）。字の高さは前の数字の絵（ふち込み 22px）と同じくらい
+    private const float CountInkHeight = 18f, CountOutline = 3f;
+
+    private static void Count(long value, Vector2 center, float alpha)
+    {
+        string text = value.ToString(CultureInfo.InvariantCulture);
+        Rectangle zero100 = FontManager.MeasureSkinMainInk("0", 100f);
+        float size = zero100.Height > 0 ? CountInkHeight * 100f / zero100.Height : 26f;
+        Rectangle ink = FontManager.MeasureSkinMainInk(text, size);
+        float maxInk = Layout.CountMaxWidth - CountOutline * 2;
+        if (ink.Width > maxInk)
+        {
+            size *= maxInk / ink.Width;
+            ink = FontManager.MeasureSkinMainInk(text, size);
+        }
+        Rectangle zero = FontManager.MeasureSkinMainInk("0", size);
+        FontManager.DrawSkinMainOutlined(text, center.X - ink.Width / 2 - ink.X, center.Y - zero.Height / 2 - zero.Y,
+            size, MenuDraw.Fade(Color.White, alpha), MenuDraw.Fade(Color.Black, alpha), CountOutline);
+    }
 
     private static Placement SidePlacement(int side, Vector2 offset) => new(side, offset);
     private readonly struct Placement : IDisposable
