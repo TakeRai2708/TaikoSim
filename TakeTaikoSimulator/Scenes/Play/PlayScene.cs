@@ -123,7 +123,7 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== 音合わせのテスト(F10) =====
         //   0：いつもの見た目  1：いつもの見た目＋ガイド  2：システムのスキン(スキンの画像を使わない)＋ガイド
-        //   ガイド：判定枠の中心の線(黄)、±26ms(良・緑)・±76ms(可・橙)・±109ms(不可・赤)の目盛り、音符の中心の線(水色)
+        //   ガイド：判定枠の中心の線(黄)、良(緑)・可(橙)・不可(赤)の幅の目盛り（コースで変わる）、音符の中心の線(水色)
         private int testView;
         private static readonly Color GuideCenterColor = new Color(255, 230, 0, 255);
         private static readonly Color GuideGoodColor = new Color(80, 230, 120, 255);
@@ -161,13 +161,21 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== 判定 =====
 
-        // 判定の幅(ミリ秒)。OpenTaiko の初期値（良 25・可 75・不可 108）より、それぞれ 1ms 広い
-        //   12/5 たけらい「ちょっと判定厳しすぎるから、それぞれ +1ms しよ」
+        // 判定の幅(ミリ秒)。OpenTaiko と同じ（OpenTaiko/src/Common/CConfigIni.cs の tzLevels、標準の Lv2・Lv4）
+        //   かんたん・ふつう：良 42・可 108・不可 125　むずかしい・おに（裏も）：良 25・可 75・不可 108
+        //   段位は、今の曲のコースで決まる（course が曲ごとに入れ替わる。OpenTaiko の tEasyTimeZones と同じ）
+        //   12/5 たけらい「判定厳しすぎる」：前は全部のコースを おにの幅にしていて、比べ方も OpenTaiko より最大 1ms 厳しかった
         //   演奏速度（演奏オプション）を変えたときは、曲の時間の方を伸び縮みさせる：
-        //   実際の時間で ±26ms のままになるように、曲の時間での幅に速度を掛ける（OpenTaiko と同じ考え方）
-        private double GoodRangeMs => 26 * playSpeed;  // 良
-        private double OkRangeMs => 76 * playSpeed;    // 可
-        private double BadRangeMs => 109 * playSpeed;  // 不可(これより早く叩いても何も起きない)
+        //   実際の時間で同じ幅になるように、曲の時間での幅に速度を掛ける（OpenTaiko と同じ考え方）
+        private bool EasyJudgeZones => course?.Type is CourseType.Easy or CourseType.Normal;
+        private double GoodRangeMs => (EasyJudgeZones ? 42 : 25) * playSpeed;   // 良
+        private double OkRangeMs => (EasyJudgeZones ? 108 : 75) * playSpeed;    // 可
+        private double BadRangeMs => (EasyJudgeZones ? 125 : 108) * playSpeed;  // 不可(これより早く叩いても何も起きない)
+
+        // ズレがその幅に入るか（早くても遅くても同じ）
+        //   OpenTaiko（OpenTaiko/src/Stages/07.Game/JudgeWindows.cs）と同じく、ズレの小数点以下を切り捨てて「幅以下」なら入る
+        //   なので 良 25 なら、25.9ms までは良（26ms から可）
+        private static bool WithinZone(double deltaMs, double rangeMs) => Math.Floor(Math.Abs(deltaMs)) <= rangeMs;
 
         // ===== 演奏オプション（11/12 たけらい。演奏を始めたときの値で固定する） =====
         //   演奏速度：曲そのものの速さ。段位道場・2人プレイ・特訓モードでは 1.0 のまま
@@ -200,7 +208,7 @@ namespace TakeTaikoSimulator.Scenes
         private readonly PriorityQueue<(int Index, int Tick), double> autoHits = new();
 
         // オートの良・可・不可(音符ごと。course.Notes と同じ番号)と、叩くときのズレ(ms。プラスなら遅い)
-        //   可・不可は、本当にその分ずれた時刻に叩く(判定の幅：良 ±26、可 ±76、不可 ±109)
+        //   可・不可は、本当にその分ずれた時刻に叩く(判定の幅はコースで変わる：GoodRangeMs など)
         private Judge[] autoJudges = Array.Empty<Judge>();
         private double[] autoDeltas = Array.Empty<double>();
 
@@ -1507,7 +1515,8 @@ namespace TakeTaikoSimulator.Scenes
                 int index = hittable[nextHittable];
                 if (judges[index] == null)
                 {
-                    if (gameMs - course!.Notes[index].TimeMs <= BadRangeMs) break; // まだ叩ける
+                    double late = gameMs - course!.Notes[index].TimeMs;
+                    if (late < 0 || WithinZone(late, BadRangeMs)) break; // まだ叩ける
 
                     // ほかの分岐の音符は、見逃しにしないで飛ばす(無かったことにする)
                     if (branches.IsActive(course.Notes[index]))
@@ -1559,8 +1568,8 @@ namespace TakeTaikoSimulator.Scenes
             deltaCount++;
 
             Judge judge;
-            if (Math.Abs(delta) <= GoodRangeMs) judge = Judge.Good;
-            else if (Math.Abs(delta) <= OkRangeMs) judge = Judge.Ok;
+            if (WithinZone(delta, GoodRangeMs)) judge = Judge.Good;
+            else if (WithinZone(delta, OkRangeMs)) judge = Judge.Ok;
             else judge = Judge.Bad;
 
             SetJudge(target, judge, delta);
@@ -1578,7 +1587,8 @@ namespace TakeTaikoSimulator.Scenes
         // その音符に当てると「過ぎていて不可」になるか
         private bool IsPastBad(int index, double gameMs)
         {
-            return gameMs - course!.Notes[index].TimeMs > OkRangeMs;
+            double late = gameMs - course!.Notes[index].TimeMs;
+            return late > 0 && !WithinZone(late, OkRangeMs);
         }
 
         // ===== 連打・風船 =====
@@ -1682,16 +1692,16 @@ namespace TakeTaikoSimulator.Scenes
                 Note note = course!.Notes[index];
                 double delta = gameMs - note.TimeMs; // プラスなら音符の時刻を過ぎている
 
-                if (delta < -BadRangeMs) break;                         // ここから先は早すぎる(判定の幅に入っていない)
+                if (delta < 0 && !WithinZone(delta, BadRangeMs)) break; // ここから先は早すぎる(判定の幅に入っていない)
                 if (judges[index] != null) continue;                    // もう判定した
                 if (!branches.IsActive(note)) continue;                 // ほかの分岐の音符
                 if (IsDonNote(note) != don) continue;                   // 色が違う
-                if (delta > BadRangeMs) continue;                       // 過ぎすぎ(見逃しになる音符)
+                if (delta > 0 && !WithinZone(delta, BadRangeMs)) continue; // 過ぎすぎ(見逃しになる音符)
 
                 if (delta >= 0)
                 {
                     if (past < 0) past = index;
-                    if (pastNotBad < 0 && delta <= OkRangeMs) pastNotBad = index;
+                    if (pastNotBad < 0 && WithinZone(delta, OkRangeMs)) pastNotBad = index;
                 }
                 else
                 {
@@ -1706,8 +1716,8 @@ namespace TakeTaikoSimulator.Scenes
             if (future < 0) return past;
 
             // 両方あるとき：片方だけ不可になるなら、不可にならない方
-            bool pastBad = gameMs - course!.Notes[past].TimeMs > OkRangeMs;
-            bool futureBad = course.Notes[future].TimeMs - gameMs > OkRangeMs;
+            bool pastBad = !WithinZone(gameMs - course!.Notes[past].TimeMs, OkRangeMs);
+            bool futureBad = !WithinZone(course.Notes[future].TimeMs - gameMs, OkRangeMs);
             if (pastBad && !futureBad) return future;
             return past;
         }
@@ -2309,7 +2319,7 @@ namespace TakeTaikoSimulator.Scenes
                 SmoothShapes.Circle(new Vector2(x, NoteY), 4, GuideNoteColor);
             }
 
-            FontManager.Draw("ガイド：判定の中心(黄)　±26ms 良(緑)　±76ms 可(橙)　±109ms 不可(赤)　音符の中心(水色)　F10 で切替",
+            FontManager.Draw("ガイド：判定の中心(黄)　良(緑)・可(橙)・不可(赤)の幅　音符の中心(水色)　F10 で切替",
                 LaneX + 12, bottom + 4, 18, Color.White);
         }
 
