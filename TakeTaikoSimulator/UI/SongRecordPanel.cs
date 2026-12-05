@@ -69,15 +69,71 @@ public static class SongRecordPanel
             for (int i = 0; i < 3; i++) CrownFallback((SongClearType)(i + 1), new(42 + i * 94, Layout.CrownCounts[i].Y - 15, 36, 30), alpha);
         }
         // パネルの絵に印が入っているので、ここでは数字だけを重ねる。
-        Count(totals.Ranks[6], Layout.HighestCount, alpha);
+        //   スコアランクの数字は、その段の絵の印の高さの真ん中に置く（測れなければ Layout の高さ）。王冠は Layout のまま
+        float[]? rankY = RankCenters(row);
+        Count(totals.Ranks[6], AtRank(Layout.HighestCount, rankY, 0, panel), alpha);
         for (int i = 0; i < 3; i++)
         {
-            Count(totals.Ranks[3 + i], Layout.UpperCounts[i], alpha);
-            Count(totals.Ranks[i], Layout.LowerCounts[i], alpha);
+            Count(totals.Ranks[3 + i], AtRank(Layout.UpperCounts[i], rankY, 1 + i, panel), alpha);
+            Count(totals.Ranks[i], AtRank(Layout.LowerCounts[i], rankY, 4 + i, panel), alpha);
             int crowns = i == 0 ? totals.Cleared : i == 1 ? totals.FullCombo : totals.DondaFullCombo;
             Count(crowns, Layout.CrownCounts[i], alpha);
         }
     }
+
+    // ===== スコアランクの印の高さ（12/6 たけらい「各数字をスコアランクと王冠の真ん中にして」→「王冠は別で」）=====
+    //   ScorePanel.png（340×1000、1段 200px の5段）の、その段の印の黒いふちの上下の真ん中を測る。
+    //   段によって印の高さが少しちがう（A-Style：おに・裏おにの段の左の粋だけ 3px 下）ので、段ごとに測る。
+    //   順番：0 極、1〜3 雅（左・中・右）、4〜6 粋（左・中・右）。値は段の上からの px
+    private static readonly Rectangle[] RankRegions =
+    {
+        new(205, 15, 60, 47),
+        new(22, 55, 50, 43), new(115, 55, 50, 43), new(208, 55, 50, 43),
+        new(22, 95, 50, 43), new(115, 95, 50, 43), new(208, 95, 50, 43),
+    };
+    private static readonly Dictionary<int, float[]?> rankCenters = new();
+    private static int rankGeneration = -1;
+
+    private static unsafe float[]? RankCenters(int row)
+    {
+        if (rankGeneration != SkinManager.Generation) { rankCenters.Clear(); rankGeneration = SkinManager.Generation; }
+        if (rankCenters.TryGetValue(row, out float[]? cached)) return cached;
+        float[]? result = null;
+        if (SkinManager.GetTexture(Folder + "ScorePanel.png") is Texture2D tex && tex.Width == 340 && tex.Height == 1000 && row is >= 0 and < 5)
+        {
+            Image image = Raylib.LoadImageFromTexture(tex);
+            try
+            {
+                Color* colors = Raylib.LoadImageColors(image);
+                if (colors != null)
+                {
+                    try
+                    {
+                        result = new float[RankRegions.Length];
+                        for (int i = 0; i < RankRegions.Length && result != null; i++)
+                        {
+                            Rectangle r = RankRegions[i];
+                            int top = int.MaxValue, bottom = -1;
+                            for (int y = (int)r.Y; y < (int)(r.Y + r.Height); y++)
+                                for (int x = (int)r.X; x < (int)(r.X + r.Width); x++)
+                                {
+                                    Color c = colors[(row * 200 + y) * image.Width + x];
+                                    if (c.A > 200 && c.R + c.G + c.B < 150) { top = Math.Min(top, y); bottom = Math.Max(bottom, y); }
+                                }
+                            if (bottom < 0) result = null;   // 印が見つからない絵（ちがうスキン）は Layout の高さにする
+                            else result[i] = (top + bottom) / 2f;
+                        }
+                    }
+                    finally { Raylib.UnloadImageColors(colors); }
+                }
+            }
+            finally { Raylib.UnloadImage(image); }
+        }
+        return rankCenters[row] = result;
+    }
+
+    private static Vector2 AtRank(Vector2 layout, float[]? centers, int index, Rectangle panel) =>
+        centers == null ? layout : new(layout.X, panel.Y + centers[index]);
 
     public static void DrawBest(SongEntry song, CourseType course, float alpha, int? profile = null, int side = 0)
     {
