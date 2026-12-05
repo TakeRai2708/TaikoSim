@@ -48,18 +48,20 @@ public static class LayoutAdjustments
         public const float Player2OffsetX = 1548; // 2P側へ移す量
         // 以下の数字は、集計パネルではなく画面の左上が基準（上の移動量は別途加算）。
         // 数字の座標だけは「文字の中心」。Yを3減らすと数字だけ3px上へ動きます。
-        public static readonly Vector2 HighestCount = new(300, 346); // 一番上・右端のランクの個数
+        // 12/6 たけらい「各数字をスコアランクと王冠の真ん中にして」：A-Style の ScorePanel.png で、印（黒いふち）の高さの
+        //   真ん中を測った（5段とも同じ位置。パネルは y306 なので、極 41.5・雅 77.5・粋 114・王冠 156 → +306）
+        public static readonly Vector2 HighestCount = new(300, 347.5f); // 一番上・右端のランクの個数
         public static readonly Vector2[] UpperCounts =
         {
-            new(110, 385), // 上段・左
-            new(204, 385), // 上段・中央
-            new(298, 385), // 上段・右
+            new(110, 383.5f), // 上段・左
+            new(204, 383.5f), // 上段・中央
+            new(298, 383.5f), // 上段・右
         };
         public static readonly Vector2[] LowerCounts =
         {
-            new(110, 424), // 下段・左
-            new(204, 424), // 下段・中央
-            new(298, 424), // 下段・右
+            new(110, 420), // 下段・左
+            new(204, 420), // 下段・中央
+            new(298, 420), // 下段・右
         };
         public static readonly Vector2[] CrownCounts =
         {
