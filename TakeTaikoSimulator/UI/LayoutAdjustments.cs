@@ -65,10 +65,11 @@ public static class LayoutAdjustments
         };
         public static readonly Vector2[] CrownCounts =
         {
-            new(110, 462), // クリア数
-            new(204, 462), // フルコンボ数
-            new(298, 462), // ドンダフルコンボ数
+            new(110, 463), // クリア数
+            new(204, 463), // フルコンボ数
+            new(298, 463), // ドンダフルコンボ数
         }; // 配列は3行のまま、new(...)の数字だけ変えてください。
+        // 12/6 たけらい「+1px」：王冠は下の帯が重く見えるので、計算上の真ん中(462)より1px下げた。
         public const float CountWidth = 18, CountHeight = 22, CountSpacing = 16, CountMaxWidth = 70;
         public const float BestNumberRight = 291.5f, BestNumberY = 632.5f; // 自己ベストの右端基準X / 数字の中心Y（11/14 録画で測りなおし）
         public const float BestDigitWidth = 24, BestDigitHeight = 28, BestDigitSpacing = 22, BestMaxWidth = 190;

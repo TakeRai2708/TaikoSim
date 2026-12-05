@@ -66,7 +66,7 @@ public static class SongRecordPanel
                 float countY = i == 0 ? Layout.HighestCount.Y : line == 1 ? Layout.UpperCounts[col].Y : Layout.LowerCounts[col].Y;
                 RankFallback(rankOrder[i], new(42 + col * 94, countY - 18, 40, 36), alpha);
             }
-            for (int i = 0; i < 3; i++) CrownFallback((SongClearType)(i + 1), new(42 + i * 94, Layout.CrownCounts[i].Y - 15, 36, 30), alpha);
+            for (int i = 0; i < 3; i++) CrownFallback((SongClearType)(i + 1), new(42 + i * 94, Layout.CrownCounts[i].Y - 16, 36, 30), alpha);
         }
         // パネルの絵に印が入っているので、ここでは数字だけを重ねる。
         Count(totals.Ranks[6], Layout.HighestCount, alpha);
@@ -143,7 +143,7 @@ public static class SongRecordPanel
     //   12/6 たけらい「元の画像がずれてるせいじゃね？もういっそのことシステムで書いてフォントを main のやつ使う？」→ A。
     //   前は ScorePanel_Number.png の数字の絵を使っていた。高さは「0」の字の上下の真ん中を center.Y にそろえる
     //   （数字によって高さが変わらないように）。字の高さは前の数字の絵（ふち込み 22px）と同じくらい
-    private const float CountInkHeight = 18f, CountOutline = 3f;
+    private const float CountInkHeight = 18f, CountOutline = 2f; // 12/6 たけらい「縁は2px」
 
     private static void Count(long value, Vector2 center, float alpha)
     {
