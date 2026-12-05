@@ -197,7 +197,22 @@ namespace TakeTaikoSimulator.Audio
             int got;
             fixed (float* pointer = chunk)
                 got = Bass.ChannelGetData(resampler, (IntPtr)pointer, chunk.Length * sizeof(float));
-            return got <= 0 ? 0 : got / (2 * sizeof(float));
+            int frames = got <= 0 ? 0 : got / (2 * sizeof(float));
+            ClampSamples(chunk.AsSpan(0, frames * 2));
+            return frames;
+        }
+
+        // 曲の波を -1〜1 に収める（はみ出した所は切る。数でない値は 0）
+        //   12/6 たけらい「段位道場で途切れた」：Lost One no Goukoku（音の大きい曲）で、BASS がデコード・速さの変換をした波が
+        //   ±1 を少しはみ出し、PcmSongStream.WriteFrames が受け付けずに読み込みが止まって、曲がそこで切れていた。
+        //   BASS で鳴らすときも、最後に出力するところで ±1 に切られるので、聞こえ方は同じ
+        internal static void ClampSamples(Span<float> samples)
+        {
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float v = samples[i];
+                samples[i] = float.IsFinite(v) ? Math.Clamp(v, -1f, 1f) : 0f;
+            }
         }
 
         // 今どこが聞こえているか（Windows が鳴らした位置から求める）。曲がまだ出力に届いていない・終わったら false
