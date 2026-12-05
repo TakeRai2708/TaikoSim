@@ -685,7 +685,7 @@ t = 0 when the result fades in (fade 0.07 s).
   Image rows in A-Style / Simple `SENotes.png`: 0 ドン, 1 ド, 2 コ, 3 カ, 4 カッ (OpenTaiko's own image has カッ/カ the other way round)
 - Judge text above the judge circle (良・可・不可) is shown **only when the player hit the note** (`PlayScene.SetJudge`, `delta != null`).
   A note that scrolls past unhit still counts as 不可 (combo break, gauge down) but shows no text (11/6 たけらい; OpenTaiko also skips `actJudgeString.Start` for `ENoteJudge.Miss`).
-  Windows: 良 ±25 ms, 可 ±75 ms, 不可 ±108 ms (hits outside 108 ms do nothing)
+  Windows: 良 ±26 ms, 可 ±76 ms, 不可 ±109 ms (hits outside 109 ms do nothing; 1 ms wider than OpenTaiko since 2026-12-05 by user request)
 - Soul gauge cell lighting (`PlayHUD.DrawGauge`; measured 11/6 frame by frame on たけらい's arcade recording `2026-11-06_09-19-28.mp4`):
   - A red cell (before the border) that was just added turns orange: blend 50 % of (255,140,34) over the cell at 0.05 s (base (248,54,12) → (251,98,23)), hold to 0.12 s, linear back to red by 0.48 s.
     Only that cell; neighbours and separators don't change (median of 35 additions). Drawn with a whitened mask of the Gauge_Light red cell (darker separator pixels get less)
@@ -1198,7 +1198,7 @@ Order:
 - New options in `GameConfig` (per player data via `PlayerSettingsFile`, and in the `LocalSession` per-side tuple): `Doron`, `Abekobe`, `Random` (`NoteRandom` Off/Kimagure/Detarame), `PlaySpeed`, `ComboVoice`.
 - `Charts/NoteOptions.cs`: Abekobe flips every Don⇔Ka; Kimagure 21 %, Detarame 51 % per note (OpenTaiko `CTja.tRandomizeTaikoChips`), then `SeNotes.Assign` again. Applied in `PlayScene.LoadChart`.
 - Doron: `DrawNote` is skipped, only the SE text scrolls. ComboVoice off: combo voices are not played (nothing else).
-- PlaySpeed: only the values that have an A-Style icon (`GameConfig.PlaySpeeds`: 0.5–1.5 by 0.1, and 2.0). Uses `Song.SetPlaybackRate` (pitch changes too) and the training-mode `PlaybackRate` clock; judge windows are multiplied by the speed so they stay ±25/75/108 ms in real time. Forced to 1.0 in dan, 2-player and training.
+- PlaySpeed: only the values that have an A-Style icon (`GameConfig.PlaySpeeds`: 0.5–1.5 by 0.1, and 2.0). Uses `Song.SetPlaybackRate` (pitch changes too) and the training-mode `PlaybackRate` clock; judge windows are multiplied by the speed so they stay ±26/76/109 ms in real time. Forced to 1.0 in dan, 2-player and training.
 - Records are saved as usual whatever options are on (たけらい: may change later).
 - `PlayOptionsPanel`: 8 rows per page, more rows go to page 2 (「1/2」 at top right, PageUp/PageDown, Don walks through). `Kind.Choice` and `Kind.Disabled` (演奏スキップ is shown greyed out; 音符位置調整 is not shown).
 - `OptionBadges.DrawGrid`: order はやさ → ドロン → あべこべ → ランダム → AUTO → 演奏速度, packed. Play screen: 3 per row from (170, 353). Song select: one row under each nameplate.

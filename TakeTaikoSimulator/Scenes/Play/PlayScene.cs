@@ -123,7 +123,7 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== 音合わせのテスト(F10) =====
         //   0：いつもの見た目  1：いつもの見た目＋ガイド  2：システムのスキン(スキンの画像を使わない)＋ガイド
-        //   ガイド：判定枠の中心の線(黄)、±25ms(良・緑)・±75ms(可・橙)・±108ms(不可・赤)の目盛り、音符の中心の線(水色)
+        //   ガイド：判定枠の中心の線(黄)、±26ms(良・緑)・±76ms(可・橙)・±109ms(不可・赤)の目盛り、音符の中心の線(水色)
         private int testView;
         private static readonly Color GuideCenterColor = new Color(255, 230, 0, 255);
         private static readonly Color GuideGoodColor = new Color(80, 230, 120, 255);
@@ -161,12 +161,13 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== 判定 =====
 
-        // 判定の幅(ミリ秒)。OpenTaiko の初期値と同じ
+        // 判定の幅(ミリ秒)。OpenTaiko の初期値（良 25・可 75・不可 108）より、それぞれ 1ms 広い
+        //   12/5 たけらい「ちょっと判定厳しすぎるから、それぞれ +1ms しよ」
         //   演奏速度（演奏オプション）を変えたときは、曲の時間の方を伸び縮みさせる：
-        //   実際の時間で ±25ms のままになるように、曲の時間での幅に速度を掛ける（OpenTaiko と同じ考え方）
-        private double GoodRangeMs => 25 * playSpeed;  // 良
-        private double OkRangeMs => 75 * playSpeed;    // 可
-        private double BadRangeMs => 108 * playSpeed;  // 不可(これより早く叩いても何も起きない)
+        //   実際の時間で ±26ms のままになるように、曲の時間での幅に速度を掛ける（OpenTaiko と同じ考え方）
+        private double GoodRangeMs => 26 * playSpeed;  // 良
+        private double OkRangeMs => 76 * playSpeed;    // 可
+        private double BadRangeMs => 109 * playSpeed;  // 不可(これより早く叩いても何も起きない)
 
         // ===== 演奏オプション（11/12 たけらい。演奏を始めたときの値で固定する） =====
         //   演奏速度：曲そのものの速さ。段位道場・2人プレイ・特訓モードでは 1.0 のまま
@@ -199,7 +200,7 @@ namespace TakeTaikoSimulator.Scenes
         private readonly PriorityQueue<(int Index, int Tick), double> autoHits = new();
 
         // オートの良・可・不可(音符ごと。course.Notes と同じ番号)と、叩くときのズレ(ms。プラスなら遅い)
-        //   可・不可は、本当にその分ずれた時刻に叩く(判定の幅：良 ±25、可 ±75、不可 ±108)
+        //   可・不可は、本当にその分ずれた時刻に叩く(判定の幅：良 ±26、可 ±76、不可 ±109)
         private Judge[] autoJudges = Array.Empty<Judge>();
         private double[] autoDeltas = Array.Empty<double>();
 
@@ -2308,7 +2309,7 @@ namespace TakeTaikoSimulator.Scenes
                 SmoothShapes.Circle(new Vector2(x, NoteY), 4, GuideNoteColor);
             }
 
-            FontManager.Draw("ガイド：判定の中心(黄)　±25ms 良(緑)　±75ms 可(橙)　±108ms 不可(赤)　音符の中心(水色)　F10 で切替",
+            FontManager.Draw("ガイド：判定の中心(黄)　±26ms 良(緑)　±76ms 可(橙)　±109ms 不可(赤)　音符の中心(水色)　F10 で切替",
                 LaneX + 12, bottom + 4, 18, Color.White);
         }
 
