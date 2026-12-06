@@ -34,4 +34,7 @@
     <Compile Include="$(DepsDir)bass/src/Bass/Portable/**/*.cs" Exclude="$(DepsDir)bass/src/Bass/Portable/obj/**" />
     <Compile Include="$(DepsDir)bass/src/AddOns/BassMix/**/*.cs;$(DepsDir)bass/src/AddOns/BassWasapi/**/*.cs;$(DepsDir)bass/src/AddOns/BassAsio/**/*.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../takeaudio/Engine/TakeAudio.Engine.csproj" />
+  </ItemGroup>
 </Project>

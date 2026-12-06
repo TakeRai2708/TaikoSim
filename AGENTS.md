@@ -58,7 +58,8 @@ This file (AGENTS.md) is where we record **values we actually measured** from vi
 - Japanese commit messages; summarize what changed as bullet points
 - Work on branches (e.g. `codex/xxx`; earlier ones were `claude/xxx`)
 - **Merge into master only when たけらい says 「マージして」**
-- **Push only when たけらい says 「上げて」** (explain first and get an OK)
+- **Push completed, verified fixes to their working branch** (standing approval from たけらい, 2026-12-02)
+- Pushing directly to master still requires an explicit request.
   - In practice (since 10/31) たけらい has had Claude commit directly on master and push, then sync `claude/aot`:
     `git branch -f claude/aot master && git push -f origin claude/aot`
 - Remote branches are deleted by たけらい in Visual Studio
@@ -684,7 +685,7 @@ t = 0 when the result fades in (fade 0.07 s).
   Image rows in A-Style / Simple `SENotes.png`: 0 ドン, 1 ド, 2 コ, 3 カ, 4 カッ (OpenTaiko's own image has カッ/カ the other way round)
 - Judge text above the judge circle (良・可・不可) is shown **only when the player hit the note** (`PlayScene.SetJudge`, `delta != null`).
   A note that scrolls past unhit still counts as 不可 (combo break, gauge down) but shows no text (11/6 たけらい; OpenTaiko also skips `actJudgeString.Start` for `ENoteJudge.Miss`).
-  Windows: 良 ±25 ms, 可 ±75 ms, 不可 ±108 ms (hits outside 108 ms do nothing)
+  Windows (same as OpenTaiko since 2026-12-05): かんたん・ふつう 良 ±42 / 可 ±108 / 不可 ±125 ms; むずかしい・おに・裏 良 ±25 / 可 ±75 / 不可 ±108 ms; dan uses the current song's course. The hit delta is truncated to whole ms and compared inclusively (so 良 25 accepts up to 25.9 ms), like OpenTaiko JudgeWindows.cs. Hits earlier than the 不可 window do nothing
 - Soul gauge cell lighting (`PlayHUD.DrawGauge`; measured 11/6 frame by frame on たけらい's arcade recording `2026-11-06_09-19-28.mp4`):
   - A red cell (before the border) that was just added turns orange: blend 50 % of (255,140,34) over the cell at 0.05 s (base (248,54,12) → (251,98,23)), hold to 0.12 s, linear back to red by 0.48 s.
     Only that cell; neighbours and separators don't change (median of 35 additions). Drawn with a whitened mask of the Gauge_Light red cell (darker separator pixels get less)
@@ -769,7 +770,7 @@ Found by cross-correlating every A-Style `Sound/*.ogg` against the audio of Taik
     values in a white box (band (178, 6)), dark text with white outline; the selected band has no box and shows ◀ value ▶ (arrows at band (186, 10) and (326, 10)) / ON/OFF are 「する」「しない」
   - Motion (same video): open = rises from the bottom at 3000 px/s, overshoots 60 px, settles in 0.07 s. Close = rises 54 px in 0.04 s, returns in 0.04 s, then drops at 3100 px/s
   - Text uses the skin's title font (`Font/default.*`) for now. TaikøNauts can apparently set a system font in `SkinConfig.json` (support it once we learn its contents)
-  - Open sound `Sound/SongSelect/Option.ogg` (fallback: don). Simple's images: `option_images()` in `menu.py`
+  - Open sound: don (TaikøNauts does not play `Sound/SongSelect/Option.ogg` here; confirmed by recording 12/6). Simple's images: `option_images()` in `menu.py`
   - Items (10/30): auto play, speed, auto roll, hit sound, same note pattern every time, judge panel. Auto accuracy (良/可/不可) moved to Settings "演奏", debug log to Settings "一般"
 - Oni ⇔ Ura Oni: on Oni, press right (ka / → re-press) **10 times** to switch (like the real new cabinet; たけらい's wish). Moving left resets the count; Tab switches immediately
   - OpenTaiko switches with one press (`nスイッチカウント` exists but nothing ever decrements it; unchanged since the first commit)
@@ -1197,7 +1198,7 @@ Order:
 - New options in `GameConfig` (per player data via `PlayerSettingsFile`, and in the `LocalSession` per-side tuple): `Doron`, `Abekobe`, `Random` (`NoteRandom` Off/Kimagure/Detarame), `PlaySpeed`, `ComboVoice`.
 - `Charts/NoteOptions.cs`: Abekobe flips every Don⇔Ka; Kimagure 21 %, Detarame 51 % per note (OpenTaiko `CTja.tRandomizeTaikoChips`), then `SeNotes.Assign` again. Applied in `PlayScene.LoadChart`.
 - Doron: `DrawNote` is skipped, only the SE text scrolls. ComboVoice off: combo voices are not played (nothing else).
-- PlaySpeed: only the values that have an A-Style icon (`GameConfig.PlaySpeeds`: 0.5–1.5 by 0.1, and 2.0). Uses `Song.SetPlaybackRate` (pitch changes too) and the training-mode `PlaybackRate` clock; judge windows are multiplied by the speed so they stay ±25/75/108 ms in real time. Forced to 1.0 in dan, 2-player and training.
+- PlaySpeed: only the values that have an A-Style icon (`GameConfig.PlaySpeeds`: 0.5–1.5 by 0.1, and 2.0). Uses `Song.SetPlaybackRate` (pitch changes too) and the training-mode `PlaybackRate` clock; judge windows are multiplied by the speed so they stay the same in real time. Forced to 1.0 in dan, 2-player and training.
 - Records are saved as usual whatever options are on (たけらい: may change later).
 - `PlayOptionsPanel`: 8 rows per page, more rows go to page 2 (「1/2」 at top right, PageUp/PageDown, Don walks through). `Kind.Choice` and `Kind.Disabled` (演奏スキップ is shown greyed out; 音符位置調整 is not shown).
 - `OptionBadges.DrawGrid`: order はやさ → ドロン → あべこべ → ランダム → AUTO → 演奏速度, packed. Play screen: 3 per row from (170, 353). Song select: one row under each nameplate.

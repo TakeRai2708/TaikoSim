@@ -1185,7 +1185,7 @@ namespace TakeTaikoSimulator.Scenes
             // F2：オプション
             if (InputManager.IsSystemPressed(SystemAction.QuickOption))
             {
-                options.Open(); // 開く音は板の方で鳴らす(スキンの Option.ogg。無ければドン)
+                options.Open(); // 開く音は板の方で鳴らす(ドン。TaikøNauts と同じ)
                 return;
             }
 
@@ -1311,7 +1311,7 @@ namespace TakeTaikoSimulator.Scenes
             if (diffCursor == 0) { CloseDifficulty(); return; }
             if (diffCursor == 1)
             {
-                options.Open(); // 開く音は板の方で鳴らす(スキンの Option.ogg。無ければドン)
+                options.Open(); // 開く音は板の方で鳴らす(ドン。TaikøNauts と同じ)
                 return;
             }
 

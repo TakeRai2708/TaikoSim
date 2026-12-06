@@ -66,7 +66,7 @@ public static class SongRecordPanel
                 float countY = i == 0 ? Layout.HighestCount.Y : line == 1 ? Layout.UpperCounts[col].Y : Layout.LowerCounts[col].Y;
                 RankFallback(rankOrder[i], new(42 + col * 94, countY - 18, 40, 36), alpha);
             }
-            for (int i = 0; i < 3; i++) CrownFallback((SongClearType)(i + 1), new(42 + i * 94, Layout.CrownCounts[i].Y - 15, 36, 30), alpha);
+            for (int i = 0; i < 3; i++) CrownFallback((SongClearType)(i + 1), new(42 + i * 94, Layout.CrownCounts[i].Y - 16, 36, 30), alpha);
         }
         // パネルの絵に印が入っているので、ここでは数字だけを重ねる。
         Count(totals.Ranks[6], Layout.HighestCount, alpha);
@@ -139,8 +139,28 @@ public static class SongRecordPanel
         }
     }
 
-    private static void Count(long value, Vector2 center, float alpha) =>
-        Number("ScorePanel_Number.png", value, center.X, center.Y, Layout.CountWidth, Layout.CountHeight, Layout.CountSpacing, Layout.CountMaxWidth, alpha);
+    // 記録パネルの個数は、スキンのメインのフォント（白い字・黒いふち）で書く
+    //   12/6 たけらい「元の画像がずれてるせいじゃね？もういっそのことシステムで書いてフォントを main のやつ使う？」→ A。
+    //   前は ScorePanel_Number.png の数字の絵を使っていた。高さは「0」の字の上下の真ん中を center.Y にそろえる
+    //   （数字によって高さが変わらないように）。字の高さは前の数字の絵（ふち込み 22px）と同じくらい
+    private const float CountInkHeight = 18f, CountOutline = 2f; // 12/6 たけらい「縁は2px」
+
+    private static void Count(long value, Vector2 center, float alpha)
+    {
+        string text = value.ToString(CultureInfo.InvariantCulture);
+        Rectangle zero100 = FontManager.MeasureSkinMainInk("0", 100f);
+        float size = zero100.Height > 0 ? CountInkHeight * 100f / zero100.Height : 26f;
+        Rectangle ink = FontManager.MeasureSkinMainInk(text, size);
+        float maxInk = Layout.CountMaxWidth - CountOutline * 2;
+        if (ink.Width > maxInk)
+        {
+            size *= maxInk / ink.Width;
+            ink = FontManager.MeasureSkinMainInk(text, size);
+        }
+        Rectangle zero = FontManager.MeasureSkinMainInk("0", size);
+        FontManager.DrawSkinMainOutlined(text, center.X - ink.Width / 2 - ink.X, center.Y - zero.Height / 2 - zero.Y,
+            size, MenuDraw.Fade(Color.White, alpha), MenuDraw.Fade(Color.Black, alpha), CountOutline);
+    }
 
     private static Placement SidePlacement(int side, Vector2 offset) => new(side, offset);
     private readonly struct Placement : IDisposable

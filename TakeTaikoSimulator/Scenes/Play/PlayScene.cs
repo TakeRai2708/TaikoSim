@@ -123,7 +123,7 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== 音合わせのテスト(F10) =====
         //   0：いつもの見た目  1：いつもの見た目＋ガイド  2：システムのスキン(スキンの画像を使わない)＋ガイド
-        //   ガイド：判定枠の中心の線(黄)、±25ms(良・緑)・±75ms(可・橙)・±108ms(不可・赤)の目盛り、音符の中心の線(水色)
+        //   ガイド：判定枠の中心の線(黄)、良(緑)・可(橙)・不可(赤)の幅の目盛り（コースで変わる）、音符の中心の線(水色)
         private int testView;
         private static readonly Color GuideCenterColor = new Color(255, 230, 0, 255);
         private static readonly Color GuideGoodColor = new Color(80, 230, 120, 255);
@@ -147,7 +147,7 @@ namespace TakeTaikoSimulator.Scenes
         // 曲(読み込めなかったら null。そのときは音なしで流す)
         private Song? song;
 
-        // 曲を鳴らし始めたか(時間が0になった瞬間に鳴らす)
+        // 曲の再生開始を試したか(時間が0になった瞬間に一度だけ試す)
         private bool songStarted = false;
 
         // 曲が読み込めなかった理由など(画面に出す)
@@ -161,12 +161,21 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== 判定 =====
 
-        // 判定の幅(ミリ秒)。OpenTaiko の初期値と同じ
+        // 判定の幅(ミリ秒)。OpenTaiko と同じ（OpenTaiko/src/Common/CConfigIni.cs の tzLevels、標準の Lv2・Lv4）
+        //   かんたん・ふつう：良 42・可 108・不可 125　むずかしい・おに（裏も）：良 25・可 75・不可 108
+        //   段位は、今の曲のコースで決まる（course が曲ごとに入れ替わる。OpenTaiko の tEasyTimeZones と同じ）
+        //   12/5 たけらい「判定厳しすぎる」：前は全部のコースを おにの幅にしていて、比べ方も OpenTaiko より最大 1ms 厳しかった
         //   演奏速度（演奏オプション）を変えたときは、曲の時間の方を伸び縮みさせる：
-        //   実際の時間で ±25ms のままになるように、曲の時間での幅に速度を掛ける（OpenTaiko と同じ考え方）
-        private double GoodRangeMs => 25 * playSpeed;  // 良
-        private double OkRangeMs => 75 * playSpeed;    // 可
-        private double BadRangeMs => 108 * playSpeed;  // 不可(これより早く叩いても何も起きない)
+        //   実際の時間で同じ幅になるように、曲の時間での幅に速度を掛ける（OpenTaiko と同じ考え方）
+        private bool EasyJudgeZones => course?.Type is CourseType.Easy or CourseType.Normal;
+        private double GoodRangeMs => (EasyJudgeZones ? 42 : 25) * playSpeed;   // 良
+        private double OkRangeMs => (EasyJudgeZones ? 108 : 75) * playSpeed;    // 可
+        private double BadRangeMs => (EasyJudgeZones ? 125 : 108) * playSpeed;  // 不可(これより早く叩いても何も起きない)
+
+        // ズレがその幅に入るか（早くても遅くても同じ）
+        //   OpenTaiko（OpenTaiko/src/Stages/07.Game/JudgeWindows.cs）と同じく、ズレの小数点以下を切り捨てて「幅以下」なら入る
+        //   なので 良 25 なら、25.9ms までは良（26ms から可）
+        private static bool WithinZone(double deltaMs, double rangeMs) => Math.Floor(Math.Abs(deltaMs)) <= rangeMs;
 
         // ===== 演奏オプション（11/12 たけらい。演奏を始めたときの値で固定する） =====
         //   演奏速度：曲そのものの速さ。段位道場・2人プレイ・特訓モードでは 1.0 のまま
@@ -199,7 +208,7 @@ namespace TakeTaikoSimulator.Scenes
         private readonly PriorityQueue<(int Index, int Tick), double> autoHits = new();
 
         // オートの良・可・不可(音符ごと。course.Notes と同じ番号)と、叩くときのズレ(ms。プラスなら遅い)
-        //   可・不可は、本当にその分ずれた時刻に叩く(判定の幅：良 ±25、可 ±75、不可 ±108)
+        //   可・不可は、本当にその分ずれた時刻に叩く(判定の幅はコースで変わる：GoodRangeMs など)
         private Judge[] autoJudges = Array.Empty<Judge>();
         private double[] autoDeltas = Array.Empty<double>();
 
@@ -625,6 +634,7 @@ namespace TakeTaikoSimulator.Scenes
         // .tja と同じフォルダにある WAVE: の曲を読み込む
         private void LoadSong()
         {
+            audioMessage = "";
             if (chart == null) return;
 
             if (string.IsNullOrWhiteSpace(chart.Wave))
@@ -634,7 +644,8 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             string folder = Path.GetDirectoryName(path) ?? "";
-            song = Song.Load(Path.Combine(folder, chart.Wave), out string loadError);
+            // TakeAudioEngine のときは、Windows が実際に鳴らした位置で合わせる曲にする（2人の画面分割は今までどおり）
+            song = Song.Load(Path.Combine(folder, chart.Wave), out string loadError, forPlay: !localPlay);
 
             if (song == null)
             {
@@ -672,6 +683,19 @@ namespace TakeTaikoSimulator.Scenes
             }
             foreach (SoundEffect voice in comboVoices.Values) voice.Dispose();
             comboVoices.Clear();
+        }
+
+        private void RestartFromBeginning()
+        {
+            if (!isTraining)
+            {
+                // やりなおしでは、停止・シーク前の状態を持たない新しいストリームを開く。
+                song?.Dispose();
+                song = null;
+                LoadSong();
+            }
+            Restart();
+            if (isTraining) { trainingPaused = false; trainingCountdown = 0; }
         }
 
         // 最初から(最初の小節の3秒前から始める)
@@ -794,11 +818,7 @@ namespace TakeTaikoSimulator.Scenes
             if (!localPlay && InputManager.IsSystemPressed(SystemAction.QuickRestart))
             {
                 if (dan != null) RetryDan();
-                else
-                {
-                    Restart();
-                    if (isTraining) { trainingPaused = false; trainingCountdown = 0; }
-                }
+                else RestartFromBeginning();
                 return;
             }
 
@@ -1087,6 +1107,28 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.Event("段位", $"{dan.Course.Title} {dan.SongIndex + 1}曲目：{chart?.Title}");
         }
 
+        // 段位専用のもの（条件パネル・扉・魂ゲージの札・不合格など）を描く間だけ、文字の縁を本家に合わせて細くする
+        //   12/6 たけらい「段位の専用以外は演奏と同じやつ使ってほしい」：前は演奏画面ぜんぶを細くしていた
+        private MenuDraw.OutlineRatioScope DanText() =>
+            dan != null ? MenuDraw.UseOutlineRatio(MenuDraw.DanOutlineRatio) : default;
+
+        // 段位の今の課題曲のジャンル（曲が変わったときだけ探し直す）
+        private int danGenreIndex = -1;
+        private (string Name, Color Color) danGenre = ("", Color.White);
+        private (string Name, Color Color) DanGenre()
+        {
+            if (dan == null || dan.SongCount == 0) return ("", Color.White);
+            int index = Math.Clamp(dan.SongIndex, 0, dan.SongCount - 1);
+            if (index != danGenreIndex)
+            {
+                DanSong song = dan.Course.Songs[index];
+                danGenre = SongCounter.GenreInfo(song.FullPath, song.Genre);
+                FontManager.PreloadDetail(new[] { danGenre.Name });
+                danGenreIndex = index;
+            }
+            return danGenre;
+        }
+
         // 段位の課題曲の曲名とサブタイトル（扉が開いたときにレーンに出す）
         private (string Title, string Subtitle) DanSongTitle(int index)
         {
@@ -1140,15 +1182,19 @@ namespace TakeTaikoSimulator.Scenes
         // 曲の再生位置に合わせて時間を直す
         private void UpdateSongSync()
         {
+            TakeAudioOutput.CheckHealth();
             if (song == null) return;
 
             // 時間が0(曲の頭)になったら鳴らし始める
             if (!songStarted)
             {
-                if (nowMs >= 0)
+                if (nowMs < 0) return;
+                songStarted = true;
+                if (song.LengthMs > 0 && nowMs >= song.LengthMs) return;
+                if (!song.TryPlay(nowMs, out string startError))
                 {
-                    song.Play(nowMs);
-                    songStarted = true;
+                    audioMessage = $"曲を再生できませんでした（{startError}）。譜面はそのまま続きます";
+                    DebugLog.Event("曲の再生失敗", audioMessage, nowMs);
                 }
                 return;
             }
@@ -1156,9 +1202,9 @@ namespace TakeTaikoSimulator.Scenes
             // 鳴っている間は、曲の再生位置に合わせる(ズレないようにする一番大事なところ)
             // ・大きくズレたら(処理落ちなど)一気に合わせる
             // ・少しのズレは、カクッとならないように少しずつ合わせる
-            if (song.IsPlaying)
+            if (song.TryGetPlayingPositionMs(out double songPositionMs))
             {
-                double diff = song.PositionMs - nowMs;
+                double diff = songPositionMs - nowMs;
                 if (Math.Abs(diff) > ResyncThresholdMs) nowMs += diff;
                 else nowMs += diff * SyncRate;
             }
@@ -1204,7 +1250,7 @@ namespace TakeTaikoSimulator.Scenes
                     RetryDan();   // 段位道場の F2 は「クイックリトライ」（1曲目から）
                     return;
                 }
-                else if (!ConfigManager.Game.DebugPlayKeys && pressed is KeyboardKey.F3 or KeyboardKey.F8 or KeyboardKey.F10
+                else if (!ConfigManager.Game.DebugPlayKeys && (pressed is KeyboardKey.F3 or KeyboardKey.F8 or KeyboardKey.F10)
                     && IsFreeInPlay(pressed)) { }   // 設定の「デバッグ」で OFF にしたときは、何もしない（11/26）
                 else if (pressed == KeyboardKey.F3 && IsFreeInPlay(KeyboardKey.F3))
                 {
@@ -1443,7 +1489,7 @@ namespace TakeTaikoSimulator.Scenes
         // 判定・打音・演出を1回の入力として実行する。判定時刻はSchedulerが決める。
         private void HandleScheduledHit(ScheduledDrumHit item)
         {
-            // 取り出し時刻ではなく、元の入力時刻（または60Hzに調整した時刻）で判定。
+            // 取り出し時刻ではなく、元の入力時刻（または60打/秒制限で送った時刻）で判定。
             AdvanceTo(item.JudgeGameMs);
             long startedAt = Stopwatch.GetTimestamp();
             Hit(item.Input.Part, item.Input.Key, item.JudgeGameMs);
@@ -1491,7 +1537,8 @@ namespace TakeTaikoSimulator.Scenes
                 int index = hittable[nextHittable];
                 if (judges[index] == null)
                 {
-                    if (gameMs - course!.Notes[index].TimeMs <= BadRangeMs) break; // まだ叩ける
+                    double late = gameMs - course!.Notes[index].TimeMs;
+                    if (late < 0 || WithinZone(late, BadRangeMs)) break; // まだ叩ける
 
                     // ほかの分岐の音符は、見逃しにしないで飛ばす(無かったことにする)
                     if (branches.IsActive(course.Notes[index]))
@@ -1543,8 +1590,8 @@ namespace TakeTaikoSimulator.Scenes
             deltaCount++;
 
             Judge judge;
-            if (Math.Abs(delta) <= GoodRangeMs) judge = Judge.Good;
-            else if (Math.Abs(delta) <= OkRangeMs) judge = Judge.Ok;
+            if (WithinZone(delta, GoodRangeMs)) judge = Judge.Good;
+            else if (WithinZone(delta, OkRangeMs)) judge = Judge.Ok;
             else judge = Judge.Bad;
 
             SetJudge(target, judge, delta);
@@ -1562,7 +1609,8 @@ namespace TakeTaikoSimulator.Scenes
         // その音符に当てると「過ぎていて不可」になるか
         private bool IsPastBad(int index, double gameMs)
         {
-            return gameMs - course!.Notes[index].TimeMs > OkRangeMs;
+            double late = gameMs - course!.Notes[index].TimeMs;
+            return late > 0 && !WithinZone(late, OkRangeMs);
         }
 
         // ===== 連打・風船 =====
@@ -1666,16 +1714,16 @@ namespace TakeTaikoSimulator.Scenes
                 Note note = course!.Notes[index];
                 double delta = gameMs - note.TimeMs; // プラスなら音符の時刻を過ぎている
 
-                if (delta < -BadRangeMs) break;                         // ここから先は早すぎる(判定の幅に入っていない)
+                if (delta < 0 && !WithinZone(delta, BadRangeMs)) break; // ここから先は早すぎる(判定の幅に入っていない)
                 if (judges[index] != null) continue;                    // もう判定した
                 if (!branches.IsActive(note)) continue;                 // ほかの分岐の音符
                 if (IsDonNote(note) != don) continue;                   // 色が違う
-                if (delta > BadRangeMs) continue;                       // 過ぎすぎ(見逃しになる音符)
+                if (delta > 0 && !WithinZone(delta, BadRangeMs)) continue; // 過ぎすぎ(見逃しになる音符)
 
                 if (delta >= 0)
                 {
                     if (past < 0) past = index;
-                    if (pastNotBad < 0 && delta <= OkRangeMs) pastNotBad = index;
+                    if (pastNotBad < 0 && WithinZone(delta, OkRangeMs)) pastNotBad = index;
                 }
                 else
                 {
@@ -1690,8 +1738,8 @@ namespace TakeTaikoSimulator.Scenes
             if (future < 0) return past;
 
             // 両方あるとき：片方だけ不可になるなら、不可にならない方
-            bool pastBad = gameMs - course!.Notes[past].TimeMs > OkRangeMs;
-            bool futureBad = course.Notes[future].TimeMs - gameMs > OkRangeMs;
+            bool pastBad = !WithinZone(gameMs - course!.Notes[past].TimeMs, OkRangeMs);
+            bool futureBad = !WithinZone(course.Notes[future].TimeMs - gameMs, OkRangeMs);
             if (pastBad && !futureBad) return future;
             return past;
         }
@@ -1816,8 +1864,6 @@ namespace TakeTaikoSimulator.Scenes
         // 通常演奏と特訓で配置・重なり順まで共用する。
         private void DrawPlayScreen()
         {
-            // 段位道場のときは、文字の縁を本家に合わせて細くする（MenuDraw.DanOutlineRatio）
-            using MenuDraw.OutlineRatioScope outlineScope = dan != null ? MenuDraw.UseOutlineRatio(MenuDraw.DanOutlineRatio) : default;
             if (localPlay) Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(24, 26, 36, 255));
             else Raylib.ClearBackground(new Color(24, 26, 36, 255));
 
@@ -1848,7 +1894,7 @@ namespace TakeTaikoSimulator.Scenes
             if (dan != null && danPanel != null)
             {
                 SyncDanLive();
-                danPanel.DrawBottom();
+                using (DanText()) danPanel.DrawBottom();
             }
             DebugLog.End(PerfSection.PlayBackground, t);
 
@@ -1904,7 +1950,7 @@ namespace TakeTaikoSimulator.Scenes
             // 音合わせのガイド(音符より手前、左のパネルより後ろ)
             if (testView > 0) DrawGuides(chart, course, viewMs);
             // 段位：曲と曲のあいだの扉と、開いたときの曲名(音符の上・左のパネルの下)
-            danShutter?.Draw();
+            using (DanText()) danShutter?.Draw();
             DebugLog.End(PerfSection.PlayNotes, t);
 
             t = DebugLog.Begin();
@@ -1936,21 +1982,37 @@ namespace TakeTaikoSimulator.Scenes
 
             t = DebugLog.Begin();
             hud.DrawSongTitle();
-            // 曲名の下：「N曲目 / 3曲」とジャンルを2秒ずつ交互に（段位は DanPanel が出す。特訓は出さない）
-            if (dan == null && !isTraining)
+            // 曲名の下：「N曲目 / 3曲」とジャンルを2秒ずつ交互に（特訓は出さない）
+            //   段位も同じ札で「何曲目 / 課題曲の数」と、その課題曲のジャンル（12/6 たけらい「段位の専用以外は演奏と同じやつ使ってほしい」）
+            if (dan != null && dan.SongCount > 0)
+            {
+                (string name, Color color) = DanGenre();
+                SongCounter.DrawPlay(Math.Clamp(dan.SongIndex, 0, dan.SongCount - 1) + 1, name, color, infoBarAge, dan.SongCount);
+            }
+            else if (dan == null && !isTraining)
                 SongCounter.DrawPlay(SongCounter.Number(LocalSession.SongsPlayed), genreName, genreColor, infoBarAge);
             PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, "ensoGame");
             NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, 0, 450, .96f);
             branchLane.DrawPopup();  // 「レベルアップ／レベルダウン」
-            scoreboard.Set(goodCount, okCount, badCount, totalRollHits);
-            if (danPanel != null) danPanel.DrawTop();   // 段位：「1曲目/3曲」・魂ゲージの札・左上のカウンター
-            else if (!isTraining && ConfigManager.Game.ShowScoreboard) scoreboard.Draw(); // 良・可・不可・連打数(左下。選曲画面のオプションで消せる)
+            if (dan != null && danPanel != null)
+            {
+                // 段位：良・可・不可・連打数は、ふつうと同じスコアボード（スキンの絵）に全部の曲の合計を出す。場所は左上
+                scoreboard.Set((int)dan.Total(DanExamType.Great), (int)dan.Total(DanExamType.Good),
+                    (int)dan.Total(DanExamType.Miss), (int)dan.Total(DanExamType.Roll));
+                scoreboard.Draw(PlayScoreboard.DanBoardX, PlayScoreboard.DanBoardY);
+                using (DanText()) danPanel.DrawTop();   // 段位専用：魂ゲージの上の「魂ゲージ ○%以上」の札
+            }
+            else
+            {
+                scoreboard.Set(goodCount, okCount, badCount, totalRollHits);
+                if (!isTraining && ConfigManager.Game.ShowScoreboard) scoreboard.Draw(); // 良・可・不可・連打数(左下。選曲画面のオプションで消せる)
+            }
             if (dan == null && !isTraining) scoreRank.Draw();    // 粋・雅・極(段位では出さない)
             DebugLog.End(PerfSection.PlayHud, t);
 
             t = DebugLog.Begin();
             end.Draw();          // 演奏後の演出(クリア成功・フルコンボなど)。段位では最後のフルコンボ・ドンダフルコンボだけ
-            if (!end.Started) danEnd.Draw();   // 段位：最後の曲の終わりの「不合格」など（フルコンボの帯に切りかわったら消す）
+            if (!end.Started) using (DanText()) danEnd.Draw();   // 段位：最後の曲の終わりの「不合格」など（フルコンボの帯に切りかわったら消す）
             // オート演奏の印は、左上の黄緑の箱から A-Style のバッジ(UI/OptionBadges.cs)に移した。
             // 曲名の下に「AUTO」のバッジが出る(スキンに画像が無ければ文字の札で代わりに出る)
             if (showDebugInfo)
@@ -2293,7 +2355,7 @@ namespace TakeTaikoSimulator.Scenes
                 SmoothShapes.Circle(new Vector2(x, NoteY), 4, GuideNoteColor);
             }
 
-            FontManager.Draw("ガイド：判定の中心(黄)　±25ms 良(緑)　±75ms 可(橙)　±108ms 不可(赤)　音符の中心(水色)　F10 で切替",
+            FontManager.Draw("ガイド：判定の中心(黄)　良(緑)・可(橙)・不可(赤)の幅　音符の中心(水色)　F10 で切替",
                 LaneX + 12, bottom + 4, 18, Color.White);
         }
 
@@ -2519,7 +2581,7 @@ namespace TakeTaikoSimulator.Scenes
                 string sync = song.IsPlaying ? $"（同期ズレ {song.PositionMs - nowMs:+0.0;-0.0;0.0} ms）" : "";
                 Line($"曲 {chart.Wave}　{song.PositionMs / 1000.0:F2} / {song.LengthMs / 1000.0:F2} 秒{sync}", Color.White);
             }
-            else Line(audioMessage, new Color(255, 170, 80, 255));
+            if (audioMessage.Length > 0) Line(audioMessage, new Color(255, 170, 80, 255));
 
             // 測る用：出力方式と、音が聞こえるまでの遅れの目安
             string latencyText = !latencyMeasured ? "（曲が鳴ると出ます）"
@@ -2527,6 +2589,11 @@ namespace TakeTaikoSimulator.Scenes
                     ? $"まだ鳴っていない量 平均 {latencyAverageMs:0.0} ms（曲の位置から引いている）"
                     : $"機器の遅れ＋エンジン 平均 {latencyAverageMs:0.0} ms（バッファ {AudioManager.BassBufferMs} ms。曲の位置から引いている）";
             string lagText = AudioManager.HitSoundLagMs > 0 ? $"　効果音の遅れ（補正はしない） 約{AudioManager.HitSoundLagMs:0.0} ms" : "";
+            // TakeAudioEngine：曲は Windows が鳴らした位置で合わせている（上の遅れの見積もりは、メニューの曲など用）
+            if (AudioManager.CurrentType == AudioOutputType.TakeAudioEngine)
+                latencyText = song?.TakeAudioStateText is { } state
+                    ? $"曲の時計：{state}（{TakeAudioOutput.ShortText}）"
+                    : $"曲は BASS のミキサー（{TakeAudioOutput.ShortText}）";
             Line($"出力 {AudioManager.GetTypeName(AudioManager.CurrentType)}　{latencyText}{lagText}", Color.White);
             Line($"入力 高精度 / 60打制限 {(DrumInputScheduler.LimitTo60PerSecond ? "ON" : "OFF")}",
                 Color.SkyBlue);

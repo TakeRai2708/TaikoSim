@@ -62,11 +62,11 @@ namespace TakeTaikoSimulator.UI
             }
         }
 
-        /// <summary>演奏画面：曲数とジャンルを交互に。clock は演奏画面に入ってからの秒</summary>
+        /// <summary>演奏画面：曲数とジャンルを交互に。clock は演奏画面に入ってからの秒。total は右の「○曲」（段位は課題曲の数）</summary>
         //   11/14 たけらい：曲数とジャンルの字は細かい字のフォント（曲名のほうが太い字）。ジャンルの札は、そのジャンルの色
         //   録画（09-41-48 の1秒）：アニメの札はべたぬりのピンク (253,146,223) に、白い字と黒い縁
         //   スキンの Genre/Bar.png は1枚だけ（どのジャンルでも同じ）なので、白い札にジャンルの色をかけて描いている（推測）
-        public static void DrawPlay(int number, string genre, Color genreColor, float clock)
+        public static void DrawPlay(int number, string genre, Color genreColor, float clock, int total = SongsPerPlay)
         {
             float countAlpha = 1f;
             if (genre.Length > 0)
@@ -90,7 +90,7 @@ namespace TakeTaikoSimulator.UI
                 // 11/19 たけらい「地味に輪郭ある」：TaikøNauts の曲数の字は縁なし（黒い字だけ）
                 float thick = 0f, size = FontManager.HasSkinDetail ? 22f : 28f;
                 OutlinedDetail($"{number}曲目", new Rectangle(1623.5f, PlayY, 100f, 40f), size, Fade(Color.Black, countAlpha), a, thick);
-                OutlinedDetail($"{SongsPerPlay}曲", new Rectangle(1763.5f, PlayY, 100f, 40f), size, Fade(Color.Black, countAlpha), a, thick);
+                OutlinedDetail($"{total}曲", new Rectangle(1763.5f, PlayY, 100f, 40f), size, Fade(Color.Black, countAlpha), a, thick);
             }
             if (genre.Length > 0 && countAlpha < 1f)
             {
@@ -137,6 +137,18 @@ namespace TakeTaikoSimulator.UI
                 barColors[type] = color;
             }
             return color ?? category.Color;
+        }
+
+        /// <summary>段位の課題曲のジャンル名と色。曲の一覧にあればそのカテゴリ、無ければ dan.json のジャンル名と同じカテゴリの色</summary>
+        //   12/6 たけらい「段位の専用以外は演奏と同じやつ使ってほしい」：段位でも、ふつうの演奏画面と同じ札で出す
+        public static (string Name, Color Color) GenreInfo(string tjaPath, string fallbackGenre)
+        {
+            (string name, Color color) = GenreInfo(tjaPath);
+            if (name.Length > 0 || string.IsNullOrWhiteSpace(fallbackGenre)) return (name, color);
+            foreach (SongCategory category in SongList.Categories)
+                if (category.Genre == fallbackGenre || category.Title == fallbackGenre)
+                    return (fallbackGenre, GenreColor(category));
+            return (fallbackGenre, SongList.GenreColor(fallbackGenre));
         }
 
         /// <summary>ジャンル名と、そのジャンルの色（選曲の板の絵の色）</summary>

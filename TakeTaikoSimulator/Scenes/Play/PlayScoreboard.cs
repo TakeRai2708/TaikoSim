@@ -43,19 +43,25 @@ namespace TakeTaikoSimulator.Scenes
             texts[row] = value.ToString(CultureInfo.InvariantCulture);
         }
 
-        public void Draw()
+        // 段位：下半分が条件パネルなので、左上（前に段位用のカウンターを出していた所）に出す。
+        //   12/6 たけらい「段位の専用以外は演奏と同じやつ使ってほしい」。場所は前のカウンター（x28〜240・y98〜226）に板が重なるようにした推測の値
+        public const float DanBoardX = 8f, DanBoardY = 74f;
+
+        public void Draw() => Draw(BoardX, BoardY);
+
+        public void Draw(float boardX, float boardY)
         {
             if (SkinManager.GetTexture(BaseImage) is not Texture2D board) return;
             Raylib.DrawTexturePro(board, new Rectangle(0, 0, BoardWidth, BoardHeight),
-                new Rectangle(BoardX, BoardY, BoardWidth * Scale, BoardHeight * Scale), Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, BoardAlpha));
+                new Rectangle(boardX, boardY, BoardWidth * Scale, BoardHeight * Scale), Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, BoardAlpha));
 
             Texture2D? digits = SkinManager.GetTexture(NumberImage);
             for (int row = 0; row < texts.Length; row++)
             {
                 string text = texts[row];
                 float width = (text.Length - 1) * DigitStep + DigitWidth;
-                float x = BoardX + (NumberCenterX - width / 2f) * Scale;
-                float y = BoardY + RowY[row] * Scale;
+                float x = boardX + (NumberCenterX - width / 2f) * Scale;
+                float y = boardY + RowY[row] * Scale;
                 if (digits is not Texture2D tex)
                 {
                     FontManager.Draw(text, x, y, 22 * Scale, Color.White);

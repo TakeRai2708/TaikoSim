@@ -1,0 +1,274 @@
+﻿using ManagedBass;
+using ManagedBass.Mix;
+using TakeAudio;
+
+namespace TakeTaikoSimulator.Audio
+{
+    // 演奏中の曲を TakeAudio で流す（Song の中から使う。TakeAudioEngine のときだけ）
+    //   ・曲ファイルは BASS で読み、BASS のミキサー（デコード専用）で出力のサンプルレートに変換する（演奏速度もここで変える）
+    //   ・読み込み用のスレッドが、変換した PCM を PcmSongStream（リング）に書いて、出力の音声スレッドが読む
+    //   ・再生位置は、出力の時計（Windows が実際に鳴らした位置）から SongClock で求める
+    //   ・鳴らし直すたびに新しいリングを作る（前の曲の記録と混ざらない）
+    internal sealed class TakeAudioSong : IDisposable
+    {
+        // リングの長さ(ms)。読み込みスレッドが少し止まっても途切れない長さ
+        private const int RingMs = 250;
+        // 1回に読む長さ(フレーム)
+        private const int ChunkFrames = 1024;
+        // 前の曲が出力から外れるのを待つ長さ(ms)。出力の1〜2周期で外れる
+        private const int AttachTimeoutMs = 500;
+
+        private readonly int source;      // 曲ファイルのデコード用ストリーム
+        private readonly int resampler;   // 出力のレートへ変換するミキサー（デコード専用）
+        private readonly int rate;
+        private readonly double originalFrequency;
+        private double playbackRate = 1.0;
+        private float gain = 1f;
+
+        // 今鳴らしている世代
+        private PcmSongStream? current;
+        private double currentStartMs;
+        private double currentRate = 1.0;
+        private Thread? worker;
+        private CancellationTokenSource? workerStop;
+        private double lastPositionMs;
+        private bool disposed;
+
+        public double LengthMs { get; }
+
+        // F3 の表示用：最後に求めた曲の時計の状態
+        public SongClockState LastState { get; private set; } = SongClockState.NotSubmitted;
+
+        public string LastStateText => LastState switch
+        {
+            SongClockState.NotSubmitted => "まだ出力に届いていない",
+            SongClockState.BeforeStart => "鳴り始め待ち",
+            SongClockState.Playing => "再生中",
+            SongClockState.Finished => "最後まで鳴った",
+            _ => "途切れた・止めた",
+        };
+
+        private TakeAudioSong(int source, int resampler, int rate)
+        {
+            this.source = source;
+            this.resampler = resampler;
+            this.rate = rate;
+            Bass.ChannelGetAttribute(source, ChannelAttribute.Frequency, out float frequency);
+            originalFrequency = frequency;
+            LengthMs = Bass.ChannelBytes2Seconds(source, Bass.ChannelGetLength(source)) * 1000.0;
+        }
+
+        public static TakeAudioSong? Load(string path, out string error)
+        {
+            int rate = TakeAudioOutput.SampleRate;
+            if (!TakeAudioOutput.IsRunning || rate <= 0)
+            {
+                error = "TakeAudioEngine が動いていません";
+                return null;
+            }
+            int source = Bass.CreateStream(path, 0, 0, BassFlags.Decode | BassFlags.Float | BassFlags.Prescan);
+            if (source == 0)
+            {
+                error = $"曲を読み込めませんでした（{Bass.LastError}）";
+                return null;
+            }
+            // MixerNonStop は付けない（曲が終わったら読み出しが終わる＝曲の終わりが分かる）
+            int resampler = BassMix.CreateMixerStream(rate, 2, BassFlags.Decode | BassFlags.Float);
+            if (resampler == 0 || !BassMix.MixerAddChannel(resampler, source, BassFlags.MixerChanNoRampin))
+            {
+                error = $"曲を変換用のミキサーに入れられませんでした（{Bass.LastError}）";
+                if (resampler != 0) Bass.StreamFree(resampler);
+                Bass.StreamFree(source);
+                return null;
+            }
+            error = "";
+            return new TakeAudioSong(source, resampler, rate);
+        }
+
+        // 特訓・演奏速度用。再生周波数を変えるので、速度と一緒に音程も変わる（BASS のときと同じ）
+        public bool SetPlaybackRate(double value)
+        {
+            value = Math.Clamp(value, 0.5, 1.0);
+            if (originalFrequency <= 0) return false;
+            if (!Bass.ChannelSetAttribute(source, ChannelAttribute.Frequency, originalFrequency * value)) return false;
+            playbackRate = value;
+            return true;
+        }
+
+        public void SetVolume(float volume)
+        {
+            gain = Math.Clamp(volume, 0f, 1f);
+            if (current != null) current.Gain = gain;
+        }
+
+        public bool TryPlay(double startMs, out string error)
+        {
+            StopCurrent();
+            startMs = Math.Max(0, startMs);
+            // 変換用ミキサーは、曲を最後まで読むと「終わった」状態になる。先に位置を0に戻して、また読めるようにする
+            //   （ミキサーの位置は出した長さを数えるだけ。曲の位置は、この後のシークで決める）
+            Bass.ChannelSetPosition(resampler, 0, PositionFlags.Bytes);
+            long bytes = Bass.ChannelSeconds2Bytes(source, startMs / 1000.0);
+            // MixerReset：変換用ミキサーの中に残っている前の位置の音も捨てる
+            if (bytes < 0 || !BassMix.ChannelSetPosition(source, bytes, PositionFlags.Bytes | PositionFlags.MixerReset))
+            {
+                error = $"曲の位置を {startMs / 1000.0:0.00} 秒に動かせませんでした（{Bass.LastError}）";
+                return false;
+            }
+
+            var stream = new PcmSongStream(rate, Math.Max(ChunkFrames * 2, rate * RingMs / 1000)) { Gain = gain };
+            var cancel = new CancellationTokenSource();
+            var thread = new Thread(() => Feed(stream, cancel.Token))
+            {
+                IsBackground = true,
+                Name = "TakeAudio 曲の読み込み",
+                Priority = ThreadPriority.AboveNormal,
+            };
+            current = stream;
+            currentStartMs = startMs;
+            currentRate = playbackRate;
+            lastPositionMs = startMs;
+            worker = thread;
+            workerStop = cancel;
+            thread.Start();
+            error = "";
+            return true;
+        }
+
+        // 読み込みスレッド：曲を変換してリングに書き、空きが無ければ少し待つ。先に少し書いてから出力に登録する
+        private void Feed(PcmSongStream stream, CancellationToken cancel)
+        {
+            float[] chunk = new float[ChunkFrames * 2];
+            int pending = 0, offset = 0;
+            bool ended = false, attached = false;
+            long attachStarted = 0;
+            try
+            {
+                while (!cancel.IsCancellationRequested)
+                {
+                    if (pending == 0 && !ended)
+                    {
+                        int got = ReadChunk(chunk);
+                        if (got > 0) { pending = got; offset = 0; }
+                        else ended = true;
+                    }
+
+                    bool progressed = false;
+                    if (pending > 0)
+                    {
+                        int written = stream.WriteFrames(chunk.AsSpan(offset * 2, pending * 2));
+                        offset += written;
+                        pending -= written;
+                        progressed = written > 0;
+                    }
+                    else if (ended && stream.WriteFrames(ReadOnlySpan<float>.Empty, endOfStream: true) == 0)
+                    {
+                        // 最後の印（EOF）を書けた。あとは出力に登録されるのを見届けて終わる
+                        if (attached) return;
+                    }
+
+                    // リングが半分たまったら（または曲の終わりまで書いたら）出力に登録する
+                    if (!attached && (pending > 0 && !progressed || ended))
+                    {
+                        if (attachStarted == 0) attachStarted = Environment.TickCount64;
+                        if (TakeAudioOutput.Engine is { } engine && engine.TryStartSong(stream)) attached = true;
+                        else if (Environment.TickCount64 - attachStarted > AttachTimeoutMs)
+                        {
+                            Console.WriteLine("[音] TakeAudioEngine に曲を登録できませんでした（前の曲が外れない・出力が止まっている）");
+                            return;
+                        }
+                    }
+
+                    // 出力の側で途切れた・止められた曲には、もう書けない
+                    if (attached && stream.ReadSubmission().State is SongSubmissionState.Underrun or SongSubmissionState.Stopped)
+                        return;
+                    if (!progressed) Thread.Sleep(2);
+                }
+            }
+            catch (Exception ex)
+            {
+                // 読み込みに失敗しても、ゲームは止めない（曲が途切れて、譜面は自分の時計で続く）
+                Console.WriteLine($"[音] 曲の読み込みが止まりました：{ex.Message}");
+            }
+        }
+
+        private unsafe int ReadChunk(float[] chunk)
+        {
+            int got;
+            fixed (float* pointer = chunk)
+                got = Bass.ChannelGetData(resampler, (IntPtr)pointer, chunk.Length * sizeof(float));
+            int frames = got <= 0 ? 0 : got / (2 * sizeof(float));
+            ClampSamples(chunk.AsSpan(0, frames * 2));
+            return frames;
+        }
+
+        // 曲の波を -1〜1 に収める（はみ出した所は切る。数でない値は 0）
+        //   12/6 たけらい「段位道場で途切れた」：Lost One no Goukoku（音の大きい曲）で、BASS がデコード・速さの変換をした波が
+        //   ±1 を少しはみ出し、PcmSongStream.WriteFrames が受け付けずに読み込みが止まって、曲がそこで切れていた。
+        //   BASS で鳴らすときも、最後に出力するところで ±1 に切られるので、聞こえ方は同じ
+        internal static void ClampSamples(Span<float> samples)
+        {
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float v = samples[i];
+                samples[i] = float.IsFinite(v) ? Math.Clamp(v, -1f, 1f) : 0f;
+            }
+        }
+
+        // 今どこが聞こえているか（Windows が鳴らした位置から求める）。曲がまだ出力に届いていない・終わったら false
+        public bool TryGetPlayingPositionMs(out double positionMs)
+        {
+            positionMs = lastPositionMs;
+            if (current is not { } stream || TakeAudioOutput.Engine?.Clock is not { } clock || !clock.TryRead(out OutputClockReading reading))
+            {
+                LastState = current == null ? SongClockState.Interrupted : SongClockState.NotSubmitted;
+                return false;
+            }
+            SongClockResult result = SongClock.Evaluate(stream.ReadSubmission(), reading, SongClock.NowQpc100ns(),
+                TakeAudioOutput.MaxExtrapolationMs);
+            LastState = result.State;
+            if (result.State is not (SongClockState.Playing or SongClockState.BeforeStart)) return false;
+            positionMs = currentStartMs + result.SourceMs * currentRate;
+            lastPositionMs = positionMs;
+            return true;
+        }
+
+        public bool IsPlaying => TryGetPlayingPositionMs(out _);
+
+        public double PositionMs
+        {
+            get
+            {
+                TryGetPlayingPositionMs(out double positionMs);
+                return positionMs;
+            }
+        }
+
+        public void Stop() => StopCurrent();
+
+        private void StopCurrent()
+        {
+            current?.RequestStop();
+            current = null;
+            if (workerStop != null)
+            {
+                workerStop.Cancel();
+                // シークの前に、読み込みスレッドが BASS を読み終わっているようにする
+                worker?.Join(500);
+                workerStop.Dispose();
+            }
+            worker = null;
+            workerStop = null;
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            StopCurrent();
+            BassMix.MixerRemoveChannel(source);
+            Bass.StreamFree(resampler);
+            Bass.StreamFree(source);
+        }
+    }
+}

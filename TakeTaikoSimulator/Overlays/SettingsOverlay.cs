@@ -584,6 +584,8 @@ namespace TakeTaikoSimulator.Overlays
 
             SubHeader("画面に出す");
             game.ShowPerfOverlay = CheckboxRow("重さの内訳を画面に出す", game.ShowPerfOverlay);
+            game.ShowAudioEngineOverlay = CheckboxRow("使用中の音声エンジンを表示", game.ShowAudioEngineOverlay);
+            NoteRow(AudioManager.CurrentEngineLabel);
             game.ShowCursorPosition = CheckboxRow("マウスの位置の座標を出す", game.ShowCursorPosition);
 
             SubHeader("演奏中のキー");
@@ -916,7 +918,7 @@ namespace TakeTaikoSimulator.Overlays
         // ----- 音の出力(出力方式・バッファ) -----
 
         // プルダウンの中身(AudioOutputType の番号と同じ並び)
-        private static readonly string[] OutputTypeNames = { "BASS（標準）", "DirectSound", "WASAPI 共有", "WASAPI 排他", "ASIO" };
+        private static readonly string[] OutputTypeNames = { "BASS（標準）", "DirectSound", "WASAPI 共有", "WASAPI 排他", "ASIO", "TakeAudioEngine" };
 
         // 方式ごとの説明
         private static string GetOutputDescription(AudioOutputType type) => type switch
@@ -926,6 +928,7 @@ namespace TakeTaikoSimulator.Overlays
             AudioOutputType.WasapiShared => "Windows の普通の出し方です。ほかのアプリの音も一緒に鳴ります。Windows の音声エンジンの遅れ（ふつう約20ms）は、自動で引いて合わせます。※ bassmix.dll と basswasapi.dll が必要です",
             AudioOutputType.WasapiExclusive => "TakeTaikoSimulator が音の出口を独り占めします。遅延がかなり減るかわりに、起動中はほかのアプリの音が出なくなります。※ bassmix.dll と basswasapi.dll が必要です",
             AudioOutputType.Asio => "ASIO ドライバで出します。いちばん速いですが、対応した機器（オーディオインターフェースなど）が必要です。※ bassmix.dll と bassasio.dll が必要です",
+            AudioOutputType.TakeAudioEngine => "TakeTaiko 独自の音声エンジン（試作）です。曲・打音・効果音を1つにまとめて、Windows の WASAPI 共有へ直接出します（BASS は音源の読み込みだけ）。演奏中の曲は、Windows が実際に鳴らした位置で譜面と合わせます。使えないときは自動で WASAPI 共有（BASS）に戻ります。",
             _ => "",
         };
 
@@ -995,10 +998,14 @@ namespace TakeTaikoSimulator.Overlays
 
             // ----- 適用 -----
             // 設定を変えただけでは切り替わらない。［適用］を押したときに、音を準備し直す
-            bool pending = !AudioManager.IsAvailable
-                || sound.OutputType != AudioManager.CurrentType
-                || AudioManager.GetBufferMs(sound, sound.OutputType) != AudioManager.CurrentBufferMs
-                || (sound.OutputType == AudioOutputType.Asio && sound.AsioDevice != AudioManager.CurrentAsioDevice);
+            bool pending = !AudioManager.IsAvailable || AudioManager.AppliedType != sound.OutputType;
+            if (sound.OutputType != AudioOutputType.TakeAudioEngine)
+            {
+                pending |= sound.OutputType != AudioManager.CurrentType
+                    || AudioManager.GetBufferMs(sound, sound.OutputType) != AudioManager.CurrentBufferMs
+                    || (sound.OutputType == AudioOutputType.Asio && sound.AsioDevice != AudioManager.CurrentAsioDevice);
+            }
+            else pending |= AudioManager.CurrentType != AudioOutputType.TakeAudioEngine;
 
             string label = pending ? "適用（まだ反映されていません）" : "適用";
             if (!fullScreen && Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), label))
@@ -1017,6 +1024,8 @@ namespace TakeTaikoSimulator.Overlays
 
             bool ok = AudioManager.IsAvailable && AudioManager.CurrentType == sound.OutputType;
             if (ok) ShowMessage($"音の出力を {AudioManager.GetTypeName(AudioManager.CurrentType)} にしました", SuccessColor);
+            else if (AudioManager.IsAvailable && sound.OutputType == AudioOutputType.TakeAudioEngine)
+                ShowMessage("TakeAudioEngine を使えなかったので、ほかの方式で鳴らしています（今の出力を見てね）", ErrorColor);
             else ShowMessage(AudioManager.Status, ErrorColor);
         }
 
@@ -1568,10 +1577,18 @@ namespace TakeTaikoSimulator.Overlays
         {
             SubHeader("プリセット");
             PresetConfig p = ConfigManager.Presets;
-            int chosen = DropdownRow("audioPreset", "音の出力のプリセット", p.AudioLabels(), p.AudioActive);
-            HelpTip("出力方式・バッファ・ASIO の機器・音オフセット・譜面オフセットを、3つまで覚えておけます。選んでいる間に変えた値は、そのプリセットに入ります（イヤホン用・スピーカー用など）");
-            if (chosen != p.AudioActive) SwitchAudioPreset(chosen);
-            PresetNameButton(1, PresetConfig.Label(p.Audio[p.AudioActive].Name, p.AudioActive));
+            if (InPlay)
+            {
+                DisabledRow("音の出力のプリセット", PresetConfig.Label(p.Audio[p.AudioActive].Name, p.AudioActive));
+                HelpTip(InPlayNote);
+            }
+            else
+            {
+                int chosen = DropdownRow("audioPreset", "音の出力のプリセット", p.AudioLabels(), p.AudioActive);
+                HelpTip("出力方式・バッファ・ASIO の機器・音オフセット・譜面オフセットを、3つまで覚えておけます。選んでいる間に変えた値は、そのプリセットに入ります（イヤホン用・スピーカー用など）");
+                if (chosen != p.AudioActive) SwitchAudioPreset(chosen);
+                PresetNameButton(1, PresetConfig.Label(p.Audio[p.AudioActive].Name, p.AudioActive));
+            }
             SubHeader("音量");   // 音量は、プリセットとは別のカードに（プリセットには入らない）
         }
 

@@ -24,7 +24,7 @@ namespace TakeTaikoSimulator.Configs
         public int BassBufferMs { get; set; } = 15;
         public int WasapiBufferMs { get; set; } = 50;
         public int AsioDevice { get; set; } = 0;
-        public int AudioOffsetMs { get; set; } = 0;
+        public int AudioOffsetMs { get; set; } = GameConfig.DefaultAudioOffsetMs;
         public int ChartOffsetMs { get; set; } = 0;
     }
 

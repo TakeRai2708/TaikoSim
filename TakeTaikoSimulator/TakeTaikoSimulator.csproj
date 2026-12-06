@@ -51,6 +51,11 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- TakeAudio：TakeTaiko 独自の音声エンジン（WASAPI 共有へ直接出力する）。音源の読み込みは BASS のまま -->
+		<ProjectReference Include="../tools/takeaudio/Engine/TakeAudio.Engine.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<!-- 遊び方（操作・設定ファイルの説明）。元の文章は docs/manual/遊び方.md、PDF は tools/manual/build_manual.py で作る -->
 		<None Update="遊び方.pdf">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

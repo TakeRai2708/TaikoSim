@@ -11,11 +11,10 @@ namespace TakeTaikoSimulator.Audio
         private const string DonFile = "Sound/Taiko/0.Taiko/don.ogg";
         private const string KaFile = "Sound/Taiko/0.Taiko/ka.ogg";
         private const string SkipFile = "Sound/SongSelect/Skip.ogg";     // 選曲画面で7曲まとめて飛ぶとき(TaikøNauts の A-Style と同じ場所)
-        private const string OptionFile = "Sound/SongSelect/Option.ogg"; // 演奏オプションの板を開いたとき
         private const string CancelFile = "Sound/Cancel.ogg";          // 曲・難易度の画面から戻る音
         private const string UraFlipFile = "Sound/SongSelect/UraFlip.ogg"; // おに ⇔ 裏おにを切り替えたとき
 
-        private static SoundEffect? don, ka, skip, option, uraFlip, cancel;
+        private static SoundEffect? don, ka, skip, uraFlip, cancel;
         private static int loadedSkin = -1;
         private static int loadedAudio = -1;
 
@@ -45,12 +44,11 @@ namespace TakeTaikoSimulator.Audio
             (skip ?? ka)?.Play(Volume);
         }
 
-        // オプションの板を開く音(スキンに無ければドン)
-        public static void Option()
-        {
-            Ensure();
-            (option ?? don)?.Play(Volume);
-        }
+        // オプションの板を開く音はドン。
+        //   12/6 TaikøNauts の録画で確かめたら、A-Style に Sound/SongSelect/Option.ogg があっても鳴らしていなかった
+        //   （ドンだけ。Option.ogg の一致はほぼ 0）。Option.ogg は途中でいったん小さくなってまた大きくなる音で、
+        //   たけらい「ドンがフェードインしながら鳴ってる気がする」の正体だった。
+        public static void Option() => Don();
 
         // おに ⇔ 裏おにの切り替えの音(スキンに無ければドン)
         public static void UraFlip()
@@ -71,11 +69,10 @@ namespace TakeTaikoSimulator.Audio
                 don?.Dispose();
                 ka?.Dispose();
                 skip?.Dispose();
-                option?.Dispose();
                 uraFlip?.Dispose();
                 cancel?.Dispose();
             }
-            don = ka = skip = option = uraFlip = cancel = null;
+            don = ka = skip = uraFlip = cancel = null;
             loadedSkin = SkinManager.Generation;
             loadedAudio = AudioManager.Generation;
 
@@ -84,7 +81,6 @@ namespace TakeTaikoSimulator.Audio
             don = SoundEffect.Load(Path.Combine(skin, DonFile), out _);
             ka = SoundEffect.Load(Path.Combine(skin, KaFile), out _);
             skip = SoundEffect.Load(Path.Combine(skin, SkipFile), out _);
-            option = SoundEffect.Load(Path.Combine(skin, OptionFile), out _);
             uraFlip = SoundEffect.Load(Path.Combine(skin, UraFlipFile), out _);
             cancel = SoundEffect.Load(Path.Combine(skin, CancelFile), out _);
         }

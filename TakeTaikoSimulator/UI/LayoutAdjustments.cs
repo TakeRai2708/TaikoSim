@@ -48,25 +48,28 @@ public static class LayoutAdjustments
         public const float Player2OffsetX = 1548; // 2P側へ移す量
         // 以下の数字は、集計パネルではなく画面の左上が基準（上の移動量は別途加算）。
         // 数字の座標だけは「文字の中心」。Yを3減らすと数字だけ3px上へ動きます。
-        public static readonly Vector2 HighestCount = new(300, 346); // 一番上・右端のランクの個数
+        // 12/6 たけらい「各数字をスコアランクと王冠の真ん中にして」：A-Style の ScorePanel.png で、印（黒いふち）の高さの
+        //   真ん中を測った（5段とも同じ位置。パネルは y306 なので、極 41.5・雅 77.5・粋 114・王冠 156 → +306）
+        public static readonly Vector2 HighestCount = new(300, 347.5f); // 一番上・右端のランクの個数
         public static readonly Vector2[] UpperCounts =
         {
-            new(110, 385), // 上段・左
-            new(204, 385), // 上段・中央
-            new(298, 385), // 上段・右
+            new(110, 383.5f), // 上段・左
+            new(204, 383.5f), // 上段・中央
+            new(298, 383.5f), // 上段・右
         };
         public static readonly Vector2[] LowerCounts =
         {
-            new(110, 424), // 下段・左
-            new(204, 424), // 下段・中央
-            new(298, 424), // 下段・右
+            new(110, 420), // 下段・左
+            new(204, 420), // 下段・中央
+            new(298, 420), // 下段・右
         };
         public static readonly Vector2[] CrownCounts =
         {
-            new(110, 462), // クリア数
-            new(204, 462), // フルコンボ数
-            new(298, 462), // ドンダフルコンボ数
+            new(110, 463), // クリア数
+            new(204, 463), // フルコンボ数
+            new(298, 463), // ドンダフルコンボ数
         }; // 配列は3行のまま、new(...)の数字だけ変えてください。
+        // 12/6 たけらい「+1px」：王冠は下の帯が重く見えるので、計算上の真ん中(462)より1px下げた。
         public const float CountWidth = 18, CountHeight = 22, CountSpacing = 16, CountMaxWidth = 70;
         public const float BestNumberRight = 291.5f, BestNumberY = 632.5f; // 自己ベストの右端基準X / 数字の中心Y（11/14 録画で測りなおし）
         public const float BestDigitWidth = 24, BestDigitHeight = 28, BestDigitSpacing = 22, BestMaxWidth = 190;

@@ -27,6 +27,15 @@ namespace TakeTaikoSimulator.Audio
         // 曲の長さ(ミリ秒)
         public double LengthMs { get; }
 
+        // TakeAudioEngine で演奏中の曲を鳴らすとき（Load の forPlay）。null なら BASS で鳴らす
+        private readonly TakeAudioSong? takeAudio;
+
+        private Song(TakeAudioSong takeAudio)
+        {
+            this.takeAudio = takeAudio;
+            LengthMs = takeAudio.LengthMs;
+        }
+
         private Song(int handle, bool inMixer)
         {
             this.handle = handle;
@@ -38,15 +47,29 @@ namespace TakeTaikoSimulator.Audio
 
         // 曲を読み込む。失敗したら null を返して、理由を error に入れる
         //   デバッグ記録が ON なら、かかった時間を events.csv に書く
-        public static Song? Load(string path, out string error)
+        //   forPlay … 演奏画面の曲。TakeAudioEngine のときは、曲の時計が使える TakeAudio で鳴らす
+        //             （メニューの BGM・プレビューなどは今までどおり。出力1つにつき TakeAudio の曲は1本だけ）
+        public static Song? Load(string path, out string error, bool forPlay = false)
         {
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            Song? song = LoadCore(path, out error);
+            Song? song = forPlay ? LoadForPlay(path, out error) : LoadCore(path, out error);
             double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             DebugLog.Event("曲の読み込み", song != null
                 ? $"{Path.GetFileName(path)}（{song.LengthMs / 1000.0:F1}秒）"
                 : $"{Path.GetFileName(path)} を読めなかった：{error}", ms);
             return song;
+        }
+
+        private static Song? LoadForPlay(string path, out string error)
+        {
+            if (AudioManager.IsAvailable && AudioManager.CurrentType == AudioOutputType.TakeAudioEngine
+                && TakeAudioOutput.IsRunning && File.Exists(path))
+            {
+                if (TakeAudioSong.Load(path, out error) is { } precise) return new Song(precise);
+                // TakeAudio で読めなかったら、BASS のミキサーで鳴らす（位置は少し粗くなる）
+                Console.WriteLine($"[音] 曲を TakeAudio で鳴らせないので BASS のミキサーで鳴らします：{error}");
+            }
+            return LoadCore(path, out error);
         }
 
         private static Song? LoadCore(string path, out string error)
@@ -106,36 +129,52 @@ namespace TakeTaikoSimulator.Audio
         {
             get
             {
-                if (handle == 0) return 0;
-                if (!inMixer)
-                {
-                    // BASS / DirectSound：送り出した位置 − まだ聞こえていない分（機器の遅れ＋バッファ。AudioManager.BassOutputLatencyMs）
-                    double sentMs = Bass.ChannelBytes2Seconds(handle, Bass.ChannelGetPosition(handle)) * 1000.0;
-                    return Bass.ChannelIsActive(handle) == PlaybackState.Playing ? sentMs - AudioManager.BassOutputLatencyMs * playbackRate : sentMs;
-                }
-
-                double mixedMs = Bass.ChannelBytes2Seconds(handle, BassMix.ChannelGetPosition(handle)) * 1000.0;
-                return mixerPlaying ? mixedMs - AudioManager.OutputLatencyMs * playbackRate : mixedMs;
+                if (takeAudio != null) return takeAudio.PositionMs;
+                if (!TryReadPositionMs(out double positionMs)) return 0;
+                bool playing = inMixer ? mixerPlaying : Bass.ChannelIsActive(handle) == PlaybackState.Playing;
+                return playing ? positionMs - PlaybackLatencyMs : positionMs;
             }
         }
 
-        // 鳴っている途中か(最後まで鳴り終わったら false)
-        public bool IsPlaying
-        {
-            get
-            {
-                if (handle == 0) return false;
-                if (!inMixer) return Bass.ChannelIsActive(handle) == PlaybackState.Playing;
+        // F3 の表示用：TakeAudio で鳴らしている曲なら、曲の時計の状態。BASS の曲なら null
+        internal string? TakeAudioStateText => takeAudio?.LastStateText;
 
-                // ミキサーの中の曲は「最後まで行ったか」を位置で見る
-                double mixedMs = Bass.ChannelBytes2Seconds(handle, BassMix.ChannelGetPosition(handle)) * 1000.0;
-                return mixerPlaying && mixedMs < LengthMs;
-            }
+        // 鳴っている途中か(最後まで鳴り終わったら false)
+        public bool IsPlaying => takeAudio?.IsPlaying ?? TryReadPlayingPositionMs(out _);
+
+        internal bool TryGetPlayingPositionMs(out double positionMs)
+        {
+            if (takeAudio != null) return takeAudio.TryGetPlayingPositionMs(out positionMs);
+            if (!TryReadPlayingPositionMs(out positionMs)) return false;
+            positionMs -= PlaybackLatencyMs;
+            return true;
+        }
+
+        private double PlaybackLatencyMs =>
+            (inMixer ? AudioManager.OutputLatencyMs : AudioManager.BassOutputLatencyMs) * playbackRate;
+
+        private bool TryReadPlayingPositionMs(out double positionMs)
+        {
+            positionMs = 0;
+            if (handle == 0 || (inMixer ? !mixerPlaying : Bass.ChannelIsActive(handle) != PlaybackState.Playing))
+                return false;
+            return TryReadPositionMs(out positionMs) && (!inMixer || positionMs < LengthMs);
+        }
+
+        private bool TryReadPositionMs(out double positionMs)
+        {
+            positionMs = 0;
+            if (handle == 0) return false;
+            long bytes = inMixer ? BassMix.ChannelGetPosition(handle) : Bass.ChannelGetPosition(handle);
+            if (bytes < 0) return false;   // BASS は取得失敗を -1 で返す
+            positionMs = Bass.ChannelBytes2Seconds(handle, bytes) * 1000.0;
+            return double.IsFinite(positionMs) && positionMs >= 0;
         }
 
         // 特訓用。再生周波数を変えるので、速度と一緒に音程も下がる。
         public bool SetPlaybackRate(double rate)
         {
+            if (takeAudio != null) return takeAudio.SetPlaybackRate(rate);
             rate = Math.Clamp(rate, 0.5, 1.0);
             if (handle == 0 || originalFrequency <= 0) return false;
             if (!Bass.ChannelSetAttribute(handle, ChannelAttribute.Frequency, originalFrequency * rate)) return false;
@@ -146,6 +185,7 @@ namespace TakeTaikoSimulator.Audio
         // 音量(0〜1)。ミキサーの中の曲も、この設定で混ぜてくれる
         public void SetVolume(float volume)
         {
+            if (takeAudio != null) { takeAudio.SetVolume(volume); return; }
             if (handle == 0) return;
             Bass.ChannelSetAttribute(handle, ChannelAttribute.Volume, Math.Clamp(volume, 0f, 1f));
         }
@@ -153,32 +193,36 @@ namespace TakeTaikoSimulator.Audio
         // 最後まで行ったら頭に戻って、ずっと鳴らすか(リザルト画面などの BGM 用)
         public void SetLoop(bool loop)
         {
-            if (handle == 0) return;
+            if (handle == 0) return;   // TakeAudio の曲（演奏中の曲）はループしない
             Bass.ChannelFlags(handle, loop ? BassFlags.Loop : BassFlags.Default, BassFlags.Loop);
         }
 
         // startMs の位置から鳴らす
-        public void Play(double startMs)
+        public void Play(double startMs) => TryPlay(startMs, out _);
+
+        internal bool TryPlay(double startMs, out string error)
         {
-            if (handle == 0) return;
+            if (takeAudio != null) return takeAudio.TryPlay(startMs, out error);
+            if (handle == 0)
+            {
+                error = "曲を読み込んでいません";
+                return false;
+            }
             long bytes = Bass.ChannelSeconds2Bytes(handle, Math.Max(0, startMs) / 1000.0);
 
-            if (!inMixer)
-            {
-                Bass.ChannelSetPosition(handle, bytes);
-                Bass.ChannelPlay(handle);
-                return;
-            }
-
-            // ミキサーの中の曲は BassMix の方で位置を変える(ミキサーにたまっている分も捨ててくれる)
-            BassMix.ChannelSetPosition(handle, bytes);
-            BassMix.ChannelRemoveFlag(handle, BassFlags.MixerChanPause);
-            mixerPlaying = true;
+            // シークに失敗した場合は、古い位置から再生を始めない。
+            bool started = bytes >= 0 && (inMixer
+                ? BassMix.ChannelSetPosition(handle, bytes) && BassMix.ChannelRemoveFlag(handle, BassFlags.MixerChanPause)
+                : Bass.ChannelSetPosition(handle, bytes) && Bass.ChannelPlay(handle));
+            if (inMixer) mixerPlaying = started;
+            error = started ? "" : Bass.LastError.ToString();
+            return started;
         }
 
         // 止める
         public void Stop()
         {
+            if (takeAudio != null) { takeAudio.Stop(); return; }
             if (handle == 0) return;
 
             if (!inMixer)
@@ -194,6 +238,7 @@ namespace TakeTaikoSimulator.Audio
         // 片付け(何回呼んでも大丈夫)
         public void Dispose()
         {
+            takeAudio?.Dispose();
             if (handle == 0) return;
             if (inMixer) BassMix.MixerRemoveChannel(handle);
             Bass.StreamFree(handle);
