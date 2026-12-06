@@ -51,6 +51,19 @@ namespace TakeTaikoSimulator.Scenes
         private bool wasClear;
         private static Texture2D cellMask;       // 赤いマスの形だけを白くしたもの（オレンジを重ねるのに使う。全部の演奏で1枚）
         private static uint cellMaskSource;
+        // 目盛り（Gauge_Base の 7〜9段目）の半透明のふちを捨てた絵。全部の演奏で1枚
+        //   12/3 たけらい「魂ゲージのマス目の境目がおかしい」：TaikøNauts のスクショでは仕切りがくっきり6px で、
+        //   右どなりの列は元の色のまま。こちらは目盛りの画像の右はしの半透明の列（α125）まで重ねていて、
+        //   仕切りの右に薄い影が1列できていた。α128 以上を不透明、それ未満を透明にして描く。
+        private static Texture2D crispMarks;
+        private static uint crispMarksSource;
+        private const int MarkRowTop = 6 * 84;
+        // 光るマス（Gauge_Light）を1マスずつ切り出した絵。全部の演奏で共有
+        //   12/3：Gauge_Light は赤いマスの右どなりに水色（2P）のマスが並んだ1枚の絵。そのまま描くと、なめらかな補間で
+        //   マスの右はしの1列に水色が最大4割まざり（ゲーム内スクショで (107,91,76)）、黄色のときは緑っぽく見えていた。
+        //   1マスずつ別の絵にして、はしは同じマスの色だけを使う（TaikøNauts のスクショと同じくっきりした仕切り）
+        private static readonly Dictionary<(int X, int Y, int W, int H), Texture2D> lightCells = new();
+        private static uint lightCellsSource;
         private float scoreBounceElapsed = ScoreBounceSeconds;
         private long shownScore = -1;
         private string scoreText = "0", courseText = "";
@@ -432,10 +445,10 @@ namespace TakeTaikoSimulator.Scenes
                         source = new Rectangle(column * 21, 0, 21, 66);
                         y = GaugeY + 12;
                     }
-                    DrawPart(light, source, GaugeX + 12 + i * CellWidth, y);
+                    DrawLightCell(light, source, GaugeX + 12 + i * CellWidth, y, Color.White);
                     if (i < borderCell && flash > 0f)
-                        DrawPart(light, new Rectangle(42, 33, 21, 33), GaugeX + 12 + i * CellWidth, y,
-                            tint: Raylib.ColorAlpha(Color.White, flash));
+                        DrawLightCell(light, new Rectangle(42, 33, 21, 33), GaugeX + 12 + i * CellWidth, y,
+                            Raylib.ColorAlpha(Color.White, flash));
                     // 増えたばかりの赤いマスはオレンジに（上の②。黄色いマスは光らない）
                     float glow = NewCellGlow(cellAge[i]);
                     if (i < borderCell && glow > 0f && mask is Texture2D cellShape)
@@ -446,18 +459,20 @@ namespace TakeTaikoSimulator.Scenes
 
             // 虹にも目盛りは重なる。黒線が強すぎないように約28%で合成する。
             Color markTint = Raylib.ColorAlpha(Color.White, GaugeMarkAlpha);
+            Texture2D marks = PrepareCrispMarks(frame) ?? frame;
+            float markTop = marks.Id == frame.Id ? MarkRowTop : 0f;
             if (stats.Norma == templateNorma)
-                DrawPart(frame, new Rectangle(0, (6 + row) * 84, frame.Width, 84), GaugeX, GaugeY, tint: markTint);
+                DrawPart(marks, new Rectangle(0, markTop + row * 84, frame.Width, 84), GaugeX, GaugeY, tint: markTint);
             else
             {
-                DrawPart(frame, new Rectangle(0, 6 * 84, 12, 84), GaugeX, GaugeY, tint: markTint);
+                DrawPart(marks, new Rectangle(0, markTop, 12, 84), GaugeX, GaugeY, tint: markTint);
                 for (int i = 0; i < Cells; i++)
                 {
                     int sourceCell = i < borderCell ? 0 : i == borderCell ? 39 : i == 49 ? 49 : 40;
-                    DrawPart(frame, new Rectangle(12 + sourceCell * CellWidth, 6 * 84, CellWidth, 84),
+                    DrawPart(marks, new Rectangle(12 + sourceCell * CellWidth, markTop, CellWidth, 84),
                         GaugeX + 12 + i * CellWidth, GaugeY, tint: markTint);
                 }
-                DrawPart(frame, new Rectangle(1062, 6 * 84, 133, 84), GaugeX + 1062, GaugeY, tint: markTint);
+                DrawPart(marks, new Rectangle(1062, markTop, 133, 84), GaugeX + 1062, GaugeY, tint: markTint);
             }
 
             if (dan)
@@ -536,6 +551,62 @@ namespace TakeTaikoSimulator.Scenes
             cellMask = Raylib.LoadTextureFromImage(image);
             Raylib.UnloadImage(image);
             return cellMask.Id != 0 ? cellMask : null;
+        }
+
+        // 目盛りの3段（Gauge_Base の y504〜755）を切り出し、αを0か255にそろえる（色は元のまま）
+        private static Texture2D? PrepareCrispMarks(Texture2D frame)
+        {
+            if (crispMarksSource == frame.Id) return crispMarks.Id != 0 ? crispMarks : null;
+            if (crispMarks.Id != 0) Raylib.UnloadTexture(crispMarks);
+            crispMarks = default;
+            crispMarksSource = frame.Id;
+            if (frame.Height < MarkRowTop + 3 * 84) return null;
+            Image image = Raylib.LoadImageFromTexture(frame);
+            Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8A8);
+            Raylib.ImageCrop(ref image, new Rectangle(0, MarkRowTop, frame.Width, 3 * 84));
+            for (int y = 0; y < image.Height; y++)
+                for (int x = 0; x < image.Width; x++)
+                {
+                    Color c = Raylib.GetImageColor(image, x, y);
+                    if (c.A == 0 || c.A == 255) continue;
+                    Raylib.ImageDrawPixel(ref image, x, y, new Color(c.R, c.G, c.B, c.A >= 128 ? (byte)255 : (byte)0));
+                }
+            crispMarks = Raylib.LoadTextureFromImage(image);
+            Raylib.UnloadImage(image);
+            if (crispMarks.Id != 0) Raylib.SetTextureFilter(crispMarks, TextureFilter.Bilinear);
+            return crispMarks.Id != 0 ? crispMarks : null;
+        }
+
+        // Gauge_Light の source の部分を、切り出した絵で描く（切り出せなければ元の絵から）
+        private static void DrawLightCell(Texture2D light, Rectangle source, float x, float y, Color tint)
+        {
+            if (lightCellsSource != light.Id)
+            {
+                foreach (Texture2D old in lightCells.Values) Raylib.UnloadTexture(old);
+                lightCells.Clear();
+                lightCellsSource = light.Id;
+            }
+            var key = ((int)source.X, (int)source.Y, (int)source.Width, (int)source.Height);
+            if (!lightCells.TryGetValue(key, out Texture2D cell))
+            {
+                cell = default;
+                if (source.X >= 0 && source.Y >= 0 && source.X + source.Width <= light.Width && source.Y + source.Height <= light.Height)
+                {
+                    Image image = Raylib.LoadImageFromTexture(light);
+                    Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8A8);
+                    Raylib.ImageCrop(ref image, source);
+                    cell = Raylib.LoadTextureFromImage(image);
+                    Raylib.UnloadImage(image);
+                    if (cell.Id != 0)
+                    {
+                        Raylib.SetTextureFilter(cell, TextureFilter.Bilinear);
+                        Raylib.SetTextureWrap(cell, TextureWrap.Clamp);
+                    }
+                }
+                lightCells[key] = cell;   // 作れなかったときも覚えて、毎フレーム作り直さない
+            }
+            if (cell.Id != 0) DrawPart(cell, new Rectangle(0, 0, cell.Width, cell.Height), x, y, source.Width, source.Height, tint);
+            else DrawPart(light, source, x, y, tint: tint);
         }
 
         private static void DrawFallbackGauge(PlayStats stats)
