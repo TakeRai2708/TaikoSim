@@ -22,14 +22,30 @@ namespace TakeTaikoSimulator.Graphics
 
             // 0 = 透明でまだ色が無い、1 = 色がある（絵か、前の回で埋めた所）
             byte[] filled = new byte[w * h];
-            for (int i = 0; i < w * h; i++) filled[i] = px[i * 4 + 3] > 0 ? (byte)1 : (byte)0;
+            int left = w, top = h, right = -1, bottom = -1;
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int i = y * w + x;
+                if (px[i * 4 + 3] == 0) continue;
+                filled[i] = 1;
+                if (x < left) left = x;
+                if (x > right) right = x;
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+            }
+            if (right < 0) return;   // 全部透明
 
+            // 12/3：1回で埋まるのは、色がある所のとなり1画素だけ。だから pass 回目は、絵のある範囲から pass+1 画素の内側だけ見ればいい
+            //   （前は毎回、画像ぜんぶを見ていた。結果は同じ）
             var newly = new List<int>();
             for (int pass = 0; pass < Passes; pass++)
             {
                 newly.Clear();
-                for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
+                int x0 = Math.Max(0, left - pass - 1), x1 = Math.Min(w - 1, right + pass + 1);
+                int y0 = Math.Max(0, top - pass - 1), y1 = Math.Min(h - 1, bottom + pass + 1);
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
                 {
                     int i = y * w + x;
                     if (filled[i] != 0) continue;

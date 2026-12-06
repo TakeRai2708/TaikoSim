@@ -2,6 +2,7 @@
 using System.Numerics;
 using System.Text.Json;
 using Raylib_cs;
+using TakeTaikoSimulator.Diagnostics;
 
 namespace TakeTaikoSimulator.Graphics
 {
@@ -128,15 +129,67 @@ namespace TakeTaikoSimulator.Graphics
         // 曲ごとに、上の背景・下の背景・クリアの背景・下の帯(Footer)を、それぞれランダムに選び直す
         //   11/19 たけらい「背景全体の種類をランダムで表示」。TaikøNauts の説明書：フォルダ単位でランダム（songGenreID が default のものだけ）
         //   前は録画と同じ組み合わせ(上0・下2・クリア0)に決め打ちだった。PlayScene.Enter から呼ぶ（やりなおしでは変えない）
+        // 選んだ組み合わせと、その画像の先読み（裏のスレッド）
+        private sealed record Choice(string Skin, string? Upper, string? Normal, string? Clear, PlayDancers.Plan? Dancers,
+            string? Mob, string? Footer)
+        {
+            public Task<(int Count, double Ms)> Prefetching { get; init; } = Task.FromResult((0, 0.0));
+        }
+
+        private static Choice? prepared;
+
+        // 12/3 たけらい「難易度選んで演奏画面行くまでが長いし切り替えがスムーズじゃない」：
+        //   曲の読み込み画面（SongLoading）が始まったときに呼ぶ。次の演奏の背景・踊り子を先に決めて、
+        //   画像をほどく所までを裏のスレッドで始めておく。幕が閉じて演奏画面を準備する（Randomize）ときには、
+        //   たいてい終わっているので、メインのスレッドは GPU に送るだけになる（読み込み画面のアニメが止まらない）
+        internal static void BeginPrepare()
+        {
+            ImagePrefetch.Clear();   // 前に用意して使わなかったもの
+            prepared = null;
+            if (SkinManager.CurrentPath is not string skinPath) return;
+            try
+            {
+                Choice choice = Choose(skinPath);
+                HashSet<string> cached = SkinManager.CachedFullPaths();   // スキンの画像の一覧はメインのスレッドで読む
+                prepared = choice with { Prefetching = Task.Run(() => Prefetch(choice, cached)) };
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException)
+            {
+                Console.WriteLine($"[Background] 先読みの準備に失敗しました: {ex.Message}");
+            }
+        }
+
+        private static Choice Choose(string skinPath) => new(skinPath,
+            PickPreset(Root + "Background/Upper"),
+            PickPreset(Root + "Background/Lower/Normal"),
+            PickPreset(Root + "Background/Lower/Clear"),
+            PlayDancers.Choose(PickPreset(Root + "Dancer")),
+            PickPreset(Root + "Mob"),
+            PickPreset(Root + "Footer"));
+
         internal static void Randomize()
         {
             skin = new BackgroundSet();
-            if (SkinManager.CurrentPath == null) return;
+            if (SkinManager.CurrentPath is not string skinPath) return;
+            Choice? choice = prepared;
+            prepared = null;
             try
             {
-                string? upper = PickPreset(Root + "Background/Upper");
-                string? normal = PickPreset(Root + "Background/Lower/Normal");
-                string? clear = PickPreset(Root + "Background/Lower/Clear");
+                // 先に決めてあればそれを使う（スキンが変わっていたら選び直す）。無ければここで決めて、ここで先読みする
+                if (choice == null || choice.Skin != skinPath)
+                {
+                    ImagePrefetch.Clear();
+                    choice = Choose(skinPath);
+                    HashSet<string> cached = SkinManager.CachedFullPaths();
+                    choice = choice with { Prefetching = Task.FromResult(Prefetch(choice, cached)) };
+                }
+                long waitStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+                (int count, double ms) = choice.Prefetching.GetAwaiter().GetResult();
+                DebugLog.Event("画像", $"演奏の背景・踊り子の画像を {count} 枚まとめて先読みした（待ち {System.Diagnostics.Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds:0.0}ms）", ms);
+
+                string? upper = choice.Upper, normal = choice.Normal, clear = choice.Clear, mob = choice.Mob, footer = choice.Footer;
+                PlayDancers.Plan? dancers = choice.Dancers;
+
                 skin.UpperNormal = LoadParts(upper, "Normal_1P");
                 if (skin.UpperNormal.Length == 0) skin.UpperNormal = LoadParts(upper, "Normal");
                 skin.UpperClear = LoadParts(upper, "Clear_1P");
@@ -146,14 +199,12 @@ namespace TakeTaikoSimulator.Graphics
                 skin.NormalUseFooter = ReadBool(normal, "useFooter", true);
                 skin.ClearUseFooter = ReadBool(clear, "useFooter", true);
 
-                PlayDancers.Randomize(PickPreset(Root + "Dancer"));
+                PlayDancers.Load(dancers);
 
-                string? mob = PickPreset(Root + "Mob");
                 skin.Mob = LoadParts(mob, "", "mobInEndFrame");
                 skin.MobInEnd = ReadInt(mob, "mobInEndFrame", 0);
                 skin.MobLoopEnd = Math.Max(skin.MobInEnd + 1, ReadInt(mob, "mobLoopEndFrame", skin.MobInEnd + 1));
 
-                string? footer = PickPreset(Root + "Footer");
                 if (footer != null)
                 {
                     skin.FooterX = ReadInt(footer, "x", 0);
@@ -168,6 +219,62 @@ namespace TakeTaikoSimulator.Graphics
             {
                 Console.WriteLine($"[Background] 背景の準備に失敗しました: {ex.Message}");
             }
+            finally
+            {
+                ImagePrefetch.Clear();   // 使わなかった先読みの画像を捨てる
+            }
+        }
+
+        // 選んだ背景・踊り子・群衆・帯が使う画像を、まとめて先読みする（読む所と同じ決まりで集める）
+        //   裏のスレッドからも呼ぶので、SkinManager の中は触らない（読んである画像の一覧 cached は先に渡す）。DebugLog も書かない
+        private static (int Count, double Ms) Prefetch(Choice choice, HashSet<string> cached)
+        {
+            // 先読みは速くするためだけのもの。失敗しても、読む側がいつもどおり1枚ずつ読む
+            try { return PrefetchCore(choice, cached); }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Background] 先読みに失敗しました（いつもどおり読みます）: {ex.Message}");
+                return (0, 0);
+            }
+        }
+
+        private static (int Count, double Ms) PrefetchCore(Choice choice, HashSet<string> cached)
+        {
+            string? upper = choice.Upper, normal = choice.Normal, clear = choice.Clear, mob = choice.Mob, footer = choice.Footer;
+            PlayDancers.Plan? dancers = choice.Dancers;
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var projects = new List<string>();
+            List<string> upperNormal = Aup2Projects(upper, "Normal_1P");
+            projects.AddRange(upperNormal.Count > 0 ? upperNormal : Aup2Projects(upper, "Normal"));
+            List<string> upperClear = Aup2Projects(upper, "Clear_1P");
+            projects.AddRange(upperClear.Count > 0 ? upperClear : Aup2Projects(upper, "Clear"));
+            projects.AddRange(Aup2Projects(normal));
+            projects.AddRange(Aup2Projects(clear));
+            projects.AddRange(Aup2Projects(mob));
+
+            var paths = projects.SelectMany(ImagePrefetch.Aup2Images).ToList();
+            paths.AddRange(PlayDancers.ImagePaths(dancers));
+            if (footer != null) paths.Add(Path.Combine(choice.Skin, (footer + "/0.png").Replace('/', Path.DirectorySeparatorChar)));
+            string[] wanted = paths.Select(Path.GetFullPath).Where(path => !cached.Contains(path)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            ImagePrefetch.Prefetch(wanted);
+            return (wanted.Length, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+
+        // LoadParts が読む aup2 の場所（同じ決まり）
+        private static List<string> Aup2Projects(string? preset, string child = "")
+        {
+            var result = new List<string>();
+            if (preset == null) return result;
+            string full = FullPath(child.Length == 0 ? preset : preset + "/" + child);
+            if (!Directory.Exists(full)) return result;
+            string direct = Path.Combine(full, "Anime.aup2");
+            if (File.Exists(direct)) result.Add(direct);
+            foreach (string folder in Directory.EnumerateDirectories(full))
+            {
+                string file = Path.Combine(folder, "Anime.aup2");
+                if (File.Exists(file)) result.Add(file);
+            }
+            return result;
         }
 
         // songGenreID が default のフォルダから1つランダムに選ぶ
