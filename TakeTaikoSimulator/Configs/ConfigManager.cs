@@ -64,6 +64,15 @@ namespace TakeTaikoSimulator.Configs
             Presets.Fix(Game, Sound, Key);
             UI.UiTheme.Apply(Game);
 
+            // 12/9：描画方式を一度だけ OpenGL にする（GameConfig.GraphicsOpenGLMigrated。DirectX 11 でキーが効かない PC があった）
+            if (!Game.GraphicsOpenGLMigrated)
+            {
+                if (Game.GraphicsBackend != Graphics.GraphicsBackendType.OpenGL)
+                    Console.WriteLine($"[Graphics] 描画方式を {Graphics.GraphicsBackend.Name(Game.GraphicsBackend)} から OpenGL にしました（一度だけ。設定でまた選べます）");
+                Game.GraphicsBackend = Graphics.GraphicsBackendType.OpenGL;
+                Game.GraphicsOpenGLMigrated = true;
+            }
+
             // 直した値や、新しく増えた項目をファイルに反映
             SaveAll();
         }

@@ -59,7 +59,16 @@ namespace TakeTaikoSimulator
             GraphicsBackend.Select(ConfigManager.Game.GraphicsBackend);
             RaylibLog.Start();   // raylib の INFO / WARNING もログファイルに残す（黒い画面がすぐ消えても後で見られる）
 
+            // 起動の段階ごとにかかった時間をログに出す（12/9：友達の PC で起動中に「応答なし」。どこで止まったか分かるように）
+            long stepAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            void Took(string step)
+            {
+                Console.WriteLine($"[起動] {step}：{System.Diagnostics.Stopwatch.GetElapsedTime(stepAt).TotalMilliseconds:0} ms");
+                stepAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
+
             // 設定の解像度でウィンドウを作る
+            GraphicsBackend.WindowCreating();   // 最初の画面までの時間を測り始める
             Raylib.InitWindow(ConfigManager.Game.WindowWidth, ConfigManager.Game.WindowHeight, "TakeTaiko");
             if (!Raylib.IsWindowReady())
             {
@@ -67,6 +76,7 @@ namespace TakeTaikoSimulator
                 if (GraphicsBackend.FallBackAfterWindowFailure()) StartAgain();
                 return;
             }
+            Took($"ウィンドウを作る（{GraphicsBackend.Name(GraphicsBackend.Active)}）");
             GraphicsBackend.CheckAfterInit();   // ANGLE のとき、ちゃんと描けるか確かめる（ダメなら次は OpenGL）
             RaylibLog.QuietAfterStartup();      // ここからの raylib のログは WARNING 以上だけ
             Platform.AppIcon.Apply();
@@ -77,9 +87,13 @@ namespace TakeTaikoSimulator
             // 画面・フォントの準備(ウィンドウを作った後じゃないとダメ)
             Screen.Init();
             Screen.ApplyWindowSettings(); // 解像度・フルスクリーン・垂直同期・目標FPSを反映
+            Took("画面の準備");
             FontManager.Init();
+            Took("フォントの準備");
             AudioManager.Init();          // 音の準備(bass.dll が無くても落ちない)
+            Took("音の準備");
             WindowsIme.Init();            // 日本語入力の準備(検索の箱の中に変換中の文字を出すため)
+            KeyDeliveryCheck.Start();     // キーが raylib まで届いているかを見張る（12/9。届かなければログ。DirectX 11 / Vulkan なら次は OpenGL）
             KeyProbe.Start();             // Debug ビルドだけ：キーがどこまで届いているかを Logs/KeyProbe_*.txt に書く(11/8 の調べもの)
 
             // デバッグ記録(設定で ON のときだけ記録する)に、数を教える係を渡す
@@ -99,6 +113,12 @@ namespace TakeTaikoSimulator
                 MeasureFrame(dt);
 
                 KeyProbe.Update();
+                KeyDeliveryCheck.Update();
+                if (KeyDeliveryCheck.TakeMessage() is string keyMessage)
+                {
+                    toastText = keyMessage;
+                    toastTimer = 8f;
+                }
                 Screen.ApplyIfRequested(); // 設定でウィンドウの大きさなどが変わっていたら反映
                 SceneManager.Update(dt);   // 画面の切り替えの、暗くする・明るくする
                 SceneManager.ApplyChange();
@@ -117,6 +137,7 @@ namespace TakeTaikoSimulator
             AudioManager.Free();
             CharaBaker.Stop();
             KeyProbe.Stop();
+            KeyDeliveryCheck.Stop();
             NamePlate.Clear();
             SkinManager.Unload();
             FontManager.Unload();

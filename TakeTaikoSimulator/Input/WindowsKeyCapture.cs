@@ -46,8 +46,8 @@ namespace TakeTaikoSimulator.Input
                 return false;
             }
 
-            nint hwnd = GetActiveWindow();
-            if (hwnd == 0) hwnd = FindWindowW(null, "TakeTaikoSimulator");
+            // 12/9：前は名前 "TakeTaikoSimulator" で探していた（今の名前は "TakeTaiko" なので見つからなかった）
+            nint hwnd = Platform.GameWindow.Find();
             if (hwnd == 0)
             {
                 Status = "TaikoSimのウィンドウが見つかりません";
@@ -221,12 +221,6 @@ namespace TakeTaikoSimulator.Input
 
         [UnmanagedFunctionPointer(CallingConvention.Winapi)]
         private delegate nint HookProcedure(int code, nint wParam, nint lParam);
-
-        [DllImport("user32.dll", EntryPoint = "GetActiveWindow")]
-        private static extern nint GetActiveWindow();
-
-        [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)]
-        private static extern nint FindWindowW(string? className, string windowName);
 
         [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
         private static extern uint GetWindowThreadProcessId(nint hwnd, out uint processId);

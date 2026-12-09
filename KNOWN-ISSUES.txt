@@ -1,3 +1,11 @@
+【2026-12-09 描画方式 DirectX 11 でキーが効かない・起動中に応答なし】
+対象：v1.0.23（master f542a0d）。友達の PC（RTX 4060 Ti・NVIDIA 621.47）で、DirectX 11 のときだけ
+F1・設定画面以外のキーが効かず（ずっと続く）、起動中に応答なしになる。OpenGL では両方とも出ない。
+IME はオフ、FPS は十分（ログで確認）。本当の原因は未確認（オーバーレイの横取り、ANGLE 2.1.22176 との相性などの仮説）。
+対応（claude/fix-directx-keys-and-freeze・PDCA-20261209-01）：初期値を OpenGL にし、今の設定も一度だけ OpenGL にする。
+DirectX 11 / Vulkan でキーが raylib に届かない・最初の画面まで5秒をこえたら、次の起動から OpenGL にする。
+起動の段階ごとの時間と、キーの届き方（[入力]）をログに出す。ビルド・Windows 実機は未確認。
+
 【2026-11-22 選曲への遷移の再調査】
 ユーザーの events_215257.csv で選曲 Enter 680.988ms、最初の Update 付近に
 フォント一括準備534msと重いフレーム542msを確認。PreloadListText を Enter でも実行し、

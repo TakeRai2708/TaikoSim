@@ -59,8 +59,7 @@ namespace TakeTaikoSimulator.Diagnostics
                 string path = Path.Combine(LogPaths.Folder(LogPaths.InputKind), "KeyProbe.txt");
                 writer = new StreamWriter(path, false, new System.Text.UTF8Encoding(false)) { AutoFlush = false };
 
-                windowHandle = GetActiveWindow();
-                if (windowHandle == 0) windowHandle = FindWindowW(null, "TakeTaikoSimulator");
+                windowHandle = Platform.GameWindow.Find();   // 12/9：前は名前 "TakeTaikoSimulator" で探していて見つからなかった
                 uint thread = GetCurrentThreadId();
                 callback = OnMessage;
                 hook = SetWindowsHookExW(WhGetMessage, callback, 0, thread);
@@ -179,8 +178,6 @@ namespace TakeTaikoSimulator.Diagnostics
         [UnmanagedFunctionPointer(CallingConvention.Winapi)]
         private delegate nint HookProcedure(int code, nint wParam, nint lParam);
 
-        [DllImport("user32.dll")] private static extern nint GetActiveWindow();
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string? className, string windowName);
         [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint processId);
         [DllImport("user32.dll")] private static extern nint GetMessageExtraInfo();

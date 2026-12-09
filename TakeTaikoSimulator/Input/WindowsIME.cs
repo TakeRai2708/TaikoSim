@@ -59,6 +59,9 @@ namespace TakeTaikoSimulator.Input
         // IME の係が動いているか(Windows 以外や、準備に失敗したときは false)
         public static bool IsActive => originalProc != 0;
 
+        /// <summary>今、IME を使ってよい状態か（文字の入力欄にいる）。準備に失敗していたら、IME は切れていないので false（12/9 キーの見張り用）</summary>
+        public static bool TextInputAllowed => IsActive && enabled;
+
         // ===== 準備・片付け =====
 
         // ウィンドウを作った後に1回呼ぶ。失敗してもゲームは今まで通り動く(IME の文字が左上に出るだけ)
@@ -67,12 +70,19 @@ namespace TakeTaikoSimulator.Input
             if (!OperatingSystem.IsWindows() || IsActive) return;
             try
             {
-                // Raylib が作ったウィンドウを探す(WindowsKeyCapture と同じ探し方)
-                nint hwnd = GetActiveWindow();
-                if (hwnd == 0) hwnd = FindWindowW(null, "TakeTaikoSimulator");
-                if (hwnd == 0) return;
+                // Raylib が作ったウィンドウを探す（12/9：前は名前 "TakeTaikoSimulator" で探していて、今の名前 "TakeTaiko" では見つからなかった）
+                nint hwnd = Platform.GameWindow.Find();
+                if (hwnd == 0)
+                {
+                    Console.WriteLine("[IME] 準備できませんでした（ゲームのウィンドウが見つかりません）");
+                    return;
+                }
                 uint thread = GetWindowThreadProcessId(hwnd, out uint processId);
-                if (processId != (uint)Environment.ProcessId || thread != GetCurrentThreadId()) return;
+                if (processId != (uint)Environment.ProcessId || thread != GetCurrentThreadId())
+                {
+                    Console.WriteLine("[IME] 準備できませんでした（ウィンドウのスレッドが違います）");
+                    return;
+                }
 
                 windowHandle = hwnd;
                 originalProc = SetWindowLongPtrW(hwnd, GwlpWndProc, Marshal.GetFunctionPointerForDelegate(ownProc));
@@ -303,12 +313,6 @@ namespace TakeTaikoSimulator.Input
 
         [UnmanagedFunctionPointer(CallingConvention.Winapi)]
         private delegate nint WndProcedure(nint hwnd, uint message, nint wParam, nint lParam);
-
-        [DllImport("user32.dll", EntryPoint = "GetActiveWindow")]
-        private static extern nint GetActiveWindow();
-
-        [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)]
-        private static extern nint FindWindowW(string? className, string windowName);
 
         [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
         private static extern uint GetWindowThreadProcessId(nint hwnd, out uint processId);

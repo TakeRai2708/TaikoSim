@@ -130,7 +130,19 @@ namespace TakeTaikoSimulator.Graphics
         public static bool FallBackAfterWindowFailure()
         {
             if (!IsAngle) return false;
-            string reason = $"{Name(Active)} で画面を作れなかったので、OpenGL にもどしました";
+            FallBackForNextStart($"{Name(Active)} で画面を作れなかったので、OpenGL にもどしました");
+            DeleteMarker();
+            return true;
+        }
+
+        /// <summary>
+        /// ANGLE（DirectX 11 / Vulkan）で問題が見つかったとき、次の起動から OpenGL にする（今の起動はそのまま続ける）。
+        /// 理由は次の起動の設定画面に出る。1回の起動で1回だけ。OpenGL のときは何もしない
+        /// </summary>
+        public static void FallBackForNextStart(string reason)
+        {
+            if (!IsAngle || fellBack) return;
+            fellBack = true;
             Console.WriteLine($"[Graphics] {reason}");
             Configs.ConfigManager.Game.GraphicsBackend = GraphicsBackendType.OpenGL;
             Configs.ConfigManager.SaveAll();
@@ -140,12 +152,28 @@ namespace TakeTaikoSimulator.Graphics
                 File.WriteAllText(NotePath, reason);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
-            DeleteMarker();
-            return true;
         }
+        private static bool fellBack;
 
-        /// <summary>最初の1枚を画面に出せたら呼ぶ（起動できた印を消す）</summary>
-        public static void FirstFrameShown() { if (!broken) DeleteMarker(); }
+        // 12/9：友達の PC（RTX 4060 Ti）で、DirectX 11 のときだけ起動中に「応答なし」になった（OpenGL では出ない）。
+        //   Windows は、ウィンドウが約5秒メッセージを受け取らないと「応答なし」にする。
+        //   ウィンドウを作り始めてから最初の1枚を出すまでが5秒をこえたら、次の起動は OpenGL にする
+        private const double SlowFirstFrameMs = 5000.0;
+        private static long windowStartedAt;
+
+        /// <summary>InitWindow を呼ぶ直前に呼ぶ（最初の1枚までの時間を測るため）</summary>
+        public static void WindowCreating() => windowStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        /// <summary>最初の1枚を画面に出せたら呼ぶ（起動できた印を消す。最初の1枚までの時間をログに出す）</summary>
+        public static void FirstFrameShown()
+        {
+            if (!broken) DeleteMarker();
+            if (windowStartedAt == 0) return;
+            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(windowStartedAt).TotalMilliseconds;
+            Console.WriteLine($"[起動] ウィンドウを作り始めてから最初の画面まで {ms:0} ms（{Name(Active)}）");
+            if (ms > SlowFirstFrameMs)
+                FallBackForNextStart($"{Name(Active)} で最初の画面が出るまで {ms / 1000.0:0.0} 秒かかった（応答なしになる）ので、次の起動から OpenGL にします");
+        }
 
         /// <summary>シェーダー（#version 330 で書いたもの）を、今の描画方式で読める形にする</summary>
         public static string Glsl(string fragment) => !IsAngle ? fragment

@@ -66,7 +66,14 @@ namespace TakeTaikoSimulator.Configs
         public FullscreenType FullscreenType { get; set; } = FullscreenType.Borderless;
 
         // 描画方式（OpenGL / DirectX 11 / Vulkan。変えたら再起動。Graphics/GraphicsBackend.cs）
-        public Graphics.GraphicsBackendType GraphicsBackend { get; set; } = Graphics.GraphicsBackendType.DirectX11;
+        //   12/9 たけらい「直すぞ」：初期値を OpenGL にもどした（11/22〜12/9 は DirectX 11）。
+        //   友達の PC（RTX 4060 Ti）で、DirectX 11 だとキーが効かない・起動中に応答なしになり、OpenGL では両方とも出なかった
+        public Graphics.GraphicsBackendType GraphicsBackend { get; set; } = Graphics.GraphicsBackendType.OpenGL;
+
+        // 描画方式を一度だけ OpenGL にしたか（12/9）。DirectX 11 が初期値だったころの設定ファイルには、選んでいなくても
+        //   "DirectX11" が書かれているので、初期値を変えただけでは今の人は OpenGL にならない。ConfigManager.LoadAll で1回だけ OpenGL にする。
+        //   そのあとに設定で DirectX 11 / Vulkan を選んだら、そのまま使う
+        public bool GraphicsOpenGLMigrated { get; set; } = false;
 
         // 垂直同期
         public bool VSync { get; set; } = false;
@@ -164,7 +171,7 @@ namespace TakeTaikoSimulator.Configs
         public void Fix()
         {
             if (!Enum.IsDefined(RecordGroup)) RecordGroup = RecordGroup.OniAndUra;
-            if (!Enum.IsDefined(GraphicsBackend)) GraphicsBackend = Graphics.GraphicsBackendType.DirectX11;
+            if (!Enum.IsDefined(GraphicsBackend)) GraphicsBackend = Graphics.GraphicsBackendType.OpenGL;
             if (!float.IsFinite(HiSpeed) || HiSpeed < 0f) HiSpeed = 0f;
             HiSpeed = Math.Min(HiSpeed, 100f);
             if (!Enum.IsDefined(Random)) Random = NoteRandom.Off;

@@ -15,6 +15,7 @@
 
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
+| PDCA-20261209-01 | 描画方式 DirectX 11 でキーが効かない・起動中に応答なし（友達のPC）→ 初期値を OpenGL・キーの見張り・起動時間のログ | コード変更のみ／ビルド・Windows未確認 | Windows でビルドし、友達のPCで DirectX 11 に戻して自動で OpenGL になるか確かめる |
 | PDCA-20261130-01 | PDCA開発ルールの導入 | 完了 | 次回の開発依頼からPDCAを適用 |
 | REVIEW-20261130-01 | 初回AI相互レビュー | Claude回答待ち | [AI-REVIEW.md](AI-REVIEW.md) に独立評価・反論・次のPlanを記録 |
 | PDCA-20261201-01 | 演奏オプションの太鼓入力と音色 | 模擬入力・発音確認済み | Windowsで同時押しと実際の発音を確認 |
@@ -843,3 +844,43 @@
 **A**
 - ユーザーの Windows で、デバッグ記録 ON のまま難易度を選んで演奏画面へ。events.csv の「PlayScene の準備」と「先読みした（待ち）」を前（1113ms・620ms）と比べる。
 - 選曲画面に初めて入るときの準備（1454ms）も同じログで重い。次の候補。
+
+### PDCA-20261209-01 — DirectX 11 でキーが効かない・起動中に応答なし
+- 日時 (JST)：2026-12-09
+- 担当 AI：Claude Code
+- 状態：実機確認待ち
+- 優先度：P1（キーが効かず遊べない・起動中に応答なし）
+- 基点 master SHA / 作業ブランチ：`f542a0d`（v1.0.23 と同じ）／ `claude/fix-directx-keys-and-freeze`
+- 対象ファイル：`Configs/GameConfig.cs`、`Configs/ConfigManager.cs`、`Graphics/GraphicsBackend.cs`、`Game.cs`、`Input/KeyDeliveryCheck.cs`（新）、`Platform/GameWindow.cs`（新）、`Input/WindowsIME.cs`、`Input/WindowsKeyCapture.cs`、`Diagnostics/KeyProbe.cs`、`UI/SettingTexts.cs`
+
+**P**
+- 症状（ユーザーの友達の PC・v1.0.23）：F1 と設定画面のとき以外、キーが効かない。一度効かなくなるとずっと続く。起動中によく「応答なし」になる。ユーザーの PC では起きない。
+- 確認済み事実：描画方式を DirectX 11 → OpenGL にしたら、キーも応答なしも直った（友達の PC で確認）。IME はオンになっていなかった（ユーザーの報告）。
+- 友達の TaikoSim.log（DirectX 11 と OpenGL の両方）：GPU はどちらも RTX 4060 Ti（ANGLE も `Direct3D11` でハードウェアを使っている）。`[IME] 準備できました` は両方にある。20ms を超えるフレームの数・大きさはほぼ同じ（起動後のスキン読み込みで DirectX 11 は 2459.9ms、OpenGL は 2816.0ms）。FPS 低下や IME は原因ではない。
+- ログで分からないこと：ウィンドウを作るところ（`INFO: Initializing raylib` 〜 `[IME]`）に時刻が無く、そこで5秒以上止まったかは確かめられない。DirectX 11 のときにキーがどこで止まるか（Windows → GLFW → raylib）も分からない。
+- 原因仮説（未確認）：Discord・NVIDIA App などのオーバーレイが DirectX のゲームにだけ入り込んでキーを横取りしている／ANGLE（OpenTaiko の 2.1.22176）とこの PC の組み合わせの問題。
+- ついでに見つけた不具合（コードで確認）：IME・キーの時刻・KeyProbe がウィンドウを `FindWindowW(null, "TakeTaikoSimulator")` で探していたが、ウィンドウの名前は `TakeTaiko`（`Game.cs` の `InitWindow`）なので見つからない。ゲームのウィンドウが前に出ていないと準備に失敗していた（今回の友達のログでは成功していた）。
+- 合格基準：(1) 新しく入れた人・今の人とも、次の起動で OpenGL になる。(2) DirectX 11 / Vulkan でキーが raylib に届かないのが5回続いたら、ログに書き、次の起動から OpenGL になり、画面で知らせる。(3) DirectX 11 / Vulkan で最初の画面まで5秒をこえたら、次の起動から OpenGL になる。(4) 起動の段階ごとの時間がログに出る。(5) OpenGL のときは今までと同じ動き（見張りはログだけ）。
+
+**D**
+- 描画方式の初期値を OpenGL にした。今の設定ファイルは DirectX 11 が書かれているので、`GraphicsOpenGLMigrated` で一度だけ OpenGL にする（そのあと設定で DirectX 11 / Vulkan を選んだらそのまま）。
+- `GraphicsBackend.FallBackForNextStart`：ANGLE で問題が見つかったら、次の起動から OpenGL にして、理由を設定画面に出す（今までの「窓を作れなかった」ときと同じしくみ）。
+- `GraphicsBackend.FirstFrameShown`：ウィンドウを作り始めてから最初の画面までの時間をログに出し、ANGLE で5秒をこえたら次の起動は OpenGL。
+- `Input/KeyDeliveryCheck`（新）：WH_GETMESSAGE（このスレッドだけ）で WM_KEYDOWN を見て、文字・数字のキーを Windows が送ったのに raylib が文字キーを1つも押されていると思っていないフレームを数える。同じフレームで離したもの・オートリピート・ウィンドウが前に出ていないときは数えない。キーの名前は比べない（配列のちがいで誤判定しないため）。キーがほかのウィンドウ宛てに来たらクラス名を、IME が文字キーを受け取っていたらそのことを、ログに1回書く。
+- `Game.cs`：起動の段階ごと（ウィンドウ・画面・フォント・音）の時間を `[起動]` としてログに出す。
+- `Platform/GameWindow`（新）：ウィンドウを名前ではなく「このスレッドが作った GLFW30 クラスの見えているウィンドウ」で探す。IME・キーの時刻・KeyProbe・キーの見張りで使う。IME の準備に失敗したら理由をログに書く。
+- 追加したテスト：なし（Windows のメッセージと raylib が要るため、Linux の模擬では確かめられない）。
+
+**C**
+| 検証項目・コマンド | 変更前 | 変更後 | 結果 | 証拠・環境 |
+| --- | --- | --- | --- | --- |
+| `tools/build-check` でのビルド | 未実行 | 未実行 | NOT RUN | この環境から .NET SDK を取得できない（builds.dotnet.microsoft.com への接続がプロキシで拒否） |
+| Windows でのビルド・AOT publish | 未実行 | 未実行 | NOT RUN | Windows が要る |
+| 友達の PC：DirectX 11 に戻して、キーが効かないとき自動で OpenGL になるか | — | 未実行 | NOT RUN | 実機が要る |
+| ユーザーの PC：OpenGL で今までどおり動くか・`[起動]` の行が出るか | — | 未実行 | NOT RUN | 実機が要る |
+- 未確認事項・制約：DirectX 11 でキーが効かない本当の原因は分かっていない。今回の変更は「起きたら気づいて OpenGL に逃がす」と「原因を調べるためのログ」で、ANGLE そのものは直していない。
+
+**A**
+- 次の Plan：(1) Windows でビルドが通るか確かめる。(2) 友達の PC で DirectX 11 に戻して遊び、`[入力]` と `[起動]` の行を見る。`キーがゲームのウィンドウ以外に送られています` が出れば、そのクラス名から横取りしているものが分かる。(3) Discord・NVIDIA App のオーバーレイをオフにして DirectX 11 でキーが効くか試す。
+- 統合・配布状況：`claude/fix-directx-keys-and-freeze` に push のみ。master への統合・リリースは未承認。
+
