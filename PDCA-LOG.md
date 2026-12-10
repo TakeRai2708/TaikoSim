@@ -15,6 +15,8 @@
 
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
+| HOLD-20261210-01 | 60打/秒制限で入力が溜まり続ける（4キー同時打ちの連打で最大691ms遅れ・連打後に40打処理。AI-REVIEW の Claude Code 評価） | **保留：たけらいの「やる」待ち** | 案 (a)「枠が埋まっていたら捨てる」（模擬で遅れ0ms・連打後0打。連打数は1振り1打になり今より減る）。AI は会話の終わりに「進めますか」と聞くこと |
+| HOLD-20261210-02 | DirectX 11 / Vulkan の ANGLE を Electron 45.6.2 の libEGL.dll・libGLESv2.dll・vulkan-1.dll に差し替え（今は 2023-11 の ANGLE 2.1.22176） | **保留：たけらいの「やる」待ち** | たけらいが DLL を `claude/fix-directx-keys-and-freeze` に push → AI が版・関数の照合・THIRD-PARTY-NOTICES・文書を更新。AI は会話の終わりに「進めますか」と聞くこと |
 | PDCA-20261209-01 | 描画方式 DirectX 11 でキーが効かない・起動中に応答なし（友達のPC）→ 初期値を OpenGL・キーの見張り・起動時間のログ | コード変更のみ／ビルド・Windows未確認 | Windows でビルドし、友達のPCで DirectX 11 に戻して自動で OpenGL になるか確かめる |
 | PDCA-20261130-01 | PDCA開発ルールの導入 | 完了 | 次回の開発依頼からPDCAを適用 |
 | REVIEW-20261130-01 | 初回AI相互レビュー | Claude回答待ち | [AI-REVIEW.md](AI-REVIEW.md) に独立評価・反論・次のPlanを記録 |
