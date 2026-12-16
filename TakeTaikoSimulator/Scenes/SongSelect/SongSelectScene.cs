@@ -187,8 +187,9 @@ namespace TakeTaikoSimulator.Scenes
         private static readonly Rectangle SearchBox = new Rectangle(410, 330, 1100, 60);
         private const float SearchTextX = 430, SearchTextY = 345, SearchFontSize = 28;
         private const int SearchMaxLength = 40;
-        public override bool IsWaitingKey => searchFocused || join.Naming;
-        public override bool CanOpenSettings => !join.Naming && !join.Busy;
+        private readonly Online.RoomPanel rooms = new();
+        public override bool IsWaitingKey => rooms.Open || searchFocused || join.Naming;
+        public override bool CanOpenSettings => !rooms.Open && !join.Naming && !join.Busy;
         // 2人目の途中参加（データ選択 → 通信中 → 完了）。曲の一覧・ジャンルの一覧にいるときだけ、まだ使っていない方のキーのドンで開く
         //   難易度選択では入れない（11/12 たけらい ④A）。特訓モードは1人用なので入れない
         private readonly PlayerJoin join = new();
@@ -356,6 +357,7 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Exit()
         {
+            rooms.Exit();
             chara.Dispose();
             MenuVoice.StopLoop();
             MenuVoice.CancelPending();
@@ -647,6 +649,8 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Update(float dt)
         {
+            rooms.Update();
+            if (rooms.Open) { preview.Update(dt); return; }
             chara.Update(dt);
             guideClock += dt;
             markerBounce += dt;
@@ -1060,6 +1064,7 @@ namespace TakeTaikoSimulator.Scenes
         // Esc：オプション → 難易度 → 曲の一覧 → ジャンルの一覧 → モード選択 の順に1つ戻る
         public override void OnBack()
         {
+            if (rooms.Open) { rooms.Back(); return; }
             if (join.Active) { join.Back(); return; }
             if (danPick) { danPick = false; MenuSounds.Cancel(); return; }
             if (returnTime >= 0f) return;
@@ -1602,6 +1607,14 @@ namespace TakeTaikoSimulator.Scenes
         {
             Gui.BeginFrame();
             active = !Game.IsSettingsOpen;
+            if (rooms.Open)
+            {
+                var item = CurrentItem;
+                var category = item?.Category;
+                string genre = string.IsNullOrWhiteSpace(category?.Genre) ? category?.Title ?? "その他" : category.Genre;
+                rooms.Draw(item?.Song, genre);
+                return;
+            }
             if (!active || options.IsOpen || searchFocused || join.Active) Gui.SetClip(NoClickArea);
             else Gui.ResetClip();
 
@@ -1651,6 +1664,10 @@ namespace TakeTaikoSimulator.Scenes
             if (toastTimer > 0f) DrawToast();
             if (searchFocused) DrawSearchBox();
             join.Draw(active);
+            if (active && !training && !diffOpen && !options.IsOpen && !join.Active && !searchFocused
+                && !SongList.IsScanning && !list.Deciding && LocalSession.Count == 1
+                && Gui.Button(new(800, 18, 320, 58), rooms.Member ? "ルームに戻る" : "オンラインルーム"))
+                rooms.Show();
         }
 
         private void DrawHeader()

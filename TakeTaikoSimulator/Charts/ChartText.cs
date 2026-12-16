@@ -10,9 +10,10 @@ namespace TakeTaikoSimulator.Charts
         ///   BOM付きUTF-8 → そのまま / UTF-8として正しく読める → UTF-8 / 読めない → Shift-JIS(932)
         /// 改行は \n にそろえる。
         /// </summary>
-        public static string Read(string path)
+        public static string Read(string path) => Decode(File.ReadAllBytes(path));
+
+        internal static string Decode(byte[] bytes)
         {
-            byte[] bytes = File.ReadAllBytes(path);
 
             // BOM付きUTF-8
             if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)

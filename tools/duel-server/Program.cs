@@ -66,6 +66,7 @@ app.MapPost("/duel/v1", async (HttpRequest request) =>
         return Results.Text($"{room.Id} {room.Start - now} {other.Score} {(other.Done ? 1 : 0)}");
     }
 });
+Lobby.Map(app);
 app.Run();
 
 sealed class Player(long now)
