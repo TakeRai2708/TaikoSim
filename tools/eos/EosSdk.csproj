@@ -4,15 +4,16 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);EOS_PLATFORM_WINDOWS</DefineConstants>
-    <AssemblyName>Epic.OnlineServices</AssemblyName>
     <EosRoot Condition="'$(EosRoot)' == ''">$(MSBuildThisFileDirectory)../../External/EOS</EosRoot>
+    <EnableEosSdk Condition="'$(EnableEosSdk)' == '' and (Exists('$(EosRoot)/Source') or Exists('$(EosRoot)/Bin'))">true</EnableEosSdk>
+    <AssemblyName Condition="'$(EnableEosSdk)' == 'true'">Epic.OnlineServices</AssemblyName>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(EnableEosSdk)' == 'true'">
     <Compile Include="$(EosRoot)/Source/**/*.cs" />
     <Content Include="$(EosRoot)/Bin/EOSSDK-Win64-Shipping.dll;$(EosRoot)/Bin/x64/xaudio2_9redist.dll"
              Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="CheckEosSdk" BeforeTargets="PrepareForBuild">
+  <Target Name="CheckEosSdk" BeforeTargets="PrepareForBuild" Condition="'$(EnableEosSdk)' == 'true'">
     <Error Condition="!Exists('$(EosRoot)/Source/Core/Handle.cs') or !Exists('$(EosRoot)/Source/Generated/Windows/Library.cs')"
            Text="External/EOS/Source に EOS C# SDK の Source フォルダを配置してください。" />
     <Error Condition="!Exists('%(Content.Identity)')" Text="EOS SDK のファイルがありません: %(Content.Identity)" />
