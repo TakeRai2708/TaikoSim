@@ -4,6 +4,8 @@
 
 ## 配布担当者の手順
 
+EOS 自動ログイン付きの配布版は、[EOS 設定と旧版からの更新手順](../eos/README.md)を確認して、以下の dotnet publish に `-p:BundleEos=true` を追加します。
+
 Windows の Visual Studio Installer で「C++ によるデスクトップ開発」を用意します。リポジトリのルートから発行します。更新のたびに `Version` を上げてください。
 
 ```powershell

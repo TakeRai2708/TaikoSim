@@ -10,7 +10,7 @@ namespace TakeTaikoSimulator.Online;
 
 internal sealed class RoomPanel
 {
-    enum Page { Home, Create, Join, Inside }
+    enum Page { Home, Create, Join, Match, Inside }
     Page page;
     readonly TextInputBuffer input = new(), password = new();
     bool secret;
@@ -33,13 +33,12 @@ internal sealed class RoomPanel
         if (Member) return;
         try
         {
-            var path = Path.Combine(AppContext.BaseDirectory, "online.txt");
-            client = new RoomClient(File.ReadLines(path).First().Trim());
+            client = new RoomClient(OnlineSettings.Relay());
             Refresh();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or UriFormatException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or UriFormatException or ArgumentException)
         {
-            message = "online.txt の1行目にサーバーURLを設定してください";
+            message = "ルーム・対戦用の中継サーバーが未設定です";
             client = null;
         }
     }
@@ -72,7 +71,7 @@ internal sealed class RoomPanel
     public void Back()
     {
         if (pending != null && page != Page.Home) return;
-        if (page is Page.Join or Page.Create) Form(Page.Home);
+        if (page is Page.Join or Page.Create or Page.Match) Form(Page.Home);
         else if (!Member) Open = false;
         else message = client!.Host ? "ルームを終了するには「解散」を押してください" : "「退出」でルームを抜けます";
     }
@@ -114,7 +113,7 @@ internal sealed class RoomPanel
                 return () => { count = state[0]; digest = state[1]; offer = info; };
             });
         }
-        if (!Open || page is not (Page.Create or Page.Join)) return;
+        if (!Open || page is not (Page.Create or Page.Join or Page.Match)) return;
         var field = secret ? password : input;
         int max = secret ? 32 : page == Page.Create ? 24 : 65;
         bool composing = WindowsIme.IsComposing;
@@ -167,13 +166,12 @@ internal sealed class RoomPanel
         Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(0, 0, 0, 170));
         Raylib.DrawRectangle(470, 142, 980, 796, new Color(16, 28, 49, 252));
         Label(page switch { Page.Create => "ルームを作る", Page.Join => "ルームに参加",
-            Page.Inside => $"{client!.Name}　{count} / 8", _ => "オンライン" }, 190, 44);
+            Page.Match => "1対1対戦", Page.Inside => $"{client!.Name}　{count} / 8", _ => "オンライン" }, 190, 44);
         Label(message, 770, 26);
         if (page == Page.Home)
         {
             if (EosLogin.Status.Length > 0) Label(EosLogin.Status, 900, 22);
-            FontManager.Draw("初回は端末IDでゲストを作成", 816, 851, 19, Color.LightGray);
-            if (Gui.Button(new(1090, 834, 290, 58), "EOSログイン確認")) EosLogin.Start();
+            if (EosLogin.CanRetry && Gui.Button(new(1090, 834, 290, 58), "EOSに再接続")) EosLogin.Start();
         }
         if (!Member && Gui.Button(new(540, 834, 260, 58), "戻る")) { Back(); return; }
         if (pending != null) { Label("通信中…", 370); return; }
@@ -182,19 +180,28 @@ internal sealed class RoomPanel
             Open = false;
             return;
         }
-        if (page == Page.Home && Gui.Button(new(1090, 180, 290, 62), "1対1対戦"))
-        {
-            Duel = DuelRoom.Read();
-            if (Duel != null) Open = false;
-            else message = "online.txt にサーバーURLと8文字以上の合言葉を設定してください";
-            return;
-        }
         if (client == null)
         {
-            Label("ルーム作成・参加にはサーバー設定が必要です", 340);
-            Label("TakeTaiko.exe と同じ場所に online.txt を作成してください。", 420, 26);
-            Label("1行目にサーバーURL、1対1対戦は2行目に合言葉を入力します。", 470, 26);
-            Label("EOSログイン確認はこのまま利用できます。", 550, 26);
+            Label("EOSのログイン状態は画面下部に表示されます。", 400);
+            Label("現在のルーム・対戦には別途サーバー接続が必要です。", 470, 26);
+            return;
+        }
+        if (page == Page.Match)
+        {
+            Label("対戦相手と同じ合言葉を入力してください（8文字以上）", 430, 26);
+            Field(password, 535, true);
+            if (Gui.PrimaryButton(new(980, 834, 400, 58), "曲を選ぶ"))
+            {
+                Duel = DuelRoom.FromPassphrase(client.Server, password.Text);
+                if (Duel == null) message = "合言葉は8文字以上必要です";
+                else { password.Reset(""); Open = false; }
+            }
+            return;
+        }
+        if (page == Page.Home && Gui.Button(new(1090, 180, 290, 62), "1対1対戦"))
+        {
+            Form(Page.Match);
+            secret = true;
             return;
         }
         if (page == Page.Home)
@@ -212,7 +219,7 @@ internal sealed class RoomPanel
             if (offset > 0 && Gui.Button(new(540, 695, 160, 52), "前へ")) offset -= 4;
             if (offset + 4 < rooms.Length && Gui.Button(new(1220, 695, 160, 52), "次へ")) offset += 4;
         }
-        else if (page is Page.Create or Page.Join)
+        else if (page is Page.Create or Page.Join or Page.Match)
         {
             bool create = page == Page.Create;
             Label(create ? "ルーム名（24文字まで）" : "ルームID または 招待コード", 276);

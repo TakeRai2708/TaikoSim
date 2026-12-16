@@ -9,6 +9,7 @@ internal sealed class RoomClient
         Timeout = TimeSpan.FromSeconds(60), MaxResponseContentBufferSize = 34 * 1024 * 1024
     };
     readonly Uri endpoint;
+    public Uri Server => endpoint;
     string token = "";
     public string Id { get; private set; } = "";
     public string Name { get; private set; } = "";

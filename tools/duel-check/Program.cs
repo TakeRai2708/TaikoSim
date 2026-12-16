@@ -14,7 +14,13 @@ async Task Expect(OnlineDuel client, string message)
     throw new Exception($"Expected {message}, got {client.Status}");
 }
 
-var room = Room();
+var endpoint = new Uri("http://127.0.0.1:5189/rooms/v1");
+if (DuelRoom.FromPassphrase(endpoint, " 1234567 ") != null) throw new Exception("short passphrase");
+var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+var room = DuelRoom.FromPassphrase(endpoint, secret) ?? throw new Exception("passphrase");
+if (room != DuelRoom.FromPassphrase(endpoint, $" {secret} ") ||
+    room == DuelRoom.FromPassphrase(endpoint, secret + "a") || room.Server.AbsolutePath != "/duel/v1")
+    throw new Exception("duel routing");
 var a = Join(room);
 await Expect(a, "待って");
 await Expect(Join(room, 2), "違います");

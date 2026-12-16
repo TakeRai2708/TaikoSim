@@ -19,6 +19,7 @@ internal sealed class OnlineScene : Scene
     public override void Enter()
     {
         picking = false;
+        EosLogin.Start();
         panel.Show();
         if (!SongList.IsScanned && !SongList.IsScanning) SongList.StartScan();
     }

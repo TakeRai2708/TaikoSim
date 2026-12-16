@@ -14,11 +14,13 @@ internal static class EosLogin
 #if TAKE_EOS
     static PlatformInterface? platform;
     static bool initialized;
+    static bool loggedIn;
     static long deadline;
     static int attempt;
 
-    static void Finish(string message)
+    static void Finish(string message, bool success = false)
     {
+        loggedIn = success;
         deadline = 0;
         attempt++;
         Status = message;
@@ -27,21 +29,12 @@ internal static class EosLogin
     static bool Prepare()
     {
         if (platform != null) return true;
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TakeTaiko");
-        string path = Path.Combine(folder, "eos.txt");
-        Directory.CreateDirectory(folder);
-        if (!File.Exists(path))
-        {
-            using var output = new StreamWriter(new FileStream(path, FileMode.CreateNew));
-            output.WriteLine("ProductId=\nSandboxId=\nDeploymentId=\nClientId=\nClientSecret=");
-        }
-        var values = File.ReadLines(path).Select(s => s.Split('=', 2)).Where(p => p.Length == 2)
-            .ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.OrdinalIgnoreCase);
+        var values = OnlineSettings.Read(true, out bool bundled);
         string[] keys = ["ProductId", "SandboxId", "DeploymentId", "ClientId", "ClientSecret"];
         foreach (string key in keys)
             if (string.IsNullOrWhiteSpace(values.GetValueOrDefault(key)))
             {
-                Status = $@"%LOCALAPPDATA%\TakeTaiko\eos.txt に {key} を設定してください";
+                Status = bundled ? "EOS 配布設定が不完全です" : $@"%LOCALAPPDATA%\TakeTaiko\eos.txt に {key} を設定してください";
                 return false;
             }
 
@@ -72,10 +65,22 @@ internal static class EosLogin
     }
 #endif
 
+    public static bool CanRetry
+    {
+        get
+        {
+#if TAKE_EOS
+            return !loggedIn && deadline == 0;
+#else
+            return false;
+#endif
+        }
+    }
+
     public static void Start()
     {
 #if TAKE_EOS
-        if (deadline != 0) return;
+        if (loggedIn || deadline != 0) return;
         try
         {
             if (!Prepare()) return;
@@ -103,7 +108,7 @@ internal static class EosLogin
                     if (current != attempt) return;
                     if (logged.ResultCode != Result.InvalidUser || logged.ContinuanceToken == null)
                     {
-                        Finish(logged.ResultCode == Result.Success ? "EOS ログイン成功" : $"EOS ログイン失敗　{logged.ResultCode}");
+                        Finish(logged.ResultCode == Result.Success ? "EOS ログイン成功" : $"EOS ログイン失敗　{logged.ResultCode}", logged.ResultCode == Result.Success);
                         return;
                     }
                     Status = "EOS ゲスト作成中…";
@@ -111,7 +116,7 @@ internal static class EosLogin
                     connect.CreateUser(ref user, null, (ref CreateUserCallbackInfo registered) =>
                     {
                         if (current == attempt)
-                            Finish(registered.ResultCode == Result.Success ? "EOS ゲスト作成・ログイン成功" : $"EOS ゲスト作成失敗　{registered.ResultCode}");
+                            Finish(registered.ResultCode == Result.Success ? "EOS ゲスト作成・ログイン成功" : $"EOS ゲスト作成失敗　{registered.ResultCode}", registered.ResultCode == Result.Success);
                     });
                 });
             });
@@ -144,6 +149,7 @@ internal static class EosLogin
 #if TAKE_EOS
         attempt++;
         deadline = 0;
+        loggedIn = false;
         platform?.Release();
         platform = null;
         if (initialized) PlatformInterface.Shutdown();

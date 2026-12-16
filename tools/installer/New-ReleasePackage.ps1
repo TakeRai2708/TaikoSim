@@ -15,6 +15,11 @@ $files = @('TakeTaiko.exe', 'bass.dll', 'bassmix.dll', 'basswasapi.dll', 'bassas
     'raylib.dll', 'raylib_angle.dll', 'libEGL.dll', 'libGLESv2.dll', 'vulkan-1.dll',
     'THIRD-PARTY-NOTICES.txt', 'Assets/Fonts/NotoSansJP-Regular.ttf', '遊び方.pdf')
 $required = @('TakeTaiko.exe', 'bass.dll', 'raylib.dll', 'Assets/Fonts/NotoSansJP-Regular.ttf')
+$eos = @('EOSSDK-Win64-Shipping.dll', 'xaudio2_9redist.dll')
+if ($eos | Where-Object { Test-Path -LiteralPath (Join-Path $publishPath $_) -PathType Leaf }) {
+    $files += $eos
+    $required += $eos
+}
 foreach ($name in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $publishPath $name) -PathType Leaf)) {
         throw "発行フォルダーに $name がありません。"

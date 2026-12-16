@@ -5,18 +5,12 @@ namespace TakeTaikoSimulator.Scenes;
 
 internal sealed record DuelRoom(Uri Server, string Key)
 {
-    public static DuelRoom? Read()
+    public static DuelRoom? FromPassphrase(Uri server, string passphrase)
     {
-        try
-        {
-            var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "online.txt"));
-            if (lines.Length != 2 || lines[1].Trim().Length < 8 ||
-                !Uri.TryCreate(lines[0].Trim(), UriKind.Absolute, out var uri) ||
-                !(uri.Scheme == "https" || uri.Scheme == "http" && uri.IsLoopback)) return null;
-            return new(new Uri(uri, "/duel/v1"),
-                Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(lines[1].Trim()))));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        string key = passphrase.Trim();
+        if (key.Length < 8) return null;
+        return new(new Uri(server, "/duel/v1"),
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))));
     }
 }
 
