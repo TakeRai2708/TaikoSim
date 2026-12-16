@@ -4,6 +4,7 @@ using TakeTaikoSimulator.Charts;
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.Input;
 using TakeTaikoSimulator.UI;
+using TakeTaikoSimulator.Scenes;
 
 namespace TakeTaikoSimulator.Online;
 
@@ -22,11 +23,13 @@ internal sealed class RoomPanel
     Task<Action>? pending;
     long next;
     public bool Open { get; private set; }
+    public DuelRoom? Duel { get; private set; }
     public bool Member => page == Page.Inside;
 
     public void Show()
     {
         Open = true;
+        Duel = null;
         if (Member) return;
         try
         {
@@ -68,9 +71,10 @@ internal sealed class RoomPanel
 
     public void Back()
     {
-        if (pending != null) return;
+        if (pending != null && page != Page.Home) return;
         if (page is Page.Join or Page.Create) Form(Page.Home);
-        else Open = false;
+        else if (!Member) Open = false;
+        else message = client!.Host ? "ルームを終了するには「解散」を押してください" : "「退出」でルームを抜けます";
     }
 
     public void Exit()
@@ -163,16 +167,36 @@ internal sealed class RoomPanel
         Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(0, 0, 0, 170));
         Raylib.DrawRectangle(470, 142, 980, 796, new Color(16, 28, 49, 252));
         Label(page switch { Page.Create => "ルームを作る", Page.Join => "ルームに参加",
-            Page.Inside => $"{client!.Name}　{count} / 8", _ => "オンラインルーム" }, 190, 44);
-        Label(page == Page.Home && EosLogin.Status.Length > 0 ? EosLogin.Status : message, 770, 26);
+            Page.Inside => $"{client!.Name}　{count} / 8", _ => "オンライン" }, 190, 44);
+        Label(message, 770, 26);
         if (page == Page.Home)
         {
+            if (EosLogin.Status.Length > 0) Label(EosLogin.Status, 900, 22);
             FontManager.Draw("初回は端末IDでゲストを作成", 816, 851, 19, Color.LightGray);
             if (Gui.Button(new(1090, 834, 290, 58), "EOSログイン確認")) EosLogin.Start();
         }
-        if (pending != null) { Label("通信中…", 840); return; }
-        if (Gui.Button(new(540, 834, 260, 58), Member ? "選曲に戻る" : "戻る")) { Back(); return; }
-        if (client == null) return;
+        if (!Member && Gui.Button(new(540, 834, 260, 58), "戻る")) { Back(); return; }
+        if (pending != null) { Label("通信中…", 370); return; }
+        if (Member && client!.Host && Gui.Button(new(540, 834, 310, 58), "曲を選ぶ"))
+        {
+            Open = false;
+            return;
+        }
+        if (page == Page.Home && Gui.Button(new(1090, 180, 290, 62), "1対1対戦"))
+        {
+            Duel = DuelRoom.Read();
+            if (Duel != null) Open = false;
+            else message = "online.txt にサーバーURLと8文字以上の合言葉を設定してください";
+            return;
+        }
+        if (client == null)
+        {
+            Label("ルーム作成・参加にはサーバー設定が必要です", 340);
+            Label("TakeTaiko.exe と同じ場所に online.txt を作成してください。", 420, 26);
+            Label("1行目にサーバーURL、1対1対戦は2行目に合言葉を入力します。", 470, 26);
+            Label("EOSログイン確認はこのまま利用できます。", 550, 26);
+            return;
+        }
         if (page == Page.Home)
         {
             if (Gui.PrimaryButton(new(540, 275, 400, 64), "ルームを作る")) Form(Page.Create);
@@ -227,7 +251,7 @@ internal sealed class RoomPanel
                 });
             if (client.Host)
             {
-                Label(song == null ? "選曲に戻って配布する曲にカーソルを合わせてください" : $"{genre}　{song.Title}", 460);
+                Label(song == null ? "「曲を選ぶ」で曲を決定してください" : $"{genre}　{song.Title}", 460);
                 Label("配布許可のある曲だけを共有してください", 530, 26);
                 if (song != null && Gui.PrimaryButton(new(540, 608, 540, 64), "選択曲を配布"))
                     Run(async () =>

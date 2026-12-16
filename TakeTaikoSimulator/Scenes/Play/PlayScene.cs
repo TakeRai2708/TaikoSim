@@ -1851,6 +1851,7 @@ namespace TakeTaikoSimulator.Scenes
                 dan.Quit = true;
                 SceneManager.Simple(new DanSelectScene());
             }
+            else if (Room != null) SceneManager.Simple(new OnlineScene());
             else if (returnToSelect) SceneManager.Simple(new SongSelectScene(training: isTraining, afterPlay: true));
             else SceneManager.Simple(new ModeSelectScene());
         }

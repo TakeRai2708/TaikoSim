@@ -187,9 +187,10 @@ namespace TakeTaikoSimulator.Scenes
         private static readonly Rectangle SearchBox = new Rectangle(410, 330, 1100, 60);
         private const float SearchTextX = 430, SearchTextY = 345, SearchFontSize = 28;
         private const int SearchMaxLength = 40;
-        private readonly Online.RoomPanel rooms = new();
-        public override bool IsWaitingKey => rooms.Open || searchFocused || join.Naming;
-        public override bool CanOpenSettings => !rooms.Open && !join.Naming && !join.Busy;
+        internal OnlineScene? Sharing { get; init; }
+        internal DuelRoom? Duel { get; init; }
+        public override bool IsWaitingKey => searchFocused || join.Naming;
+        public override bool CanOpenSettings => !join.Naming && !join.Busy;
         // 2人目の途中参加（データ選択 → 通信中 → 完了）。曲の一覧・ジャンルの一覧にいるときだけ、まだ使っていない方のキーのドンで開く
         //   難易度選択では入れない（11/12 たけらい ④A）。特訓モードは1人用なので入れない
         private readonly PlayerJoin join = new();
@@ -357,7 +358,6 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Exit()
         {
-            rooms.Exit();
             chara.Dispose();
             MenuVoice.StopLoop();
             MenuVoice.CancelPending();
@@ -649,8 +649,8 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Update(float dt)
         {
-            rooms.Update();
-            if (rooms.Open) { preview.Update(dt); return; }
+            Sharing?.UpdatePicker();
+            if (SceneManager.IsBlocking) return;
             chara.Update(dt);
             guideClock += dt;
             markerBounce += dt;
@@ -793,7 +793,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // 2人目の途中参加：まだ使っていない方のキーのドン
             //   曲が1曲も無いときは入らない（11/26 たけらい「曲入れてない状態でどん、カッ押したら名前決める画面が出てくる」）
-            if (!training && afterBlink == null && SongList.Categories.Count > 0 && PlayerJoin.NewPlayerPressed)
+            if (Sharing == null && Duel == null && !training && afterBlink == null && SongList.Categories.Count > 0 && PlayerJoin.NewPlayerPressed)
             {
                 join.OpenForNewPlayer();
                 return;
@@ -1064,7 +1064,6 @@ namespace TakeTaikoSimulator.Scenes
         // Esc：オプション → 難易度 → 曲の一覧 → ジャンルの一覧 → モード選択 の順に1つ戻る
         public override void OnBack()
         {
-            if (rooms.Open) { rooms.Back(); return; }
             if (join.Active) { join.Back(); return; }
             if (danPick) { danPick = false; MenuSounds.Cancel(); return; }
             if (returnTime >= 0f) return;
@@ -1089,12 +1088,15 @@ namespace TakeTaikoSimulator.Scenes
             }
             if (inSongs) { if (!list.Deciding) { MenuSounds.Cancel(); CloseGenre(); } return; }
             MenuSounds.Cancel();
-            SceneManager.ToModeFromSongSelect(new ModeSelectScene());
+            if (Sharing != null) Sharing.ReturnFromPicker();
+            else if (Duel != null) SceneManager.Simple(new OnlineScene());
+            else SceneManager.ToModeFromSongSelect(new ModeSelectScene());
         }
 
         // .tja がドロップされたら、テスト用に譜面を流す
         public override void OnFilesDropped(string[] paths)
         {
+            if (Sharing != null || Duel != null) return;
             string? tja = paths.FirstOrDefault(PlayScene.IsTja);
             if (tja != null) SceneManager.ChangeScene(training ? new TrainingScene(tja) : new PlayScene(tja));
         }
@@ -1134,6 +1136,11 @@ namespace TakeTaikoSimulator.Scenes
         private void OpenDifficulty(Item item)
         {
             SongEntry song = item.Song!;
+            if (Sharing != null)
+            {
+                Sharing.ReturnFromPicker(song, item.Category);
+                return;
+            }
             if (!training && LocalSession.Count == 2)
             {
                 leavingForDifficulty = true;
@@ -1145,7 +1152,6 @@ namespace TakeTaikoSimulator.Scenes
             diffColor = item.Color;
             diffType = BarType(item);
             diffItem = item;
-            onlineRoom = null;
             diffOpen = true;
             diffTime = 0f;
             diffDecideTime = -1f;
@@ -1183,20 +1189,10 @@ namespace TakeTaikoSimulator.Scenes
             list.CollapseAfterDifficulty();
         }
 
-        private DuelRoom? onlineRoom;
-
         private void UpdateDifficulty()
         {
             // 裏おに⇔おにのアニメ中は、終わるまで何も受け付けない(TaikøNauts と同じ)
             if (uraFlipTime >= 0f) return;
-
-            if (!training && Raylib.IsKeyPressed(KeyboardKey.F6))
-            {
-                if (onlineRoom != null) onlineRoom = null;
-                else if ((onlineRoom = DuelRoom.Read()) == null)
-                    ShowToast("online.txt にサーバーURLと8文字以上の合言葉を設定してください");
-                return;
-            }
 
             // F2：オプション
             if (InputManager.IsSystemPressed(SystemAction.QuickOption))
@@ -1356,7 +1352,7 @@ namespace TakeTaikoSimulator.Scenes
             }
             // 曲の読み込み画面(虹色の幕)をはさんで演奏へ。読み込みは幕が閉じてから
             Scene target = training ? new TrainingScene(diffSong.TjaPath, type)
-                : new PlayScene(diffSong.TjaPath, type, returnToSelect: true) { Room = onlineRoom };
+                : new PlayScene(diffSong.TjaPath, type, returnToSelect: true) { Room = Duel };
             SceneManager.ToPlayWithLoading(target, diffSong.Title, diffSong.Subtitle, wait);
         }
 
@@ -1607,14 +1603,6 @@ namespace TakeTaikoSimulator.Scenes
         {
             Gui.BeginFrame();
             active = !Game.IsSettingsOpen;
-            if (rooms.Open)
-            {
-                var item = CurrentItem;
-                var category = item?.Category;
-                string genre = string.IsNullOrWhiteSpace(category?.Genre) ? category?.Title ?? "その他" : category.Genre;
-                rooms.Draw(item?.Song, genre);
-                return;
-            }
             if (!active || options.IsOpen || searchFocused || join.Active) Gui.SetClip(NoClickArea);
             else Gui.ResetClip();
 
@@ -1659,15 +1647,14 @@ namespace TakeTaikoSimulator.Scenes
             // 操作説明は出さない。入力値のエラーは引き続き知らせる。
             if (options.IsOpen && options.ErrorMessage is string error)
                 Text(error, 44, 1037, 24, ErrorColor);
-            if (diffOpen && !training && !options.IsOpen)
-                DuelBanner.Draw(onlineRoom == null ? "F6　オンライン対戦" : "対戦 ON　通常速度・手動演奏　F6 解除");
+            if (!options.IsOpen && !searchFocused)
+            {
+                if (Sharing != null) DuelBanner.Draw("曲を選んで決定　Esc 戻る");
+                else if (Duel != null) DuelBanner.Draw("オンライン 1対1対戦　通常速度・手動演奏");
+            }
             if (toastTimer > 0f) DrawToast();
             if (searchFocused) DrawSearchBox();
             join.Draw(active);
-            if (active && !training && !diffOpen && !options.IsOpen && !join.Active && !searchFocused
-                && !SongList.IsScanning && !list.Deciding && LocalSession.Count == 1
-                && Gui.Button(new(800, 18, 320, 58), rooms.Member ? "ルームに戻る" : "オンラインルーム"))
-                rooms.Show();
         }
 
         private void DrawHeader()

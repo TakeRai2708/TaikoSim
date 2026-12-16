@@ -255,7 +255,8 @@ namespace TakeTaikoSimulator.Scenes
         private void GoBack()
         {
             bgm?.Stop();
-            if (returnToSelect) SceneManager.AfterResult(new SongSelectScene(afterPlay: true));
+            if (Duel != null) SceneManager.AfterResult(new OnlineScene());
+            else if (returnToSelect) SceneManager.AfterResult(new SongSelectScene(afterPlay: true));
             else SceneManager.AfterResult(new ModeSelectScene());
         }
 
