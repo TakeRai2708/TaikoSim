@@ -1,7 +1,9 @@
 using TakeTaikoSimulator.Scenes;
 using System.Security.Cryptography;
+using System.Text;
+using TakeTaikoSimulator.Online;
 
-DuelRoom Room() => new(new Uri("http://127.0.0.1:5189/duel/v1"),
+DuelRoom Room() => new(new Uri("http://127.0.0.1:5189/duel/v2"),
     Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
 OnlineDuel Join(DuelRoom room, int course = 3) => new(room, typeof(Program).Assembly.Location, course);
 async Task Expect(OnlineDuel client, string message)
@@ -19,7 +21,7 @@ if (DuelRoom.FromPassphrase(endpoint, " 1234567 ") != null) throw new Exception(
 var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 var room = DuelRoom.FromPassphrase(endpoint, secret) ?? throw new Exception("passphrase");
 if (room != DuelRoom.FromPassphrase(endpoint, $" {secret} ") ||
-    room == DuelRoom.FromPassphrase(endpoint, secret + "a") || room.Server.AbsolutePath != "/duel/v1")
+    room == DuelRoom.FromPassphrase(endpoint, secret + "a") || room.Server.AbsolutePath != "/duel/v2")
     throw new Exception("duel routing");
 var a = Join(room);
 await Expect(a, "待って");
@@ -32,6 +34,11 @@ await Expect(a, "相手 0");
 if (!a.Started || !b.Started) throw new Exception("late start");
 a.Report(123);
 await Expect(b, "相手 123");
+// 12/16 C：ゲージ・コンボ・良可不可も相手に届く
+a.Report(new MatchStats(456, 87, 12, 10, 2, 1));
+await Expect(b, "相手 456");
+var seen = b.Rivals.Single().Stats;
+if (seen != new MatchStats(456, 87, 12, 10, 2, 1)) throw new Exception($"rival stats {seen}");
 a.Finish(200);
 await Expect(a, "集計中");
 b.Finish(100);
@@ -55,4 +62,31 @@ a.Finish(300);
 b.Finish(300);
 await Expect(a, "引き分け");
 await Expect(b, "引き分け");
-Console.WriteLine("PASS: matching, countdown, live scores, win/loss, disconnect, draw");
+
+// 12/16：古い版のゲーム（/duel/v1・点数だけ）も、今までどおり使える
+using (var http = new HttpClient())
+{
+    string key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    string chart = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    async Task<string> V1(string player, string match, long score, string action)
+    {
+        var response = await http.PostAsync("http://127.0.0.1:5189/duel/v1",
+            new StringContent($"{key} {player} {chart} {match} {score} {action}"));
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync();
+    }
+    string p1 = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    string p2 = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    if (!(await V1(p1, "-", 0, "play")).EndsWith(" wait")) throw new Exception("v1 wait");
+    var reply = (await V1(p2, "-", 0, "play")).Split(' ');
+    if (reply.Length != 4 || reply[2] != "0") throw new Exception("v1 reply " + string.Join(' ', reply));
+}
+
+// 12/16 直し1：つながらなくても、すぐには中止しない（やり直してから、6秒で中止）
+var offline = new OnlineDuel(new DuelRoom(new Uri("http://127.0.0.1:9/duel/v2"), Convert.ToHexString(RandomNumberGenerator.GetBytes(32))),
+    typeof(Program).Assembly.Location, 3);
+var watch = System.Diagnostics.Stopwatch.StartNew();
+await Expect(offline, "不安定");
+for (int i = 0; i < 200 && !offline.Status.Contains("対戦中止"); i++) await Task.Delay(50);
+if (!offline.Status.Contains("対戦中止") || watch.ElapsedMilliseconds < 5500) throw new Exception($"retry {watch.ElapsedMilliseconds} {offline.Status}");
+Console.WriteLine("PASS: matching, countdown, live scores, rival stats, win/loss, disconnect, draw, v1 compatibility, retry");

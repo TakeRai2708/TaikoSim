@@ -17,6 +17,9 @@ internal static class EosLogin
     static bool loggedIn;
     static long deadline;
     static int attempt;
+    // 12/16：Tick でエラーになって終了処理（Shutdown）をしたあとは、同じ起動の中では初期化し直せない
+    //   （EOS の SDK は一度 Shutdown すると Initialize できない、という仕様の記憶にもとづく。未確認）。再起動を案内する
+    static bool halted;
 
     static void Finish(string message, bool success = false)
     {
@@ -65,12 +68,25 @@ internal static class EosLogin
     }
 #endif
 
+    // この版に EOS が入っているか（入っていなければ、オンライン画面に EOS の文を出さない。12/16）
+    public static bool Available
+    {
+        get
+        {
+#if TAKE_EOS
+            return true;
+#else
+            return false;
+#endif
+        }
+    }
+
     public static bool CanRetry
     {
         get
         {
 #if TAKE_EOS
-            return !loggedIn && deadline == 0;
+            return !loggedIn && deadline == 0 && !halted;
 #else
             return false;
 #endif
@@ -81,6 +97,11 @@ internal static class EosLogin
     {
 #if TAKE_EOS
         if (loggedIn || deadline != 0) return;
+        if (halted)
+        {
+            Status = "EOS でエラーが起きました。使うにはゲームを再起動してください";
+            return;
+        }
         try
         {
             if (!Prepare()) return;
@@ -123,7 +144,8 @@ internal static class EosLogin
         }
         catch (Exception e) { Finish($"EOS 起動エラー　{e.GetType().Name}"); }
 #else
-        Status = "EOS SDK を配置してリビルドしてください";
+        // EOS なしの版では何も出さない（ルーム・対戦は EOS なしで使える）
+        Status = "";
 #endif
     }
 
@@ -138,8 +160,9 @@ internal static class EosLogin
         }
         catch (Exception e)
         {
-            Finish($"EOS 通信エラー　{e.GetType().Name}");
+            Finish($"EOS 通信エラー（{e.GetType().Name}）。使うにはゲームを再起動してください");
             Shutdown();
+            halted = true;
         }
 #endif
     }

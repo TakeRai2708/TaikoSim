@@ -2,7 +2,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PublishDirectory,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    # EOS の DLL を ZIP に入れる。12/16：EOS を実際に使う機能ができるまでは付けない
+    #   （入れると、その前の版の更新機能が「配布対象外のファイル」で止まる。tools/eos/README.md）
+    [switch]$IncludeEos
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,9 +19,12 @@ $files = @('TakeTaiko.exe', 'bass.dll', 'bassmix.dll', 'basswasapi.dll', 'bassas
     'THIRD-PARTY-NOTICES.txt', 'Assets/Fonts/NotoSansJP-Regular.ttf', '遊び方.pdf')
 $required = @('TakeTaiko.exe', 'bass.dll', 'raylib.dll', 'Assets/Fonts/NotoSansJP-Regular.ttf')
 $eos = @('EOSSDK-Win64-Shipping.dll', 'xaudio2_9redist.dll')
-if ($eos | Where-Object { Test-Path -LiteralPath (Join-Path $publishPath $_) -PathType Leaf }) {
+$hasEos = [bool]($eos | Where-Object { Test-Path -LiteralPath (Join-Path $publishPath $_) -PathType Leaf })
+if ($IncludeEos) {
     $files += $eos
     $required += $eos
+} elseif ($hasEos) {
+    throw 'EOS 入りで発行されています。EOS を同梱するなら -IncludeEos を付けてください。同梱しないなら -p:EnableEosSdk=false で発行し直してください。'
 }
 foreach ($name in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $publishPath $name) -PathType Leaf)) {

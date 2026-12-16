@@ -182,8 +182,8 @@ internal sealed class RoomPanel
         }
         if (client == null)
         {
-            Label("EOSのログイン状態は画面下部に表示されます。", 400);
-            Label("現在のルーム・対戦には別途サーバー接続が必要です。", 470, 26);
+            if (EosLogin.Available) Label("EOSのログイン状態は画面下部に表示されます。", 400);
+            Label("ルーム・対戦には中継サーバーの設定が必要です。", 470, 26);
             return;
         }
         if (page == Page.Match)
@@ -278,7 +278,13 @@ internal sealed class RoomPanel
                     Run(async () =>
                     {
                         if (SharedSong.Owned(library, offer)) return () => message = "すでに持っている曲です";
-                        byte[] data = await client.Download(digest);
+                        byte[] data;
+                        try { data = await client.Download(digest); }
+                        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                        {
+                            // 12/16：押す直前にホストが別の曲を配った（サーバーの曲が変わっていた）。すぐ表示を更新する
+                            return () => { next = 0; message = "配布される曲が変わりました。表示が変わってから、もう一度押してください"; };
+                        }
                         if (!SharedSong.Describe(data).SequenceEqual(offer)) throw new InvalidDataException();
                         bool saved = SharedSong.Save(root, library, data, digest);
                         return () =>
