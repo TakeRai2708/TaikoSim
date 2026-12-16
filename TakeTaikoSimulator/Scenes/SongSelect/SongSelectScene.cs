@@ -1140,6 +1140,7 @@ namespace TakeTaikoSimulator.Scenes
             diffColor = item.Color;
             diffType = BarType(item);
             diffItem = item;
+            onlineRoom = null;
             diffOpen = true;
             diffTime = 0f;
             diffDecideTime = -1f;
@@ -1177,10 +1178,20 @@ namespace TakeTaikoSimulator.Scenes
             list.CollapseAfterDifficulty();
         }
 
+        private DuelRoom? onlineRoom;
+
         private void UpdateDifficulty()
         {
             // 裏おに⇔おにのアニメ中は、終わるまで何も受け付けない(TaikøNauts と同じ)
             if (uraFlipTime >= 0f) return;
+
+            if (!training && Raylib.IsKeyPressed(KeyboardKey.F6))
+            {
+                if (onlineRoom != null) onlineRoom = null;
+                else if ((onlineRoom = DuelRoom.Read()) == null)
+                    ShowToast("online.txt にサーバーURLと8文字以上の合言葉を設定してください");
+                return;
+            }
 
             // F2：オプション
             if (InputManager.IsSystemPressed(SystemAction.QuickOption))
@@ -1340,7 +1351,7 @@ namespace TakeTaikoSimulator.Scenes
             }
             // 曲の読み込み画面(虹色の幕)をはさんで演奏へ。読み込みは幕が閉じてから
             Scene target = training ? new TrainingScene(diffSong.TjaPath, type)
-                : new PlayScene(diffSong.TjaPath, type, returnToSelect: true);
+                : new PlayScene(diffSong.TjaPath, type, returnToSelect: true) { Room = onlineRoom };
             SceneManager.ToPlayWithLoading(target, diffSong.Title, diffSong.Subtitle, wait);
         }
 
@@ -1635,6 +1646,8 @@ namespace TakeTaikoSimulator.Scenes
             // 操作説明は出さない。入力値のエラーは引き続き知らせる。
             if (options.IsOpen && options.ErrorMessage is string error)
                 Text(error, 44, 1037, 24, ErrorColor);
+            if (diffOpen && !training && !options.IsOpen)
+                DuelBanner.Draw(onlineRoom == null ? "F6　オンライン対戦" : "対戦 ON　通常速度・手動演奏　F6 解除");
             if (toastTimer > 0f) DrawToast();
             if (searchFocused) DrawSearchBox();
             join.Draw(active);

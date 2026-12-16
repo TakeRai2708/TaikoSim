@@ -77,6 +77,9 @@ namespace TakeTaikoSimulator.Scenes
         private string path;   // 段位道場では、曲が変わると入れかわる
 
         // 遊ぶ難易度(null なら おに → 裏 → … の順で自動で選ぶ)
+        internal DuelRoom? Room { get; init; }
+        private OnlineDuel? duel;
+        private bool sentResult;
         private CourseType? courseType;
 
         // Esc で選曲画面に戻るか(false ならモード選択に戻る)
@@ -474,10 +477,10 @@ namespace TakeTaikoSimulator.Scenes
         public override void Enter()
         {
             CharaBaker.Paused = true;   // 演奏中は、どんちゃんを焼き直さない（Graphics/CharaCache.cs）
-            autoPlay = ConfigManager.Game.AutoPlay; // 演奏開始時の選択を固定する。
+            autoPlay = Room == null && ConfigManager.Game.AutoPlay; // 演奏開始時の選択を固定する。
             autoRollPerSecond = ConfigManager.Game.AutoRollPerSecond;
             hiSpeed = ConfigManager.Game.HiSpeed > 0f ? ConfigManager.Game.HiSpeed : 1f;
-            playSpeed = isTraining || localPlay || dan != null ? 1.0 : ConfigManager.Game.PlaySpeed;
+            playSpeed = Room != null || isTraining || localPlay || dan != null ? 1.0 : ConfigManager.Game.PlaySpeed;
             // 何曲目かを数える（やりなおしでは数えない。Enter は曲ごとに1回）。段位・特訓は数えない
             if (!isTraining && dan == null) LocalSession.SongsPlayed++;
             if (dan == null) PlayBackground.Randomize(); // 背景は曲ごとにランダム（やりなおしでは変えない）
@@ -542,7 +545,7 @@ namespace TakeTaikoSimulator.Scenes
                     : chart.GetPreferredCourse();
                 if (course == null) error = "譜面（#START〜#END）が見つかりませんでした";
                 // 演奏オプションの あべこべ・ランダム（譜面は読むたびに新しく作るので、ここで書きかえてよい）
-                else NoteOptions.Apply(course, ConfigManager.Game.Abekobe, ConfigManager.Game.Random, noteRandom);
+                else if (Room == null) NoteOptions.Apply(course, ConfigManager.Game.Abekobe, ConfigManager.Game.Random, noteRandom);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -553,6 +556,7 @@ namespace TakeTaikoSimulator.Scenes
         // 画面から出るとき：曲と効果音を片付ける
         public override void Exit()
         {
+            if (!sentResult) duel?.Leave();
             CharaBaker.Paused = false;
             // 演奏画面から離れたら必ずWindowsフックを解除する。
             windowsInput.Dispose();
@@ -797,6 +801,12 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Update(float dt)
         {
+            if (Room != null && course != null)
+            {
+                duel ??= new OnlineDuel(Room, path, (int)course.Type);
+                if (!duel.Started) return;
+                duel.Report(stats.Score);
+            }
             if (isTraining && UpdateTrainingControls(dt))
             {
                 // 一時停止・曲末では時計と判定を進めず、見た目だけ通常演奏と同じ処理で動かす。
@@ -815,7 +825,7 @@ namespace TakeTaikoSimulator.Scenes
             danShutter?.Update(dt);
             danBackgroundTime += dt;
             // クイックリスタート(F5)で最初から（段位道場のときは、段位の1曲目から）
-            if (!localPlay && InputManager.IsSystemPressed(SystemAction.QuickRestart))
+            if (Room == null && !localPlay && InputManager.IsSystemPressed(SystemAction.QuickRestart))
             {
                 if (dan != null) RetryDan();
                 else RestartFromBeginning();
@@ -1001,7 +1011,9 @@ namespace TakeTaikoSimulator.Scenes
                 data.RecordUpdate = SongHistory.SaveRecord(SongHistory.KeyFor(path), course.Type,
                     clear, stats.Score, stats.ScoreRank + 1);
             }
-            SceneManager.ChangeScene(new ResultScene(data, returnToSelect));
+            duel?.Finish(stats.Score);
+            sentResult = true;
+            SceneManager.ChangeScene(new ResultScene(data, returnToSelect) { Duel = duel });
         }
 
         // 段位道場：今の曲の成績を DanPlay に入れる(条件パネルが今の数を出せるように、毎フレーム)
@@ -1826,7 +1838,7 @@ namespace TakeTaikoSimulator.Scenes
         // Esc：ふつうの演奏・段位では、まず一時停止のメニューを開く（Scenes/Play/PlayPause.cs）
         public override void OnBack()
         {
-            if (HandlePauseBack()) return;
+            if (Room == null && HandlePauseBack()) return;
             QuitPlay();
         }
 
@@ -2029,6 +2041,7 @@ namespace TakeTaikoSimulator.Scenes
             if ((autoPlay || SongHistory.IsGuest) && !isTraining && !localPlay)
                 InfoBar.Draw(InfoBar.PlayX, InfoBar.PlayY, InfoBar.NotSavedText, InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));
 
+            if (duel != null) DuelBanner.Draw(duel.Status + (duel.Started ? "" : "　Esc 戻る"));
             DrawPause();   // 一時停止のメニュー・再開のカウント（いちばん上に）
 
             // 演奏が終わって次の画面へ行く前に、だんだん暗くする
