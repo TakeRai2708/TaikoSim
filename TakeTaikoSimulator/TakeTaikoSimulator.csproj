@@ -110,6 +110,7 @@
 	<PropertyGroup>
 		<EosRoot Condition="'$(EosRoot)' == ''">$(MSBuildThisFileDirectory)../External/EOS</EosRoot>
 		<EnableEosSdk Condition="'$(EnableEosSdk)' == '' and (Exists('$(EosRoot)/Source') or Exists('$(EosRoot)/Bin'))">true</EnableEosSdk>
+		<DefineConstants Condition="'$(EnableEosSdk)' == 'true'">$(DefineConstants);TAKE_EOS</DefineConstants>
 	</PropertyGroup>
 	<ItemGroup Condition="'$(EnableEosSdk)' == 'true'">
 		<ProjectReference Include="../tools/eos/EosSdk.csproj" />

@@ -164,7 +164,12 @@ internal sealed class RoomPanel
         Raylib.DrawRectangle(470, 142, 980, 796, new Color(16, 28, 49, 252));
         Label(page switch { Page.Create => "ルームを作る", Page.Join => "ルームに参加",
             Page.Inside => $"{client!.Name}　{count} / 8", _ => "オンラインルーム" }, 190, 44);
-        Label(message, 770, 26);
+        Label(page == Page.Home && EosLogin.Status.Length > 0 ? EosLogin.Status : message, 770, 26);
+        if (page == Page.Home)
+        {
+            FontManager.Draw("初回は端末IDでゲストを作成", 816, 851, 19, Color.LightGray);
+            if (Gui.Button(new(1090, 834, 290, 58), "EOSログイン確認")) EosLogin.Start();
+        }
         if (pending != null) { Label("通信中…", 840); return; }
         if (Gui.Button(new(540, 834, 260, 58), Member ? "選曲に戻る" : "戻る")) { Back(); return; }
         if (client == null) return;
