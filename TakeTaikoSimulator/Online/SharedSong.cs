@@ -64,7 +64,10 @@ internal static class SharedSong
         return [chart.Length.ToString(), Hash(chart), Convert.ToHexString(SHA256.HashData(audio)), $"{genre}　{title}"];
     }
 
-    public static bool Owned(IEnumerable<string> library, string[] info)
+    public static bool Owned(IEnumerable<string> library, string[] info) => Find(library, info) != null;
+
+    // 配布の情報（Describe の4つ）と同じ譜面・音源を持っていれば、その TJA の場所。無ければ null（12/16 A：みんなで演奏で使う）
+    public static string? Find(IEnumerable<string> library, string[] info)
     {
         if (info.Length != 4 || !int.TryParse(info[0], out int length) || length is <= 0 or > ChartLimit)
             throw new InvalidDataException();
@@ -76,11 +79,11 @@ internal static class SharedSong
                 if (!file.Exists || file.Length != length) continue;
                 byte[] chart = Read(path, ChartLimit);
                 if (Hash(chart) != info[1]) continue;
-                if (Hash(Read(Path.Combine(file.DirectoryName!, Wave(chart)), AudioLimit)) == info[2]) return true;
+                if (Hash(Read(Path.Combine(file.DirectoryName!, Wave(chart)), AudioLimit)) == info[2]) return path;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }
         }
-        return false;
+        return null;
     }
 
     static string Category(string root, string genre)

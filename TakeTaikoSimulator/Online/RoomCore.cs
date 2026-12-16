@@ -1,0 +1,249 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace TakeTaikoSimulator.Online;
+
+// ルームの処理の本体（12/16 B：HTTP から切り離した）
+//   今は tools/duel-server（中継サーバー）がこれを使う。EOS を使うときは、ホストの PC の中でこれを動かして、
+//   ほかの人の要求を P2P で受けて答える（docs: tools/eos/ROOMS-ON-EOS.md）。どちらも同じ答えになる。
+//   1つのインスタンスの中は lock で守るので、どのスレッドから呼んでもよい。
+//
+// 要求は (op, arg, key, value) の4つの文字列。答えは状態コード（HTTP と同じ番号）と中身のバイト列。
+//   list / create / join / invite / status / download / leave：ルームと曲の配布（12/16 以前と同じ）
+//   match / ready / go / report / drop：みんなで演奏（12/16 A）
+internal sealed class RoomCore
+{
+    public const int SongLimit = 34 * 1024 * 1024;
+    public const long TotalSongLimit = 128L * 1024 * 1024;
+    public const int MaxRooms = 64, MaxMembers = 8;
+    const long MemberTimeoutMs = 90000;
+    // 演奏中に報告が来なくなったら切断あつかいにする時間（1対1対戦のサーバーと同じ8秒）
+    const long PlayerTimeoutMs = 8000;
+    // スタートから演奏開始まで。読み込み画面（虹色の幕）の時間も入るので、1対1対戦（3秒）より長くする
+    const long CountdownMs = 6000;
+
+    readonly Dictionary<string, Room> rooms = new();
+    readonly Func<long> clock;
+
+    public RoomCore(Func<long>? clock = null) => this.clock = clock ?? (() => Environment.TickCount64);
+
+    public readonly record struct Reply(int Status, byte[] Body)
+    {
+        public static Reply Text(string text) => new(200, Encoding.UTF8.GetBytes(text));
+        public static Reply Bytes(byte[] data) => new(200, data);
+        public static readonly Reply Ok = new(200, []), BadRequest = new(400, []), Unauthorized = new(401, []),
+            NotFound = new(404, []), Conflict = new(409, []);
+    }
+
+    static string Token() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+    sealed class Room(string name, string mode, string password)
+    {
+        public readonly string Host = Token(), Id = Token(), Name = name, Mode = mode, Password = password;
+        public readonly Dictionary<string, long> Members = new();
+        public string Invite = "";
+        public byte[]? Song;
+        public string Digest = "", Info = "";
+        public Match? Match;
+        public string Summary => $"{Id} {Members.Count} {Name}";
+        public string Session(string key) => $"{Id}\n{key}\n{Name}\n{Mode}";
+    }
+
+    sealed class Match(string digest)
+    {
+        public readonly string Id = Token(), Digest = digest;
+        public string State = "gathering";   // gathering（難易度を選んで待つ）→ playing → finished
+        public long Start = long.MaxValue;
+        public readonly Dictionary<string, Player> Players = new();
+    }
+
+    sealed class Player(string name, int course, long now)
+    {
+        public readonly string Name = name;
+        public readonly int Course = course;
+        public long Seen = now;
+        public string Stats = "0 0 0 0 0 0";
+        public bool Done, Dropped;
+    }
+
+    void Expire(long now)
+    {
+        foreach (var (id, room) in rooms)
+        {
+            foreach (var (token, seen) in room.Members)
+                if (now - seen > MemberTimeoutMs) room.Members.Remove(token);
+            if (!room.Members.ContainsKey(room.Host)) rooms.Remove(id);
+            else if (room.Match != null) UpdateMatch(room.Match, now);
+        }
+    }
+
+    // 演奏中に報告が来なくなった人を切断にする。全員が終わったら finished
+    static void UpdateMatch(Match match, long now)
+    {
+        if (match.State != "playing") return;
+        foreach (var player in match.Players.Values)
+            if (!player.Done && now >= match.Start && now - player.Seen > PlayerTimeoutMs)
+                player.Done = player.Dropped = true;
+        if (match.Players.Values.All(p => p.Done)) match.State = "finished";
+    }
+
+    public Reply Handle(string op, string arg, string key, string value)
+    {
+        lock (rooms)
+        {
+            long now = clock();
+            Expire(now);
+            return HandleLocked(op, arg, key, value, now);
+        }
+    }
+
+    Reply HandleLocked(string op, string arg, string key, string value, long now)
+    {
+        if (op == "list")
+            return Reply.Text(string.Join("\n", rooms.Values.Where(r => r.Mode == "public").Select(r => r.Summary)));
+        if (op == "create")
+        {
+            if (rooms.Count >= MaxRooms || arg.Trim().Length is < 1 or > 24 || arg.Any(char.IsControl)
+                || key is not ("public" or "password" or "invite")
+                || (key == "password" && value.Length != 64)) return Reply.BadRequest;
+            var created = new Room(arg.Trim(), key, value);
+            created.Members.Add(created.Host, now);
+            rooms.Add(created.Id, created);
+            return Reply.Text(created.Session(created.Host));
+        }
+        if (!rooms.TryGetValue(arg, out var room)) return Reply.NotFound;
+        if (op == "join")
+        {
+            if (room.Members.Count >= MaxMembers) return Reply.Conflict;
+            if (room.Mode == "invite")
+            {
+                if (room.Invite.Length == 0 || !Same(room.Invite, value)) return Reply.Unauthorized;
+                room.Invite = "";
+            }
+            if (room.Mode == "password" && !Same(room.Password, value)) return Reply.Unauthorized;
+            string token = Token();
+            room.Members.Add(token, now);
+            return Reply.Text(room.Session(token));
+        }
+        if (!room.Members.ContainsKey(key)) return Reply.Unauthorized;
+        room.Members[key] = now;
+        bool host = key == room.Host;
+        switch (op)
+        {
+            case "invite" when host && room.Mode == "invite":
+                room.Invite = Token();
+                return Reply.Text(room.Id + "." + room.Invite);
+            case "status":
+                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}");
+            case "download" when room.Song != null && value == room.Digest:
+                return Reply.Bytes(room.Song);
+            case "leave":
+                room.Members.Remove(key);
+                if (room.Match?.Players.TryGetValue(key, out var leaving) == true && !leaving.Done)
+                    leaving.Done = leaving.Dropped = true;
+                if (host) rooms.Remove(arg);
+                return Reply.Ok;
+            case "match" when host:
+                // 配布中の曲で、みんなで演奏する準備を始める（前の演奏の結果は消える）
+                if (room.Song == null || value != room.Digest) return Reply.BadRequest;
+                if (room.Match is { State: "playing" }) return Reply.Conflict;
+                room.Match = new Match(room.Digest);
+                return Reply.Text(room.Match.Id);
+            case "ready":
+                return Ready(room, key, value, now);
+            case "go" when host:
+                if (room.Match is not { State: "gathering" } match || match.Id != value || match.Players.Count == 0)
+                    return Reply.BadRequest;
+                match.State = "playing";
+                match.Start = now + CountdownMs;
+                foreach (var player in match.Players.Values) player.Seen = now;
+                return Reply.Ok;
+            case "report":
+                return Report(room, key, value, now);
+            case "drop":
+                if (room.Match is { } dropping && dropping.Id == value
+                    && dropping.Players.TryGetValue(key, out var quitter) && !quitter.Done)
+                {
+                    quitter.Done = quitter.Dropped = true;
+                    UpdateMatch(dropping, now);
+                }
+                return Reply.Ok;
+            default:
+                return Reply.BadRequest;
+        }
+    }
+
+    // status の4行目：みんなで演奏の様子「ID 状態 参加人数 自分が参加しているか」。無ければ空
+    static string MatchLine(Room room, string key) => room.Match is { } m
+        ? $"{m.Id} {m.State} {m.Players.Count} {(m.Players.ContainsKey(key) ? 1 : 0)}"
+        : "";
+
+    // 参加：「ID〈タブ〉難易度（0〜4）〈タブ〉名前（16文字まで）」
+    static Reply Ready(Room room, string key, string value, long now)
+    {
+        var parts = value.Split('\t');
+        if (parts.Length != 3 || room.Match is not { State: "gathering" } match || match.Id != parts[0]
+            || !int.TryParse(parts[1], out int course) || course is < 0 or > 4) return Reply.BadRequest;
+        string name = parts[2].Trim();
+        if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
+        match.Players[key] = new Player(name, course, now);
+        return Reply.Ok;
+    }
+
+    // 演奏中の報告：「ID 終わったか（0/1） 点数 ゲージ コンボ 良 可 不可」
+    //   答え：1行目「状態 開始までのミリ秒」、2行目から自分以外の人「名前〈タブ〉難易度〈タブ〉成績6つ〈タブ〉終わったか〈タブ〉切断か」
+    static Reply Report(Room room, string key, string value, long now)
+    {
+        var parts = value.Split(' ');
+        if (parts.Length != 8 || room.Match is not { } match || match.Id != parts[0]) return Reply.NotFound;
+        if (!match.Players.TryGetValue(key, out var me)) return Reply.NotFound;
+        if (parts[1] is not ("0" or "1") || !MatchStats.TryParse(parts, 2, out MatchStats stats)) return Reply.BadRequest;
+        me.Seen = now;
+        if (match.State == "playing" && now >= match.Start && !me.Done)
+        {
+            me.Stats = stats.ToString();
+            me.Done = parts[1] == "1";
+        }
+        UpdateMatch(match, now);
+        long startIn = match.State == "gathering" ? -1 : match.Start - now;
+        var lines = new List<string> { $"{match.State} {startIn}" };
+        foreach (var (token, player) in match.Players)
+            if (token != key)
+                lines.Add($"{player.Name}\t{player.Course}\t{player.Stats}\t{(player.Done ? 1 : 0)}\t{(player.Dropped ? 1 : 0)}");
+        return Reply.Text(string.Join("\n", lines));
+    }
+
+    // 曲の配布（ホストだけ）。サーバーは本文を読む前に CheckUpload で確かめる（200 なら読んでよい）
+    public int CheckUpload(string id, string token, long length)
+    {
+        lock (rooms)
+        {
+            Expire(clock());
+            if (length is <= 0 or > SongLimit) return 400;
+            if (!rooms.TryGetValue(id, out var room) || room.Host != token) return 401;
+            return rooms.Values.Where(r => r.Id != id).Sum(r => (long)(r.Song?.Length ?? 0)) + length <= TotalSongLimit ? 200 : 409;
+        }
+    }
+
+    public Reply Upload(string id, string token, string info, byte[] data)
+    {
+        if (info.Length is 0 or > 1024 || data.Length is 0 or > SongLimit) return Reply.BadRequest;
+        string hash = Convert.ToHexString(SHA256.HashData(data));
+        lock (rooms)
+        {
+            if (!rooms.TryGetValue(id, out var room)) return Reply.NotFound;
+            if (room.Host != token) return Reply.Unauthorized;
+            if (rooms.Values.Where(r => r.Id != id).Sum(r => (long)(r.Song?.Length ?? 0)) + data.Length > TotalSongLimit)
+                return Reply.Conflict;
+            room.Members[token] = clock();
+            room.Song = data;
+            room.Info = info;
+            room.Digest = hash;
+            return Reply.Text(hash);
+        }
+    }
+
+    // 合言葉・招待コードを、かかる時間で中身を推測されないように比べる
+    static bool Same(string a, string b) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
+}

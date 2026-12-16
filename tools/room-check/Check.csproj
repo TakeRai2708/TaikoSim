@@ -9,5 +9,9 @@
     <Compile Include="../../TakeTaikoSimulator/Online/RoomClient.cs" />
     <Compile Include="../../TakeTaikoSimulator/Online/SharedSong.cs" />
     <Compile Include="../../TakeTaikoSimulator/Charts/ChartText.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/RoomCore.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/MatchStats.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/OnlineMatch.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/RoomMatch.cs" />
   </ItemGroup>
 </Project>

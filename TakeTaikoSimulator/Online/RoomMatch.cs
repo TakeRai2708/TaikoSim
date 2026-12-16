@@ -1,0 +1,125 @@
+using System.Net;
+using TakeTaikoSimulator.Charts;
+using TakeTaikoSimulator.Scenes;
+
+namespace TakeTaikoSimulator.Online;
+
+// ルームのみんなで演奏（12/16 たけらい A：最大8人で同じ曲を同時に演奏して点数を競う。難易度は各自が選ぶ）
+//   通信は裏のタスク。演奏中は 0.2 秒ごとに自分の成績を送り、ほかの人の成績を受け取る（RoomCore の report）
+//   終わったあとも、ルームの画面に戻る（Close）までは3秒ごとに送る（結果画面にいる間にルームから外されないように）
+internal sealed class RoomMatch : IOnlineMatch
+{
+    const long RetryMs = 6000;
+    readonly RoomClient client;
+    readonly string id;
+    readonly Func<Scene> back;
+    readonly object gate = new();
+    MatchStats stats;
+    volatile bool finished, leaving, closed;
+    volatile string status = "接続中";
+    volatile MatchRival[] rivals = [];
+    long start = long.MaxValue;
+
+    public bool Started => Environment.TickCount64 >= Interlocked.Read(ref start);
+    public string Status => status;
+    public IReadOnlyList<MatchRival> Rivals => rivals;
+    public void Report(MatchStats value) { lock (gate) stats = value; }
+    public void Finish(MatchStats value) { Report(value); finished = true; }
+    public void Leave() => leaving = true;
+    public Scene ReturnScene() => back();
+    // ルームの画面に戻ったら、通信をやめる
+    public void Close() => closed = true;
+
+    public RoomMatch(RoomClient client, string id, Func<Scene> back)
+    {
+        this.client = client;
+        this.id = id;
+        this.back = back;
+        _ = Task.Run(Run);
+    }
+
+    void Abort(string reason)
+    {
+        // 開始前なら時計を止めたまま（Esc で戻る）。始まっていたら、手元の演奏はそのまま続けられる
+        if (!Started) Interlocked.Exchange(ref start, long.MaxValue);
+        status = reason;
+    }
+
+    async Task Run()
+    {
+        long lastOk = Environment.TickCount64;
+        while (!closed)
+        {
+            if (leaving)
+            {
+                try { await client.Drop(id); } catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { }
+                return;
+            }
+            bool done = finished;
+            MatchStats mine;
+            lock (gate) mine = stats;
+            string reply;
+            long sent = Environment.TickCount64;
+            try
+            {
+                reply = await client.Report(id, done, mine);
+                lastOk = Environment.TickCount64;
+            }
+            catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized)
+            {
+                Abort("ルームが終わりました（演奏はそのまま続けられます）");
+                return;
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
+            {
+                if (Environment.TickCount64 - lastOk >= RetryMs)
+                {
+                    Abort("通信が切れました（演奏はそのまま続けられます）");
+                    return;
+                }
+                status = "通信が不安定です（再接続中）";
+                await Task.Delay(500);
+                continue;
+            }
+            bool over = Handle(reply, sent, done, mine);
+            await Task.Delay(over ? 3000 : 200);
+        }
+    }
+
+    // 答えを読む。全員が終わっていたら true
+    bool Handle(string reply, long sent, bool done, MatchStats mine)
+    {
+        var lines = reply.Split('\n');
+        var head = lines[0].Split(' ');
+        if (head.Length != 2 || !long.TryParse(head[1], out long startIn))
+        {
+            status = "サーバー応答エラー";
+            return false;
+        }
+        string state = head[0];
+        var list = new List<MatchRival>();
+        foreach (string line in lines.Skip(1))
+        {
+            var parts = line.Split('\t');
+            if (parts.Length != 5 || !int.TryParse(parts[1], out int course)
+                || !MatchStats.TryParse(parts[2].Split(' '), 0, out MatchStats rival)) continue;
+            list.Add(new MatchRival(parts[0], Chart.GetCourseName((CourseType)course), rival, parts[3] == "1", parts[4] == "1"));
+        }
+        rivals = list.ToArray();
+        long now = Environment.TickCount64;
+        if (!Started && state != "gathering" && startIn >= 0 && Interlocked.Read(ref start) == long.MaxValue)
+            Interlocked.Exchange(ref start, sent + (now - sent) / 2 + startIn);
+
+        int total = list.Count + 1;
+        int rank = 1 + list.Count(r => !r.Dropped && r.Stats.Score > mine.Score);
+        status = state switch
+        {
+            "gathering" => "ほかの人を待っています",
+            "finished" => $"{rank}位（{total}人中）　{mine.Score:N0}点",
+            _ when !Started => $"開始まで {Math.Max(1, (startIn + 999) / 1000)} 秒",
+            _ when done => "集計中（ほかの人が終わるのを待っています）",
+            _ => $"今 {rank}位（{total}人中）",
+        };
+        return state == "finished";
+    }
+}

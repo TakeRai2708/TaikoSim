@@ -10,7 +10,10 @@ internal sealed class OnlineScene : Scene
     private readonly RoomPanel panel = new();
     private SongEntry? selected;
     private string genre = "";
-    private bool picking;
+    // 選曲・演奏に出ている間（ルームから抜けない）。戻ってきたら false（12/16：前は選曲のときだけだった）
+    private bool away;
+    // みんなで演奏の通信（戻ってきたら止める）
+    private RoomMatch? active;
 
     public override string? MenuBgmFile => MenuBgm.EntryFile;
     public override bool CanOpenSettings => false;
@@ -18,7 +21,9 @@ internal sealed class OnlineScene : Scene
 
     public override void Enter()
     {
-        picking = false;
+        away = false;
+        active?.Close();
+        active = null;
         EosLogin.Start();
         panel.Show();
         if (!SongList.IsScanned && !SongList.IsScanning) SongList.StartScan();
@@ -27,12 +32,22 @@ internal sealed class OnlineScene : Scene
     public override void Update(float dt)
     {
         panel.Update();
+        // みんなで演奏が始まった：その難易度で演奏画面へ（終わったら、このルームの画面に戻る）
+        if (panel.Launch is var (path, course, match, title) && panel.Client is { } client)
+        {
+            panel.ClearLaunch();
+            active = new RoomMatch(client, match, () => this);
+            away = true;
+            MenuSounds.Don();
+            SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active }, title, "");
+            return;
+        }
         if (panel.Open) return;
         if (panel.Duel != null)
             SceneManager.ToSongSelectFromMode(new SongSelectScene(fromMode: true) { Duel = panel.Duel });
         else if (panel.Member)
         {
-            picking = true;
+            away = true;
             SceneManager.ToSongSelectFromMode(new SongSelectScene(fromMode: true) { Sharing = this });
         }
         else SceneManager.Simple(new ModeSelectScene());
@@ -58,7 +73,7 @@ internal sealed class OnlineScene : Scene
     public override void OnBack() => panel.Back();
     public override void Exit()
     {
-        if (!picking) panel.Exit();
+        if (!away) panel.Exit();
     }
 
     public override void Draw()

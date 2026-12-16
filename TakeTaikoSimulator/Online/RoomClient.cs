@@ -1,35 +1,95 @@
+using System.Net;
 using System.Text;
 
 namespace TakeTaikoSimulator.Online;
 
-internal sealed class RoomClient
+// ルームの通信の窓口（12/16 B）。中身を差し替えても RoomClient・RoomPanel は変わらない
+//   HttpRoomTransport：中継サーバー（tools/duel-server）に HTTPS で送る。今はこれを使う
+//   LocalRoomTransport：同じ PC の RoomCore を直接呼ぶ（テスト用。EOS のホストも同じ形で RoomCore を動かす）
+//   EOS：tools/eos/ROOMS-ON-EOS.md（作りかけ）
+//   失敗は HttpRequestException（StatusCode 付き）で返す。RoomPanel は番号で文を出し分ける
+internal interface IRoomTransport
+{
+    // 1対1対戦に使う中継サーバー（HTTP のときだけ。ほかは null）
+    Uri? Server { get; }
+    Task<byte[]> Send(string op, string arg, string key, string value);
+    Task<string> Upload(string id, string host, string info, byte[] song);
+}
+
+internal sealed class HttpRoomTransport : IRoomTransport
 {
     static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(60), MaxResponseContentBufferSize = 34 * 1024 * 1024
     };
     readonly Uri endpoint;
-    public Uri Server => endpoint;
+    public Uri? Server { get; }
+
+    public HttpRoomTransport(string address)
+    {
+        var uri = new Uri(address);
+        if (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.IsLoopback)) throw new UriFormatException();
+        Server = uri;
+        endpoint = new Uri(uri, "/rooms/v1");
+    }
+
+    public async Task<byte[]> Send(string op, string arg, string key, string value)
+    {
+        using var body = new StringContent(string.Join('\n', op, arg, key, value));
+        using var response = await Http.PostAsync(endpoint, body);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
+    public async Task<string> Upload(string id, string host, string info, byte[] song)
+    {
+        using var content = new ByteArrayContent(song);
+        content.Headers.Add("X-Room", id);
+        content.Headers.Add("X-Song", info);
+        content.Headers.Add("X-Host", host);
+        using var result = await Http.PostAsync(new Uri(endpoint + "/song"), content);
+        result.EnsureSuccessStatusCode();
+        return await result.Content.ReadAsStringAsync();
+    }
+}
+
+internal sealed class LocalRoomTransport(RoomCore core) : IRoomTransport
+{
+    public Uri? Server => null;
+
+    static byte[] Check(RoomCore.Reply reply) => reply.Status == 200 ? reply.Body
+        : throw new HttpRequestException($"Room {reply.Status}", null, (HttpStatusCode)reply.Status);
+
+    public Task<byte[]> Send(string op, string arg, string key, string value) =>
+        Task.FromResult(Check(core.Handle(op, arg, key, value)));
+
+    public Task<string> Upload(string id, string host, string info, byte[] song)
+    {
+        int check = core.CheckUpload(id, host, song.Length);
+        if (check != 200) throw new HttpRequestException($"Room {check}", null, (HttpStatusCode)check);
+        return Task.FromResult(Encoding.UTF8.GetString(Check(core.Upload(id, host, info, song))));
+    }
+}
+
+internal sealed class RoomClient
+{
+    readonly IRoomTransport transport;
+    public Uri? Server => transport.Server;
     string token = "";
     public string Id { get; private set; } = "";
     public string Name { get; private set; } = "";
     public string Mode { get; private set; } = "";
     public bool Host { get; private set; }
-    public RoomClient(string address)
-    {
-        var uri = new Uri(address);
-        if (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.IsLoopback)) throw new UriFormatException();
-        endpoint = new Uri(uri, "/rooms/v1");
-    }
 
-    async Task<byte[]> Send(string op, string arg, string key, string value)
+    public RoomClient(string address) : this(new HttpRoomTransport(address)) { }
+    public RoomClient(IRoomTransport transport) => this.transport = transport;
+
+    Task<byte[]> Send(string op, string arg, string key, string value)
     {
         string[] fields = [op, arg, key, value];
-        if (fields.Any(f => f.Any(char.IsControl))) throw new InvalidDataException();
-        using var body = new StringContent(string.Join('\n', fields));
-        using var response = await Http.PostAsync(endpoint, body);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsByteArrayAsync();
+        // 改行は区切りに使うので入れない（タブは「みんなで演奏」の参加で区切りに使う）
+        if (fields.Any(f => f.Any(c => char.IsControl(c) && c != '\t'))) throw new InvalidDataException();
+        return transport.Send(op, arg, key, value);
     }
 
     async Task<string> Text(string op, string arg, string key, string value = "") =>
@@ -40,6 +100,24 @@ internal sealed class RoomClient
     public Task<string> Status() => Text("status", Id, token);
     public Task<byte[]> Download(string hash) => Send("download", Id, token, hash);
     public Task Leave() => Text("leave", Id, token);
+
+    // ===== みんなで演奏（12/16 A） =====
+    // ホスト：配布中の曲（digest）で準備を始める。答えは演奏の ID
+    public Task<string> StartMatch(string digest) => Text("match", Id, token, digest);
+    // 参加：難易度（0〜4）と名前（16文字まで。タブ・改行は消す）
+    public Task Ready(string match, int course, string name) => Text("ready", Id, token, $"{match}\t{course}\t{CleanName(name)}");
+    // ホスト：参加した人で始める（3秒後に開始）
+    public Task Go(string match) => Text("go", Id, token, match);
+    public Task<string> Report(string match, bool done, MatchStats stats) =>
+        Text("report", Id, token, $"{match} {(done ? 1 : 0)} {stats}");
+    public Task Drop(string match) => Text("drop", Id, token, match);
+
+    public static string CleanName(string name)
+    {
+        string clean = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (clean.Length == 0) clean = "プレイヤー";
+        return clean.Length > 16 ? clean[..16] : clean;
+    }
 
     static string Password(string value) => SharedSong.Hash(Encoding.UTF8.GetBytes(value));
 
@@ -56,13 +134,7 @@ internal sealed class RoomClient
 
     public async Task Upload(byte[] song)
     {
-        using var content = new ByteArrayContent(song);
-        content.Headers.Add("X-Room", Id);
-        string info = string.Join('\n', SharedSong.Describe(song));
-        content.Headers.Add("X-Song", Convert.ToBase64String(Encoding.UTF8.GetBytes(info)));
-        content.Headers.Add("X-Host", token);
-        using var result = await Http.PostAsync(new Uri(endpoint + "/song"), content);
-        result.EnsureSuccessStatusCode();
-        if (await result.Content.ReadAsStringAsync() != SharedSong.Hash(song)) throw new InvalidDataException();
+        string info = Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join('\n', SharedSong.Describe(song))));
+        if (await transport.Upload(Id, token, info, song) != SharedSong.Hash(song)) throw new InvalidDataException();
     }
 }
