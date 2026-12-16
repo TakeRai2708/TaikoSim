@@ -129,6 +129,10 @@ internal static class EosLogin
                     if (current != attempt) return;
                     if (logged.ResultCode != Result.InvalidUser || logged.ContinuanceToken == null)
                     {
+#if TAKE_EOS_ROOMS
+                        // 12/16 作りかけ：ログインできたら、ルーム用の P2P を開く（Online/EosPacketChannel.cs）
+                        if (logged.ResultCode == Result.Success) EosPacketChannel.Open(platform!, logged.LocalUserId);
+#endif
                         Finish(logged.ResultCode == Result.Success ? "EOS ログイン成功" : $"EOS ログイン失敗　{logged.ResultCode}", logged.ResultCode == Result.Success);
                         return;
                     }
@@ -136,6 +140,10 @@ internal static class EosLogin
                     var user = new CreateUserOptions { ContinuanceToken = logged.ContinuanceToken };
                     connect.CreateUser(ref user, null, (ref CreateUserCallbackInfo registered) =>
                     {
+#if TAKE_EOS_ROOMS
+                        if (current == attempt && registered.ResultCode == Result.Success)
+                            EosPacketChannel.Open(platform!, registered.LocalUserId);
+#endif
                         if (current == attempt)
                             Finish(registered.ResultCode == Result.Success ? "EOS ゲスト作成・ログイン成功" : $"EOS ゲスト作成失敗　{registered.ResultCode}", registered.ResultCode == Result.Success);
                     });
@@ -156,6 +164,9 @@ internal static class EosLogin
         try
         {
             platform.Tick();
+#if TAKE_EOS_ROOMS
+            EosPacketChannel.Instance?.Tick();
+#endif
             if (deadline != 0 && Environment.TickCount64 >= deadline) Finish("EOS 接続タイムアウト");
         }
         catch (Exception e)
@@ -173,6 +184,9 @@ internal static class EosLogin
         attempt++;
         deadline = 0;
         loggedIn = false;
+#if TAKE_EOS_ROOMS
+        EosPacketChannel.Instance?.Close();
+#endif
         platform?.Release();
         platform = null;
         if (initialized) PlatformInterface.Shutdown();

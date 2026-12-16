@@ -5,10 +5,16 @@ using System.Net;
 var server = args.FirstOrDefault() ?? "http://127.0.0.1:5189";
 // 12/16 B：同じテストを、中継サーバー（HTTP）と、サーバーなしで RoomCore を直接呼ぶ形（EOS のホストと同じ）の両方で流す
 var local = new RoomCore();
+// パケット：仮のネットワークの上で、"host" の PC が RoomCore を動かし、全員がパケットで要求を送る（EOS の P2P と同じ形）
+var network = new FakeNetwork();
+var packetHost = new RoomHostService(new RoomCore(), network.Join("host"));
+packetHost.Start();
+int peers = 0;
 var transports = new (string Label, Func<RoomClient> Make)[]
 {
     ("http", () => new RoomClient(server)),
     ("local", () => new RoomClient(new LocalRoomTransport(local))),
+    ("packet", () => new RoomClient(new PacketRoomTransport(network.Join($"peer{Interlocked.Increment(ref peers)}"), "host"))),
 };
 static void Check(bool ok)
 {
@@ -167,3 +173,62 @@ foreach (var (label, Client) in transports)
     finally { root.Delete(true); }
     Console.WriteLine($"PASS: {label} match: gathering, admission, countdown, live rivals, ranking, drop, host leave");
 }
+
+// ===== 12/16 B：パケットの分け方・組み立て、ホストの PC がホストになる流れ =====
+{
+    // 順番がばらばらに届いても組み立てられる。こわれたもの・数の合わないものは受け付けない
+    var message = Enumerable.Range(0, 5000).Select(i => (byte)i).ToArray();
+    var packets = PacketFraming.Split(PacketFraming.Request, 7, message).ToArray();
+    Check(packets.Length == 5 && packets.All(x => x.Length <= 1170));
+    var assembly = new PacketFraming.Assembly(packets.Length);
+    byte[]? whole = null;
+    foreach (var x in packets.Reverse()) whole = assembly.Add(BitConverter.ToInt32(x, 5), x) ?? whole;
+    Check(whole != null && whole.SequenceEqual(message));
+    Check(!PacketFraming.TryRead(new byte[5], out _, out _, out _, out _));
+    var broken = (byte[])packets[0].Clone();
+    BitConverter.TryWriteBytes(broken.AsSpan(9), int.MaxValue);
+    Check(!PacketFraming.TryRead(broken, out _, out _, out _, out _));
+
+    // 作る人の PC がホストになり、ほかの人は「ホストの宛先.ルームID」で入る。大きい曲（約3MB）も分けて届く
+    var net = new FakeNetwork();
+    var hostSide = new PacketRoomConnector(net.Join("HOSTPEER"));
+    var guestSide = new PacketRoomConnector(net.Join("GUESTPEER"));
+    Check(!hostSide.CanList && hostSide.DuelServer == null);
+    var host = hostSide.ForCreate();
+    await host.Enter(true, "EOS ルーム", "password", "あいことば");
+    string code = hostSide.Share(host.Id);
+    Check(code == "HOSTPEER." + host.Id);
+    var guest = guestSide.ForJoin(code, out string input);
+    await Denied(guest.Enter(false, input, "", "ちがう"));
+    guest = guestSide.ForJoin(code, out input);
+    await guest.Enter(false, input, "", "あいことば");
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        string tja = Path.Combine(root.FullName, "big.tja");
+        File.WriteAllText(tja, "TITLE:Big\nWAVE:music.ogg\nBPM:120\n#START\n1,\n#END");
+        var audio = new byte[3 * 1024 * 1024];
+        new Random(1).NextBytes(audio);
+        File.WriteAllBytes(Path.Combine(root.FullName, "music.ogg"), audio);
+        var pack = SharedSong.Pack(tja, "大きい曲");
+        long before = net.Packets;
+        await host.Upload(pack);   // ホストの PC の中の RoomCore に入る（パケットは使わない）
+        string hash = (await guest.Status()).Split('\n')[1];
+        var received = await guest.Download(hash);
+        Check(received.SequenceEqual(pack));
+        Check(net.Packets - before > pack.Length / PacketFraming.PartSize);
+    }
+    finally { root.Delete(true); }
+    await host.Leave();
+    await Denied(guest.Status(), HttpStatusCode.NotFound);
+    // ホストがゲームを閉じた（ホストの役目が止まった）ら、答えが無いまま8秒で失敗する（60秒も待たない）
+    hostSide.Closed(host);
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    try { await guest.Status(); throw new Exception("no host"); }
+    catch (HttpRequestException e) when (e.StatusCode == null) { }
+    Check(timer.ElapsedMilliseconds is > 7000 and < 15000);
+    Console.WriteLine("PASS: packet framing, host on player PC, join code, 3MB transfer, host gone");
+}
+
+// 仮のネットワークでも、ホストの役目を止めたら答えは返らない（ホストの PC がゲームを閉じたとき）
+packetHost.Stop();

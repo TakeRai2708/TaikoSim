@@ -30,6 +30,23 @@ internal static class OnlineSettings
             .ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.OrdinalIgnoreCase);
     }
 
+    // ルームに使う通信（12/16 B）。eos.txt に RoomBackend=eos と書くと EOS の P2P（作った人の PC がホスト）。それ以外は中継サーバー
+    //   EOS の P2P は作りかけ（-p:EnableEosRooms=true でビルドしたときだけ入る。tools/eos/ROOMS-ON-EOS.md）
+    public static IRoomConnector Connector()
+    {
+        var settings = Read(false, out _);
+        if (settings.TryGetValue("RoomBackend", out string? backend) && backend.Equals("eos", StringComparison.OrdinalIgnoreCase))
+        {
+#if TAKE_EOS_ROOMS
+            return new PacketRoomConnector(EosPacketChannel.Instance
+                ?? throw new InvalidOperationException("EOS にログインしてから使ってください"));
+#else
+            throw new InvalidOperationException("この版には EOS のルームが入っていません");
+#endif
+        }
+        return new HttpRoomConnector(Relay());
+    }
+
     public static string Relay()
     {
         var settings = Read(false, out bool bundled);

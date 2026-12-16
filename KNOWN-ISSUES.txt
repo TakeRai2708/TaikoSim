@@ -1,3 +1,9 @@
+【2026-12-16 オンライン（ブランチ claude/online-room-play）】
+・中継サーバーを更新するときは Caddyfile を /duel/* にする。/duel/v1 だけだと新しい版の1対1対戦（/duel/v2）がつながらない。
+・EOS でサーバーなしのルーム（tools/eos/ROOMS-ON-EOS.md）は作りかけ。本物の SDK でのコンパイル、PC 2台での P2P、32MB の配布の速さが未確認。
+・EOS の Shutdown 後に再初期化できないという前提（Online/EosLogin.cs の halted）は Claude の記憶。未確認。
+・点数は自己申告（不正の検出なし）。みんなで演奏は難易度が違っても点数で順位をつける。
+
 【2026-11-22 選曲への遷移の再調査】
 ユーザーの events_215257.csv で選曲 Enter 680.988ms、最初の Update 付近に
 フォント一括準備534msと重いフレーム542msを確認。PreloadListText を Enter でも実行し、

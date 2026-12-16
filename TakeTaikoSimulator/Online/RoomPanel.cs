@@ -20,6 +20,10 @@ internal sealed class RoomPanel
     string[] rooms = [], offer = [];
     string message = "", digest = "", count = "";
     RoomClient? client;
+    // どの通信でルームを使うか（中継サーバー・EOS の P2P。12/16 B）。未設定なら null
+    IRoomConnector? connector;
+    // ルームID・招待コードの長さの上限（EOS のときは「ホストの宛先.ID.コード」で長くなる）
+    const int MaxCode = 120;
     Task<Action>? pending;
     long next;
     public bool Open { get; private set; }
@@ -79,12 +83,14 @@ internal sealed class RoomPanel
         if (Member) return;
         try
         {
-            client = new RoomClient(OnlineSettings.Relay());
-            Refresh();
+            connector ??= OnlineSettings.Connector();
+            client = null;
+            if (connector.CanList) Refresh();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or UriFormatException or ArgumentException)
         {
-            message = "ルーム・対戦用の中継サーバーが未設定です";
+            message = "ルーム・対戦の接続先（中継サーバー、または EOS）が未設定です";
+            connector = null;
             client = null;
         }
     }
@@ -93,7 +99,7 @@ internal sealed class RoomPanel
     {
         Run(async () =>
         {
-            var list = (await client!.List()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            var list = (await connector!.ForList().List()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => line.Split(' ', 3)).Where(p => p.Length == 3 && p[0].Length == 32)
                 .Select(p => p[0] + " " + p[1] + "/8  " + p[2]).ToArray();
             return () => { rooms = list; offset = 0; };
@@ -124,7 +130,11 @@ internal sealed class RoomPanel
 
     public void Exit()
     {
-        if (Member) _ = client!.Leave();
+        if (!Member) return;
+        var room = client!;
+        var link = connector;
+        // 退出を送ってから、ホストの役目・受け取りを止める（EOS のとき）
+        _ = room.Leave().ContinueWith(_ => link?.Closed(room));
     }
 
     public void Update()
@@ -176,7 +186,7 @@ internal sealed class RoomPanel
         }
         if (!Open || page is not (Page.Create or Page.Join or Page.Match)) return;
         var field = secret ? password : input;
-        int max = secret ? 32 : page == Page.Create ? 24 : 65;
+        int max = secret ? 32 : page == Page.Create ? 24 : MaxCode;
         bool composing = WindowsIme.IsComposing;
         WindowsIme.RequestTextInput(new Rectangle(540, secret ? 535 : 330, 840, 64), new(552, secret ? 546 : 342));
         for (int c; (c = Raylib.GetCharPressed()) > 0;)
@@ -208,11 +218,16 @@ internal sealed class RoomPanel
         string name = input.Text.Trim(), pass = password.Text;
         if (name.Length == 0 || create && name.Length > 24) { message = "入力内容を確認してください"; return; }
         if (create && mode == 1 && string.IsNullOrWhiteSpace(pass)) { message = "合言葉を入力してください"; return; }
+        RoomClient entering;
+        string code = name;
+        try { entering = create ? connector!.ForCreate() : connector!.ForJoin(name, out code); }
+        catch (InvalidDataException) { message = "ルームID・招待コードを確認してください"; return; }
         Run(async () =>
         {
-            await client!.Enter(create, name, Modes[mode], pass);
+            await entering.Enter(create, code, Modes[mode], pass);
             return () =>
             {
+                client = entering;
                 Form(Page.Inside);
                 count = ""; digest = ""; next = 0;
                 message = create ? "ルーム作成完了" : "ルームに参加しました";
@@ -318,7 +333,7 @@ internal sealed class RoomPanel
             Open = false;
             return;
         }
-        if (client == null)
+        if (connector == null)
         {
             if (EosLogin.Available) Label("EOSのログイン状態は画面下部に表示されます。", 400);
             Label("ルーム・対戦には中継サーバーの設定が必要です。", 470, 26);
@@ -330,7 +345,7 @@ internal sealed class RoomPanel
             Field(password, 535, true);
             if (Gui.PrimaryButton(new(980, 834, 400, 58), "曲を選ぶ"))
             {
-                if (client.Server is not Uri server) { message = "この接続では1対1対戦は使えません"; return; }
+                if (connector.DuelServer is not Uri server) { message = "この接続では1対1対戦は使えません"; return; }
                 Duel = DuelRoom.FromPassphrase(server, password.Text);
                 if (Duel == null) message = "合言葉は8文字以上必要です";
                 else { password.Reset(""); Open = false; }
@@ -347,6 +362,11 @@ internal sealed class RoomPanel
         {
             if (Gui.PrimaryButton(new(540, 275, 400, 64), "ルームを作る")) Form(Page.Create);
             if (Gui.Button(new(980, 275, 400, 64), "ID・招待コードで参加")) Form(Page.Join);
+            if (!connector.CanList)
+            {
+                Label("このルームは、作った人から「ルームID」を受け取って参加します", 400, 26);
+                return;
+            }
             Label("公開ルーム", 376);
             if (Gui.Button(new(1120, 361, 260, 55), "更新")) Refresh();
             foreach (var (line, i) in rooms.Skip(offset).Take(4).Select((v, i) => (v, i)))
@@ -375,7 +395,7 @@ internal sealed class RoomPanel
             else if (Gui.Button(new(540, 410, 300, 55), "貼り付け"))
             {
                 string code = (Raylib.GetClipboardText_() ?? "").Trim();
-                if (code.Length <= 65 && !code.Any(char.IsControl)) input.Reset(code);
+                if (code.Length <= MaxCode && !code.Any(char.IsControl)) input.Reset(code);
             }
             if (!create || mode == 1)
             {
@@ -386,13 +406,14 @@ internal sealed class RoomPanel
         }
         else
         {
+            if (client == null) return;   // ルームの中（Member）のときは必ずある
             Label(Labels[Array.IndexOf(Modes, client.Mode)], 270);
             if (client.Mode != "invite" && Gui.Button(new(540, 335, 420, 62), "ルームIDをコピー"))
-            { Raylib.SetClipboardText(client.Id); message = "IDをコピーしました"; }
+            { Raylib.SetClipboardText(connector.Share(client.Id)); message = "IDをコピーしました"; }
             if (client.Host && client.Mode == "invite" && Gui.Button(new(540, 335, 600, 62), "使い切り招待コードを発行・コピー"))
                 Run(async () =>
                 {
-                    string code = await client.Invite();
+                    string code = connector.Share(await client.Invite());
                     return () => { Raylib.SetClipboardText(code); message = "コピー完了。再発行すると前のコードは無効です"; };
                 });
             if (matchState is "gathering" or "playing")
@@ -428,7 +449,17 @@ internal sealed class RoomPanel
             }
             else Label("ホストからの配布を待っています", 460);
             if (Gui.Button(new(1110, 834, 270, 58), client.Host ? "解散" : "退出"))
-                Run(async () => { await client.Leave(); return () => { Form(Page.Home); Refresh(); }; });
+                Run(async () =>
+                {
+                    var room = client;
+                    await room.Leave();
+                    return () =>
+                    {
+                        connector.Closed(room);
+                        Form(Page.Home);
+                        if (connector.CanList) Refresh();
+                    };
+                });
         }
     }
 }
