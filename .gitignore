@@ -371,3 +371,8 @@ tools/dan-check/obj/
 
 # リリース作業用（署名鍵の場所のメモや発行物が入るので上げない）
 work/
+
+# Epic Online Services SDK（各開発PCに配置）
+/External/EOS/
+/tools/eos/bin/
+/tools/eos/obj/
