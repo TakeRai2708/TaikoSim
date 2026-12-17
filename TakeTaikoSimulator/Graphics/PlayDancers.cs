@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using Raylib_cs;
+using TakeTaikoSimulator.Diagnostics;
 
 namespace TakeTaikoSimulator.Graphics
 {
@@ -48,8 +49,9 @@ namespace TakeTaikoSimulator.Graphics
         // ===== 1曲ぶんの動き =====
         private enum State { Hidden, In, Loop, Out }
         private State[] state = Array.Empty<State>();
-        private double[] progress = Array.Empty<double>(); // 今の動きの何割まで進んだか(0〜1)。Loop は何周目かも込み
+        private double[] progress = Array.Empty<double>(); // 登場・退場の進み具合(0〜1)
         // おどりのくり返しは全員で同じ時計を使う(TaikøNauts は全員が同じポーズでそろっている)
+        private bool loopStarted;
         private double sharedMeasures;
 
         public static void Unload()
@@ -144,6 +146,8 @@ namespace TakeTaikoSimulator.Graphics
                 }
                 slotTypes = types;
                 slotPercent = plan.Percents;
+                if (DebugLog.Active)
+                    DebugLog.Event("踊り子", $"{plan.Set} 個体番号（表示順）={string.Join(",", plan.Types)}");
                 Console.WriteLine($"[Dancer] {plan.Set}（{types.Length}人・画像 {loaded.Count}枚）");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException)
@@ -268,6 +272,7 @@ namespace TakeTaikoSimulator.Graphics
         {
             state = new State[slotTypes.Length];
             progress = new double[slotTypes.Length];
+            loopStarted = false;
             sharedMeasures = 0;
         }
 
@@ -275,7 +280,9 @@ namespace TakeTaikoSimulator.Graphics
         {
             if (state.Length != slotTypes.Length) Reset();
             double measures = Math.Max(0f, dt) / Math.Max(0.1, measureSeconds);
-            sharedMeasures += measures;
+            // 登場中から時計を進めると、着地した瞬間に踊りの途中のポーズへ飛ぶ。
+            // 最初の着地を0コマ目とし、後から参加する踊り子は同じ時計に合流する。
+            if (loopStarted) sharedMeasures += measures;
             for (int i = 0; i < state.Length; i++)
             {
                 DancerType? type = slotTypes[i];
@@ -288,10 +295,14 @@ namespace TakeTaikoSimulator.Graphics
                         break;
                     case State.In:
                         progress[i] += measures / type.InMeasures;
-                        if (progress[i] >= 1) { state[i] = wanted ? State.Loop : State.Out; progress[i] = 0; }
+                        if (progress[i] >= 1)
+                        {
+                            state[i] = wanted ? State.Loop : State.Out;
+                            if (wanted) loopStarted = true;
+                            progress[i] = 0;
+                        }
                         break;
                     case State.Loop:
-                        progress[i] += measures / type.LoopMeasures;
                         if (!wanted) { state[i] = State.Out; progress[i] = 0; }
                         break;
                     case State.Out:
