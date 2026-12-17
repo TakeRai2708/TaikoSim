@@ -15,6 +15,7 @@
 
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
+| PDCA-20261217-02 | `work` への統合・本物の EOS SDK でのビルド・ルームの直し | ビルド・テスト PASS／ログインと PC 2台は未確認 | eos.txt を設定して PC 2台でルーム・配布・みんなで演奏 |
 | PDCA-20261217-01 | みんなで演奏に AUTO（上級者・中級者・初級者・初心者） | ビルド・テスト PASS／Windows 実機未確認 | Windows で AUTO を入れて遊び、強さの体感を確かめる |
 | PDCA-20261216-01 | オンラインのレビューの直し・相手のゲージ表示（C）・ルームのみんなで演奏（A）・EOS でサーバーなし（B、作りかけ） | ビルド・通信テスト PASS／Windows 実機・EOS 未確認 | Windows で画面と演奏を確認。EOS は tools/eos/ROOMS-ON-EOS.md の手順で |
 | PDCA-20261130-01 | PDCA開発ルールの導入 | 完了 | 次回の開発依頼からPDCAを適用 |
@@ -911,3 +912,31 @@
 **A**
 - 遊んでみて強さが合わなければ、`BotSkill` の範囲を直す。
 
+### PDCA-20261217-02 — work への統合と、本物の EOS SDK でのビルド
+- 日時 (JST)：2026-12-17
+- 担当 AI：Claude Code
+- 状態：実機確認待ち（EOS のログイン・PC 2台）
+- 優先度：P1
+- 作業ブランチ：`work`（`claude/online-room-play` `4797521` を統合）
+- 対象：`Online/`（EosLogin・EosPacketChannel・OnlineSettings・PacketTransport・RoomPanel）、`Scenes/ModeSelect/ModeSelectScene.cs`、`TakeTaikoSimulator.csproj`、`tools/room-check`・`eos`
+
+**P**
+- たけらい：EOS の組み込みの続き。`work` をレビューして、使えるものを入れ、だめなところを直す。`work` に push してよい。
+- レビューで見つけたこと：オンラインを開いたときはログイン前なので「未設定」になり、ログインしても直らない／ログインの期限の更新が無い／配布で送信の列がいっぱいになると全員への返事が止まる／配布は60秒で失敗し、90秒でルームから外される／いなくなった人への配布が残る／モード選択の説明が1行で長い。
+
+**D**
+- 上の6つを直した。EOS のルームを正式に有効にした（`EnableEosRooms` は廃止）。中継サーバーの設定が無ければ EOS を使う。
+
+**C**
+| 検証項目 | 結果 |
+| --- | --- |
+| dotnet build（EOS SDK 1.20.1.3 あり・なし） | PASS / エラー0・警告は元からの3つ |
+| 本物の EOS の DLL の呼び出し（ダミーの設定値・ログインなし。ふつう／Native AOT） | PASS |
+| EOS 入りの Native AOT 発行 | PASS（SDK の中の IL3050 が6件） |
+| `tools/room-check`（遅い回線での配布を追加）・`duel-check`・`bot-check` | PASS |
+| EOS のログイン・期限の更新・PC 2台での P2P と配布の速さ | NOT RUN（製品の設定と PC 2台が要る） |
+| 画面の見た目（ログイン待ちの文・モード選択の説明） | NOT RUN |
+
+**A**
+- 次：`tools/eos/ROOMS-ON-EOS.md` の手順で PC 2台の確認。通ったら EOS の Lobby で公開ルームの一覧。
+- `master` への統合・リリースは未承認。

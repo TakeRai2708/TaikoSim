@@ -22,6 +22,8 @@ internal sealed class RoomPanel
     RoomClient? client;
     // どの通信でルームを使うか（中継サーバー・EOS の P2P。12/16 B）。未設定なら null
     IRoomConnector? connector;
+    // EOS のログイン待ちで、まだルームを使えない（済んだら Show をやり直す。12/17）
+    bool waitingEos;
     // ルームID・招待コードの長さの上限（EOS のときは「ホストの宛先.ID.コード」で長くなる）
     const int MaxCode = 120;
     Task<Action>? pending;
@@ -96,11 +98,18 @@ internal sealed class RoomPanel
         Open = true;
         Duel = null;
         if (Member) return;
+        waitingEos = false;
         try
         {
             connector ??= OnlineSettings.Connector();
             client = null;
+            message = "";
             if (connector.CanList) Refresh();
+        }
+        catch (EosNotReadyException)
+        {
+            waitingEos = true;
+            message = "";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or UriFormatException or ArgumentException)
         {
@@ -155,6 +164,7 @@ internal sealed class RoomPanel
 
     public void Update()
     {
+        if (waitingEos && EosLogin.LoggedIn) Show();
         if (pending is { IsCompleted: true } result)
         {
             pending = null;
@@ -162,7 +172,11 @@ internal sealed class RoomPanel
             catch (HttpRequestException e)
             {
                 if (Member && e.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Unauthorized)
+                {
+                    bots?.Stop();
+                    connector?.Closed(client!);
                     Form(Page.Home);
+                }
                 message = (int?)e.StatusCode switch
                 {
                     401 => "合言葉・招待コードまたは参加資格を確認してください",
@@ -266,7 +280,14 @@ internal sealed class RoomPanel
             {
                 if (SharedSong.Owned(library, want)) return () => message = "すでに持っている曲です";
                 byte[] data;
-                try { data = await room.Download(hash); }
+                try
+                {
+                    // 受け取りに時間がかかっても、ルームから外されない（90秒連絡なし）ように、ときどき連絡する
+                    var download = room.Download(hash);
+                    while (await Task.WhenAny(download, Task.Delay(20000)) != download)
+                        try { await room.Status(); } catch (HttpRequestException) { }
+                    data = await download;
+                }
                 catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.BadRequest)
                 {
                     // 12/16：押す直前にホストが別の曲を配った（サーバーの曲が変わっていた）。すぐ表示を更新する
@@ -384,8 +405,8 @@ internal sealed class RoomPanel
         }
         if (connector == null)
         {
-            if (EosLogin.Available) Label("EOSのログイン状態は画面下部に表示されます。", 400);
-            Label("ルーム・対戦には中継サーバーの設定が必要です。", 470, 26);
+            Label(waitingEos ? "EOS にログインすると、ルームを使えます（状態は画面の下）"
+                : "ルーム・対戦には中継サーバーの設定が必要です。", 470, 26);
             return;
         }
         if (page == Page.Match)

@@ -6,6 +6,8 @@ internal sealed class FakeNetwork
 {
     readonly ConcurrentDictionary<string, ConcurrentQueue<(string From, byte[] Packet)>> boxes = new();
     public long Packets;
+    // 0 より大きければ、100パケット受け取るごとにこの時間だけ止まる（遅い回線のつもり）
+    public int SlowMs;
 
     public IPacketChannel Join(string name)
     {
@@ -15,6 +17,7 @@ internal sealed class FakeNetwork
 
     sealed class Channel(FakeNetwork network, string name) : IPacketChannel
     {
+        int received;
         public string Self => name;
         public void Send(string peer, byte[] packet)
         {
@@ -25,7 +28,12 @@ internal sealed class FakeNetwork
         }
         public bool TryReceive(out string peer, out byte[] packet)
         {
-            if (network.boxes[name].TryDequeue(out var item)) { (peer, packet) = item; return true; }
+            if (network.boxes[name].TryDequeue(out var item))
+            {
+                if (network.SlowMs > 0 && ++received % 100 == 0) Thread.Sleep(network.SlowMs);
+                (peer, packet) = item;
+                return true;
+            }
             (peer, packet) = ("", []);
             return false;
         }

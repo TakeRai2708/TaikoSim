@@ -1,5 +1,8 @@
 namespace TakeTaikoSimulator.Online;
 
+// EOS のログインがまだ済んでいない（済んだら使える）
+internal sealed class EosNotReadyException : InvalidOperationException;
+
 internal static class OnlineSettings
 {
     const string Resource = "TakeTaiko.EosClient";
@@ -30,20 +33,22 @@ internal static class OnlineSettings
             .ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.OrdinalIgnoreCase);
     }
 
-    // ルームに使う通信（12/16 B）。eos.txt に RoomBackend=eos と書くと EOS の P2P（作った人の PC がホスト）。それ以外は中継サーバー
-    //   EOS の P2P は作りかけ（-p:EnableEosRooms=true でビルドしたときだけ入る。tools/eos/ROOMS-ON-EOS.md）
+    // ルームに EOS の P2P（作った人の PC がホスト。サーバーなし）を使うか（12/17）
+    //   eos.txt の RoomBackend（eos / relay）で決める。書いてなければ、中継サーバーの設定が無いときに EOS を使う
+    public static bool UsesEos(Dictionary<string, string> settings, bool bundled)
+    {
+        if (!EosLogin.Available) return false;
+        if (settings.TryGetValue("RoomBackend", out string? backend)) return backend.Equals("eos", StringComparison.OrdinalIgnoreCase);
+        return !settings.ContainsKey("RelayUrl") && (bundled || !File.Exists(Path.Combine(AppContext.BaseDirectory, "online.txt")));
+    }
+
     public static IRoomConnector Connector()
     {
-        var settings = Read(false, out _);
-        if (settings.TryGetValue("RoomBackend", out string? backend) && backend.Equals("eos", StringComparison.OrdinalIgnoreCase))
-        {
-#if TAKE_EOS_ROOMS
-            return new PacketRoomConnector(EosPacketChannel.Instance
-                ?? throw new InvalidOperationException("EOS にログインしてから使ってください"));
-#else
-            throw new InvalidOperationException("この版には EOS のルームが入っていません");
+        var settings = Read(false, out bool bundled);
+#if TAKE_EOS
+        if (UsesEos(settings, bundled))
+            return new PacketRoomConnector(EosPacketChannel.Instance ?? throw new EosNotReadyException());
 #endif
-        }
         return new HttpRoomConnector(Relay());
     }
 

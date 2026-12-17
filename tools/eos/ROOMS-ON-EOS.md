@@ -1,7 +1,7 @@
 # EOS でルームを動かす（サーバーなし）— 作りかけ
 
 作成：2026-12-16（JST）／書いた人：Claude Code
-状態：**一部は確認済み・EOS の部分は未確認（作りかけ）**
+状態：**本物の SDK（1.20.1.3）でビルド・呼び出しは確認済み。ログインと PC 2台の通信は未確認**（12/17 更新）
 
 目的：たけらいの「サーバー立てるのめんどい」を解決する。中継サーバー（`tools/duel-server`）を動かさずに、EOS の P2P でルーム・曲の配布・みんなで演奏をする。
 
@@ -31,26 +31,22 @@
 | ゲーム本体のビルド（EOS なし） | PASS（エラー0） |
 | `tools/room-check`：ルームの全テスト（公開・合言葉・招待制・配布・改ざん検出・みんなで演奏）を、**中継サーバー／サーバーなし（RoomCore を直接）／パケット（PC の中の仮のネットワーク）** の3通りで | PASS |
 | `tools/room-check`：パケットの分け方（順番がばらばらでも組み立てる・こわれたものを受け付けない）、ホストの PC がホストになる流れ、約3MB の曲の配布、ホストがいなくなったら約8秒で失敗 | PASS |
-| EOS の部分（`EosPacketChannel.cs`・`EosLogin.cs` の追加）を、**Claude が想定した EOS の型**に対してコンパイル | PASS（文法・つじつまだけ。本物の SDK とは未確認） |
+| （12/17・Windows）本物の EOS C# SDK 1.20.1.3 でゲーム本体をビルド | PASS（エラー0） |
+| （12/17・Windows）本物の DLL で、初期化・P2P の受付・送信・受信・終了（ダミーの設定値、ログインなし）。ふつうのビルドと Native AOT の両方 | PASS |
+| （12/17・Windows）EOS 入りのゲーム本体を Native AOT で発行 | PASS（SDK の中で警告 IL3050 が6件） |
 
 ## 確かめていないこと
 
-- **本物の EOS SDK でのコンパイル。** EOS の C# SDK の書き方（メソッド名・引数・`ref`/`out` の付き方）は版によって違う。記憶で書いたので、合わないところがあるはず。
+- ログイン（`eos.txt` に製品の設定が要る）と、期限が切れる前の自動の更新。
 - EOS の P2P で実際にパケットが届くか（NAT をこえるか、EOS の中継を使うか）。
 - **曲の配布（最大 32MB）を P2P で送る速さ。** 3万個ほどのパケットになる。EOS の P2P に送る量の上限があるかは未確認。遅すぎるなら、配布だけは別の方法（EOS の Player Data Storage など）を考える。
-- 送信の列がいっぱいのとき（`LimitExceeded`）の動き。
+- 送信の列がいっぱいのとき（`LimitExceeded`）の動き。配布は1回に256個・列に1MBまでにして、ほかの人への返事を先に送る（12/17）。実際の回線では未確認。
 
 ## 試し方（たけらいの PC で）
 
-1. `External/EOS` に SDK を置いた状態で、`-p:EnableEosRooms=true` を付けてビルドする。
-   ```powershell
-   dotnet build ./TakeTaikoSimulator/TakeTaikoSimulator.csproj -c Debug -p:EnableEosRooms=true
-   ```
-   コンパイルエラーが出たら、エラー文をそのまま Claude に貼る（`EosPacketChannel.cs` を本物の SDK に合わせて直す）。
-2. `%LOCALAPPDATA%\TakeTaiko\eos.txt` に1行足す。
-   ```text
-   RoomBackend=eos
-   ```
+1. `External/EOS` に SDK（`Source` と `Bin`）を置いて、ふつうにビルドする（12/17 から `-p:EnableEosRooms=true` は要らない）。
+2. `%LOCALAPPDATA%\TakeTaiko\eos.txt` に EOS の設定を書く（[README.md](README.md)）。
+   中継サーバーの設定（`RelayUrl`・`online.txt`）が無ければ、自動で EOS のルームになる。両方あるときは `RoomBackend=eos` か `RoomBackend=relay` で選ぶ。
 3. **PC を2台**用意する（EOS のログインは PC ごとの「端末ID」なので、同じ PC で2つ起動すると同じ人になって、自分にはつながらない）。
 4. 1台目：「オンライン」→ EOS ログイン成功を確認 →「ルームを作る」→「ルームIDをコピー」。
 5. 2台目：「ID・招待コードで参加」にそのルームIDを貼って参加する。
@@ -66,7 +62,7 @@
 
 ## 次にやること
 
-1. 本物の SDK で `EosPacketChannel.cs` をコンパイルできるように直す。
+1. （済み 12/17）本物の SDK で `EosPacketChannel.cs` をコンパイルする。
 2. PC 2台で、ルームに入る・配布・みんなで演奏を確かめる。配布の速さを測る。
 3. EOS の Lobby で公開ルームの一覧を出す。
 4. 1対1対戦も RoomCore の「みんなで演奏」（2人）で動かせば、中継サーバーなしで全部そろう。

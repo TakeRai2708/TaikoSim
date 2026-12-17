@@ -269,6 +269,16 @@ foreach (var (label, Client) in transports)
         var received = await guest.Download(hash);
         Check(received.SequenceEqual(pack));
         Check(net.Packets - before > pack.Length / PacketFraming.PartSize);
+        // 遅い回線：全部で待ち時間の上限（1秒）を超えても、届き続けている間は失敗しない（12/17）
+        guestSide.Closed(guest);
+        net.SlowMs = 80;
+        var slow = new RoomClient(new PacketRoomTransport(net.Join("SLOWPEER"), "HOSTPEER", TimeSpan.FromSeconds(1)));
+        await slow.Enter(false, host.Id, "", "あいことば");
+        var slowTimer = System.Diagnostics.Stopwatch.StartNew();
+        Check((await slow.Download(hash)).SequenceEqual(pack) && slowTimer.ElapsedMilliseconds > 1500);
+        net.SlowMs = 0;
+        guest = guestSide.ForJoin(code, out input);
+        await guest.Enter(false, input, "", "あいことば");
     }
     finally { root.Delete(true); }
     await host.Leave();

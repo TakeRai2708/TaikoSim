@@ -8,7 +8,7 @@ namespace TakeTaikoSimulator.Online;
 //   EOS の P2P は「小さなパケット（約1KB）を相手に送る・受け取る」だけ。そこで
 //     ・RoomClient の要求（op, arg, key, value・曲の配布）を、番号つきの小さなパケットに分けて送り、相手で組み立て直す
 //     ・ホストの PC では RoomCore を動かし（RoomHostService）、届いた要求に答える
-//   パケットを実際に運ぶのは IPacketChannel。EOS では Online/EosPacketChannel.cs（作りかけ）、テストでは PC の中だけの仮のネットワーク。
+//   パケットを実際に運ぶのは IPacketChannel。EOS では Online/EosPacketChannel.cs、テストでは PC の中だけの仮のネットワーク。
 //   答えはサーバーのときと同じ（HttpRequestException の StatusCode）なので、RoomPanel・RoomMatch はそのまま使える。
 
 // パケットを運ぶもの。どのスレッドから呼んでもよいこと（EOS では、画面のスレッドの Tick で実際に送受信する）
@@ -203,10 +203,17 @@ internal sealed class RoomHostService(RoomCore core, IPacketChannel channel)
 internal sealed class PacketRoomTransport : IRoomTransport
 {
     // 答えを待つ時間：曲の受け渡しは大きいので60秒、ほかは8秒（ホストがゲームを閉じたとき、早く気づけるように）
+    //   どちらも「最後に答えの一部が届いてから」の時間。大きい曲でも、届き続けている間は待つ
     static readonly TimeSpan LongTimeout = TimeSpan.FromSeconds(60), ShortTimeout = TimeSpan.FromSeconds(8);
+    readonly TimeSpan longTimeout;
     readonly IPacketChannel channel;
     readonly string host;
-    readonly ConcurrentDictionary<uint, TaskCompletionSource<RoomCore.Reply>> waiting = new();
+    sealed class Pending
+    {
+        public readonly TaskCompletionSource<RoomCore.Reply> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public long Last = Environment.TickCount64;
+    }
+    readonly ConcurrentDictionary<uint, Pending> waiting = new();
     readonly Dictionary<uint, PacketFraming.Assembly> partial = new();
     readonly object pumpGate = new();
     int nextId;
@@ -214,8 +221,9 @@ internal sealed class PacketRoomTransport : IRoomTransport
 
     public Uri? Server => null;
 
-    public PacketRoomTransport(IPacketChannel channel, string host)
+    public PacketRoomTransport(IPacketChannel channel, string host, TimeSpan? longTimeout = null)
     {
+        this.longTimeout = longTimeout ?? LongTimeout;
         this.channel = channel;
         this.host = host;
         _ = Task.Run(async () =>
@@ -239,7 +247,8 @@ internal sealed class PacketRoomTransport : IRoomTransport
             {
                 any = true;
                 if (peer != host || !PacketFraming.TryRead(packet, out byte kind, out uint id, out int index, out int count)
-                    || kind != PacketFraming.Response || !waiting.ContainsKey(id)) continue;
+                    || kind != PacketFraming.Response || !waiting.TryGetValue(id, out var request)) continue;
+                Interlocked.Exchange(ref request.Last, Environment.TickCount64);
                 if (!partial.TryGetValue(id, out var assembly)) partial[id] = assembly = new PacketFraming.Assembly(count);
                 byte[]? message;
                 try { message = assembly.Add(index, packet); }
@@ -248,8 +257,8 @@ internal sealed class PacketRoomTransport : IRoomTransport
                 partial.Remove(id);
                 if (waiting.TryRemove(id, out var done))
                 {
-                    try { done.TrySetResult(PacketFraming.DecodeReply(message)); }
-                    catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { done.TrySetException(e); }
+                    try { done.Done.TrySetResult(PacketFraming.DecodeReply(message)); }
+                    catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { done.Done.TrySetException(e); }
                 }
             }
         }
@@ -259,27 +268,32 @@ internal sealed class PacketRoomTransport : IRoomTransport
     async Task<RoomCore.Reply> Call(byte[] message, TimeSpan timeout)
     {
         uint id = (uint)Interlocked.Increment(ref nextId);
-        var done = new TaskCompletionSource<RoomCore.Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
-        waiting[id] = done;
+        var pending = new Pending();
+        var done = pending.Done.Task;
+        waiting[id] = pending;
         foreach (var part in PacketFraming.Split(PacketFraming.Request, id, message)) channel.Send(host, part);
-        var finished = await Task.WhenAny(done.Task, Task.Delay(timeout));
-        if (finished != done.Task)
+        while (true)
         {
+            double left = timeout.TotalMilliseconds - (Environment.TickCount64 - Interlocked.Read(ref pending.Last));
+            if (left > 0)
+            {
+                if (await Task.WhenAny(done, Task.Delay(TimeSpan.FromMilliseconds(left))) == done) return await done;
+                continue;
+            }
             waiting.TryRemove(id, out _);
             lock (pumpGate) partial.Remove(id);
             throw new HttpRequestException("ホストから答えがありません");
         }
-        return await done.Task;
     }
 
     static byte[] Check(RoomCore.Reply reply) => reply.Status == 200 ? reply.Body
         : throw new HttpRequestException($"Room {reply.Status}", null, (HttpStatusCode)reply.Status);
 
     public async Task<byte[]> Send(string op, string arg, string key, string value) =>
-        Check(await Call(PacketFraming.EncodeOp(op, arg, key, value), op == "download" ? LongTimeout : ShortTimeout));
+        Check(await Call(PacketFraming.EncodeOp(op, arg, key, value), op == "download" ? longTimeout : ShortTimeout));
 
     public async Task<string> Upload(string id, string hostToken, string info, byte[] song) =>
-        Encoding.UTF8.GetString(Check(await Call(PacketFraming.EncodeUpload(id, hostToken, info, song), LongTimeout)));
+        Encoding.UTF8.GetString(Check(await Call(PacketFraming.EncodeUpload(id, hostToken, info, song), longTimeout)));
 }
 
 // ルームを作る・入るときに、どの通信を使うかを決める（12/16 B）

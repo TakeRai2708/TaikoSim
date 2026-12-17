@@ -111,8 +111,6 @@
 		<EosRoot Condition="'$(EosRoot)' == ''">$(MSBuildThisFileDirectory)../External/EOS</EosRoot>
 		<EnableEosSdk Condition="'$(EnableEosSdk)' == '' and (Exists('$(EosRoot)/Source') or Exists('$(EosRoot)/Bin'))">true</EnableEosSdk>
 		<DefineConstants Condition="'$(EnableEosSdk)' == 'true'">$(DefineConstants);TAKE_EOS</DefineConstants>
-		<!-- 12/16：EOS の P2P でルームを動かす（作りかけ。tools/eos/ROOMS-ON-EOS.md）。-p:EnableEosRooms=true のときだけ -->
-		<DefineConstants Condition="'$(EnableEosSdk)' == 'true' and '$(EnableEosRooms)' == 'true'">$(DefineConstants);TAKE_EOS_ROOMS</DefineConstants>
 	</PropertyGroup>
 	<ItemGroup Condition="'$(EnableEosSdk)' == 'true'">
 		<ProjectReference Include="../tools/eos/EosSdk.csproj" />
