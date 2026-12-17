@@ -35,7 +35,9 @@ namespace TakeTaikoSimulator.Graphics
         // gaugePercent … クリア(ノルマ)までの何％か(ノルマで100。ダンサーが出てくる条件)。measureSeconds … 今の BPM での1小節の秒(ダンサーの動きの長さ)
         public void Update(float dt, bool isClear, bool isMax = false, float gaugePercent = 0f, double measureSeconds = 2.0)
         {
+            long dancerStart = DebugLog.Active ? DebugLog.Begin() : 0;
             dancers.Update(dt, gaugePercent, measureSeconds);
+            DebugLog.RecordDancers(dancerStart, drawing: false);
             if (generation != SkinManager.Generation) Reset();
             elapsed += Math.Max(0f, dt);
             if (isClear != wasClear) clearElapsed = 0;
@@ -90,7 +92,9 @@ namespace TakeTaikoSimulator.Graphics
             Screen.BeginScissorMode(viewportX, viewportY + (int)(540 * scale), (int)(1920 * scale), (int)(540 * scale));
             DrawParts(skin.LowerNormal, elapsed, 540);
             if (wasClear) DrawParts(skin.LowerClear, clearElapsed, 540);
+            long dancerStart = DebugLog.Active ? DebugLog.Begin() : 0;
             dancers.Draw();
+            DebugLog.RecordDancers(dancerStart, drawing: true);
             Screen.EndScissorMode();
 
             if (scale != 1) Screen.BeginScissorMode(viewportX, viewportY, (int)(1920 * scale), (int)(1080 * scale));

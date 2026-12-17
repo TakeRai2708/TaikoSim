@@ -184,7 +184,7 @@ namespace TakeTaikoSimulator.Platform
                 NamedPipeClientStream client = new(".", $"discord-ipc-{i}", PipeDirection.InOut, PipeOptions.None);
                 try
                 {
-                    client.Connect(200);
+                    client.Connect(0); // 今すぐつながる候補だけ試す。使用中なら次の再接続で試す。
                     pipe = client;
                     Send(0, HandshakeJson());
                     int op = ReadFrame();

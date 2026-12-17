@@ -75,6 +75,15 @@ namespace TakeTaikoSimulator.Diagnostics
 
         private static long sessionStart;
         private static long frameStart;
+        private static long dancerUpdateTicks, dancerDrawTicks;
+
+        public static void RecordDancers(long started, bool drawing)
+        {
+            if (started == 0) return;
+            long elapsed = Stopwatch.GetTimestamp() - started;
+            if (drawing) dancerDrawTicks += elapsed;
+            else dancerUpdateTicks += elapsed;
+        }
         private static long frameIndex;
         private static readonly long[] sectionTicks = new long[SectionCount];
         private static int glyphCount;
@@ -146,6 +155,7 @@ namespace TakeTaikoSimulator.Diagnostics
 
             frameStart = Stopwatch.GetTimestamp();
             Array.Clear(sectionTicks);
+            dancerUpdateTicks = dancerDrawTicks = 0;
             glyphCount = 0;
             textCalls = 0;
             audioSyncMs = null;
@@ -205,7 +215,12 @@ namespace TakeTaikoSimulator.Diagnostics
             double[] sections = ArrayPool<double>.Shared.Rent(SectionCount);
             for (int i = 0; i < SectionCount; i++) sections[i] = TicksToMs(sectionTicks[i]);
 
-            if (dtMs > SlowFrameMs) Event("重いフレーム", $"{dtMs:F1} ms　{TopSections(sections, 3)}", dtMs, workMs);
+            if (dtMs > SlowFrameMs)
+            {
+                string dancers = dancerUpdateTicks + dancerDrawTicks == 0 ? "" :
+                    $"（内訳：踊り子更新 {TicksToMs(dancerUpdateTicks):F3}ms・描画 {TicksToMs(dancerDrawTicks):F3}ms）";
+                Event("重いフレーム", $"{dtMs:F1} ms　{TopSections(sections, 3)}{dancers}", dtMs, workMs);
+            }
 
             Write(new Item(0, null, new FrameRow(frameIndex, ElapsedMs(), dtMs, workMs, SceneName, sections,
                 fps, glyphCount, textCalls, FontPageCounter?.Invoke() ?? 0, TextureCounter?.Invoke() ?? 0,
@@ -420,18 +435,18 @@ namespace TakeTaikoSimulator.Diagnostics
 
         private static void AppendFrame(StringBuilder sb, FrameRow r)
         {
-            sb.Append(r.Index).Append(',').Append(Format(r.TimeMs)).Append(',').Append(Escape(r.Scene)).Append(',');
-            sb.Append(Format(r.DtMs)).Append(',').Append(Format(r.WorkMs));
+            sb.Append(r.Index).Append(',').Append(CultureInfo.InvariantCulture, $"{r.TimeMs:0.###}").Append(',').Append(Escape(r.Scene)).Append(',');
+            sb.Append(CultureInfo.InvariantCulture, $"{r.DtMs:0.###}").Append(',').Append(CultureInfo.InvariantCulture, $"{r.WorkMs:0.###}");
             if (r.Sections != null)
             {
-                for (int i = 0; i < SectionCount; i++) sb.Append(',').Append(Format(r.Sections[i]));
+                for (int i = 0; i < SectionCount; i++) sb.Append(',').Append(CultureInfo.InvariantCulture, $"{r.Sections[i]:0.###}");
                 ArrayPool<double>.Shared.Return(r.Sections);
             }
             sb.Append(',').Append(r.Fps).Append(',').Append(r.Glyphs).Append(',').Append(r.TextCalls);
             sb.Append(',').Append(r.FontPages).Append(',').Append(r.Textures);
-            sb.Append(',').Append(Format(r.MemoryMb)).Append(',').Append(Format(r.AllocKb));
+            sb.Append(',').Append(CultureInfo.InvariantCulture, $"{r.MemoryMb:0.###}").Append(',').Append(CultureInfo.InvariantCulture, $"{r.AllocKb:0.###}");
             sb.Append(',').Append(r.Gc0).Append(',').Append(r.Gc1).Append(',').Append(r.Gc2);
-            sb.Append(',').Append(Format(r.SyncMs)).Append(',').Append(Format(r.OutputMs)).Append(',').Append(Format(r.BassCpu));
+            sb.Append(',').Append(CultureInfo.InvariantCulture, $"{r.SyncMs:0.###}").Append(',').Append(CultureInfo.InvariantCulture, $"{r.OutputMs:0.###}").Append(',').Append(CultureInfo.InvariantCulture, $"{r.BassCpu:0.###}");
         }
 
         // ===== 小さい道具 =====

@@ -288,7 +288,8 @@ namespace TakeTaikoSimulator.Graphics
                 DancerType? type = slotTypes[i];
                 if (type == null) continue;
                 bool wanted = gaugePercent >= slotPercent[i];
-                switch (state[i])
+                State before = state[i];
+                switch (before)
                 {
                     case State.Hidden:
                         if (wanted) { state[i] = State.In; progress[i] = 0; }
@@ -310,6 +311,8 @@ namespace TakeTaikoSimulator.Graphics
                         if (progress[i] >= 1) { state[i] = State.Hidden; progress[i] = 0; }
                         break;
                 }
+                if (DebugLog.Active && state[i] != before)
+                    DebugLog.Event("踊り子", $"{i + 1}人目 {before} → {state[i]}", gaugePercent);
             }
         }
 
