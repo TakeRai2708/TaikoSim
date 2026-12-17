@@ -174,6 +174,55 @@ foreach (var (label, Client) in transports)
     Console.WriteLine($"PASS: {label} match: gathering, admission, countdown, live rivals, ranking, drop, host leave");
 }
 
+// ===== 12/17：全員が準備OKになったら始まる =====
+foreach (var (label, Client) in transports)
+{
+    var host = Client();
+    var a = Client();
+    var b = Client();
+    await host.Enter(true, "準備OK", "public", "");
+    await a.Enter(false, host.Id, "", "");
+    await b.Enter(false, host.Id, "", "");
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        string tja = Path.Combine(root.FullName, "ok.tja");
+        File.WriteAllText(tja, "TITLE:Ok\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
+        File.WriteAllBytes(Path.Combine(root.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
+        await host.Upload(SharedSong.Pack(tja, "テスト"));
+        async Task<string> State(RoomClient c) => (await c.Status()).Split('\n')[3].Split(' ')[1];
+        string match = await host.StartMatch((await host.Status()).Split('\n')[1]);
+        await Denied(a.Ok(match, true), HttpStatusCode.BadRequest);   // 難易度を選ぶ前は準備OKにできない
+        await host.Ready(match, 3, "ホスト");
+        await a.Ready(match, 1, "エー");
+        await host.Ok(match, true);
+        await a.Ok(match, true);
+        Check((await host.Status()).Split('\n').Skip(4).SequenceEqual(["ホスト\t3\t1", "エー\t1\t1"]));
+        Check(await State(host) == "gathering");   // b がまだ
+        await b.Ready(match, 0, "ビー");
+        await a.Ok(match, false);                  // 取り消し
+        await b.Ok(match, true);
+        Check(await State(host) == "gathering");
+        await a.Ready(match, 2, "エー");           // 選び直したら、準備OKも押し直し
+        Check(await State(host) == "gathering");
+        await a.Ok(match, true);
+        Check(await State(b) == "playing");
+        foreach (var c in new[] { host, a, b }) await c.Drop(match);
+
+        // 準備中の人が抜けたら、残りの全員が準備OKなら始まる。抜けた人は数えない
+        string second = await host.StartMatch((await host.Status()).Split('\n')[1]);
+        foreach (var c in new[] { host, a, b }) await c.Ready(second, 3, "x");
+        await host.Ok(second, true);
+        await a.Ok(second, true);
+        Check(await State(host) == "gathering");
+        await b.Leave();
+        Check((await host.Status()).Split('\n')[3] == $"{second} playing 2 1");
+    }
+    finally { root.Delete(true); }
+    await host.Leave();
+    Console.WriteLine($"PASS: {label} ready: everyone ok starts, cancel, reselect, leaver");
+}
+
 // ===== 12/17：みんなで演奏に AUTO を入れる =====
 foreach (var (label, Client) in transports)
 {
@@ -195,11 +244,12 @@ foreach (var (label, Client) in transports)
         string bot = await host.AddBot(match, 3, "AUTO（上級者）");
         Check(bot.StartsWith("bot"));
         await Denied(a.BotReport(match, bot, false, default), HttpStatusCode.BadRequest);   // AUTO の成績を送れるのもホストだけ
-        // 8人まで（ホスト1人 + AUTO 7人）。それ以上は入れない
-        for (int i = 2; i <= 7; i++) await host.AddBot(match, 1, $"AUTO{i}");
-        await Denied(host.AddBot(match, 1, "AUTO8"), HttpStatusCode.Conflict);
-        await Denied(a.Ready(match, 3, "エー"), HttpStatusCode.Conflict);
-        Check((await a.Status()).Split('\n')[3] == $"{match} gathering 8 0");
+        // 8人まで（人2人 + AUTO 6人）。人の席は AUTO で埋まらない
+        for (int i = 2; i <= 6; i++) await host.AddBot(match, 1, $"AUTO{i}");
+        await Denied(host.AddBot(match, 1, "AUTO7"), HttpStatusCode.Conflict);
+        await Denied(Client().Enter(false, host.Id, "", ""), HttpStatusCode.Conflict);
+        await a.Ready(match, 3, "エー");
+        Check((await a.Status()).Split('\n')[3] == $"{match} gathering 8 1");
 
         // 成績の移り変わり：譜面の 0 ms に 1000 点、500 ms に 3000 点。600 ms で終わり
         var plan = new BotTimeline([(0, new MatchStats(1000, 10, 1, 1, 0, 0)), (500, new MatchStats(3000, 20, 2, 2, 0, 0))], 600, 0);

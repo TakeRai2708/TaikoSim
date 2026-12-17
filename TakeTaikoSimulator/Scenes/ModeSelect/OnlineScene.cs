@@ -8,8 +8,6 @@ namespace TakeTaikoSimulator.Scenes;
 internal sealed class OnlineScene : Scene
 {
     private readonly RoomPanel panel = new();
-    private SongEntry? selected;
-    private string genre = "";
     // 選曲・演奏に出ている間（ルームから抜けない）。戻ってきたら false（12/16：前は選曲のときだけだった）
     private bool away;
     // みんなで演奏の通信（戻ってきたら止める）
@@ -64,8 +62,8 @@ internal sealed class OnlineScene : Scene
     {
         if (song != null)
         {
-            selected = song;
-            genre = string.IsNullOrWhiteSpace(category?.Genre) ? category?.Title ?? "その他" : category.Genre;
+            string genre = string.IsNullOrWhiteSpace(category?.Genre) ? category?.Title ?? "その他" : category.Genre;
+            panel.Offer(song.TjaPath, genre);
         }
         SceneManager.Simple(this);
     }
@@ -79,6 +77,6 @@ internal sealed class OnlineScene : Scene
     public override void Draw()
     {
         Gui.BeginFrame();
-        panel.Draw(selected, genre);
+        panel.Draw();
     }
 }

@@ -106,7 +106,9 @@ internal sealed class RoomClient
     public Task<string> StartMatch(string digest) => Text("match", Id, token, digest);
     // 参加：難易度（0〜4）と名前（16文字まで。タブ・改行は消す）
     public Task Ready(string match, int course, string name) => Text("ready", Id, token, $"{match}\t{course}\t{CleanName(name)}");
-    // ホスト：参加した人で始める（3秒後に開始）
+    // 準備OK・取り消し。ルームの全員が準備OKになったら始まる（12/17）
+    public Task Ok(string match, bool ok) => Text("ok", Id, token, $"{match} {(ok ? 1 : 0)}");
+    // ホスト：全員を待たずに、参加した人で始める
     public Task Go(string match) => Text("go", Id, token, match);
     public Task<string> Report(string match, bool done, MatchStats stats) =>
         Text("report", Id, token, $"{match} {(done ? 1 : 0)} {stats}");

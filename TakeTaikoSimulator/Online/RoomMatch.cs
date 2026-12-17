@@ -81,8 +81,21 @@ internal sealed class RoomMatch : IOnlineMatch
                 await Task.Delay(500);
                 continue;
             }
-            bool over = Handle(reply, sent, done, mine);
-            await Task.Delay(over ? 3000 : 200);
+            if (Handle(reply, sent, done, mine))
+            {
+                // 終わったら順位はそのまま。ルームから外されないように連絡だけ続ける
+                //   （ホストが次の曲を決めると前の演奏の ID は消えるので、report は使わない）
+                while (!closed)
+                {
+                    await Task.Delay(3000);
+                    if (closed) return;
+                    try { await client.Status(); }
+                    catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized) { return; }
+                    catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { }
+                }
+                return;
+            }
+            await Task.Delay(200);
         }
     }
 

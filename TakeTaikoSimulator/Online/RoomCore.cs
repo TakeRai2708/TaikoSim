@@ -11,6 +11,7 @@ namespace TakeTaikoSimulator.Online;
 // 要求は (op, arg, key, value) の4つの文字列。答えは状態コード（HTTP と同じ番号）と中身のバイト列。
 //   list / create / join / invite / status / download / leave：ルームと曲の配布（12/16 以前と同じ）
 //   match / ready / go / report / drop：みんなで演奏（12/16 A）
+//   ok：準備OK・取り消し（12/17）。ルームの全員が準備OKになったら、go がなくても始まる
 //   bot / botreport：みんなで演奏に AUTO を入れる（12/17。AUTO の演奏はホストの PC が計算して送る）
 internal sealed class RoomCore
 {
@@ -64,7 +65,29 @@ internal sealed class RoomCore
         public readonly int Course = course;
         public long Seen = now;
         public string Stats = "0 0 0 0 0 0";
-        public bool Done, Dropped;
+        public bool Done, Dropped, Ok;
+    }
+
+    const string BotPrefix = "bot";
+
+    // 使っている席の数（準備中の AUTO も1席。人の席が AUTO で埋まって、参加できない人が出ないように）
+    static int Seats(Room room) => room.Members.Count
+        + (room.Match is { State: "gathering" } m ? m.Players.Keys.Count(k => k.StartsWith(BotPrefix)) : 0);
+
+    static void Begin(Match match, long now)
+    {
+        match.State = "playing";
+        match.Start = now + CountdownMs;
+        foreach (var player in match.Players.Values) player.Seen = now;
+    }
+
+    // ルームの全員が準備OKなら始める。抜けた人は参加者から外す
+    static void StartIfReady(Room room, long now)
+    {
+        if (room.Match is not { State: "gathering" } match || match.Digest != room.Digest) return;
+        foreach (string key in match.Players.Keys)
+            if (!key.StartsWith(BotPrefix) && !room.Members.ContainsKey(key)) match.Players.Remove(key);
+        if (room.Members.Keys.All(k => match.Players.TryGetValue(k, out var p) && p.Ok)) Begin(match, now);
     }
 
     void Expire(long now)
@@ -115,7 +138,7 @@ internal sealed class RoomCore
         if (!rooms.TryGetValue(arg, out var room)) return Reply.NotFound;
         if (op == "join")
         {
-            if (room.Members.Count >= MaxMembers) return Reply.Conflict;
+            if (Seats(room) >= MaxMembers) return Reply.Conflict;
             if (room.Mode == "invite")
             {
                 if (room.Invite.Length == 0 || !Same(room.Invite, value)) return Reply.Unauthorized;
@@ -135,7 +158,8 @@ internal sealed class RoomCore
                 room.Invite = Token();
                 return Reply.Text(room.Id + "." + room.Invite);
             case "status":
-                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}");
+                StartIfReady(room, now);   // 準備中の人が抜けて、残りの全員が準備OKのときもここで始まる
+                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}");
             case "download" when room.Song != null && value == room.Digest:
                 return Reply.Bytes(room.Song);
             case "leave":
@@ -152,6 +176,15 @@ internal sealed class RoomCore
                 return Reply.Text(room.Match.Id);
             case "ready":
                 return Ready(room, key, value, now);
+            case "ok":
+            {
+                var parts = value.Split(' ');
+                if (parts.Length != 2 || parts[1] is not ("0" or "1") || room.Match is not { State: "gathering" } waiting
+                    || waiting.Id != parts[0] || !waiting.Players.TryGetValue(key, out var me)) return Reply.BadRequest;
+                me.Ok = parts[1] == "1";
+                StartIfReady(room, now);
+                return Reply.Ok;
+            }
             case "bot" when host:
                 return AddBot(room, value, now);
             case "botreport" when host:
@@ -159,9 +192,7 @@ internal sealed class RoomCore
             case "go" when host:
                 if (room.Match is not { State: "gathering" } match || match.Id != value || match.Players.Count == 0)
                     return Reply.BadRequest;
-                match.State = "playing";
-                match.Start = now + CountdownMs;
-                foreach (var player in match.Players.Values) player.Seen = now;
+                Begin(match, now);
                 return Reply.Ok;
             case "report":
                 return Report(room, key, value, now);
@@ -181,6 +212,11 @@ internal sealed class RoomCore
     // status の4行目：みんなで演奏の様子「ID 状態 参加人数 自分が参加しているか」。無ければ空
     static string MatchLine(Room room, string key) => room.Match is { } m
         ? $"{m.Id} {m.State} {m.Players.Count} {(m.Players.ContainsKey(key) ? 1 : 0)}"
+        : "";
+
+    // status の5行目から：参加した人「名前〈タブ〉難易度〈タブ〉準備OKか」
+    static string PlayerLines(Room room) => room.Match is { State: "gathering" } m
+        ? string.Concat(m.Players.Values.Select(p => $"\n{p.Name}\t{p.Course}\t{(p.Ok ? 1 : 0)}"))
         : "";
 
     // 参加：「ID〈タブ〉難易度（0〜4）〈タブ〉名前（16文字まで）」
@@ -204,9 +240,9 @@ internal sealed class RoomCore
             || !int.TryParse(parts[1], out int course) || course is < 0 or > 4) return Reply.BadRequest;
         string name = parts[2].Trim();
         if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
-        if (match.Players.Count >= MaxMembers) return Reply.Conflict;
-        string bot = "bot" + Token();
-        match.Players[bot] = new Player(name, course, now);
+        if (Seats(room) >= MaxMembers) return Reply.Conflict;
+        string bot = BotPrefix + Token();
+        match.Players[bot] = new Player(name, course, now) { Ok = true };
         return Reply.Text(bot);
     }
 
@@ -215,7 +251,7 @@ internal sealed class RoomCore
     {
         var parts = value.Split(' ');
         if (parts.Length != 9 || room.Match is not { } match || match.Id != parts[0]
-            || !parts[1].StartsWith("bot") || !match.Players.TryGetValue(parts[1], out var bot)) return Reply.NotFound;
+            || !parts[1].StartsWith(BotPrefix) || !match.Players.TryGetValue(parts[1], out var bot)) return Reply.NotFound;
         if (parts[2] is not ("0" or "1") || !MatchStats.TryParse(parts, 3, out MatchStats stats)) return Reply.BadRequest;
         bot.Seen = now;
         if (match.State == "playing" && now >= match.Start && !bot.Done)
