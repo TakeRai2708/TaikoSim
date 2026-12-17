@@ -293,7 +293,7 @@ namespace TakeTaikoSimulator.UI
             Approach($"{kind}:{text}:{(int)area.X}:{(int)area.Y}:{(int)area.Width}", hover ? 1f : 0f, 18f);
 
         // ボタン。クリックされたら true
-        public static bool Button(Rectangle area, string text)
+        public static bool Button(Rectangle area, string text, float size = 26)
         {
             bool hover = !blocked && IsMouseOver(area);
             float h = HoverAnim("btn", area, text, hover);
@@ -302,12 +302,12 @@ namespace TakeTaikoSimulator.UI
             Glow(body, ControlRadius, AccentColor, h * 0.7f);
             SmoothShapes.Rectangle(body, ControlRadius, Lerp(BoxColor, BoxHoverColor, h));
             SmoothShapes.Border(body, ControlRadius, 1.5f, Lerp(BorderColor, AccentColor, h));
-            DrawCentered(text, body, 26, TextColor);
+            DrawCentered(text, body, size, TextColor);
             return Clicked(area);
         }
 
         // 決定・適用など、主な操作の朱色のボタン
-        public static bool PrimaryButton(Rectangle area, string text)
+        public static bool PrimaryButton(Rectangle area, string text, float size = 26)
         {
             bool hover = !blocked && IsMouseOver(area);
             float h = HoverAnim("pbtn", area, text, hover);
@@ -316,7 +316,7 @@ namespace TakeTaikoSimulator.UI
             Glow(body, ControlRadius, AccentColor, h);
             SmoothShapes.Rectangle(body, ControlRadius, Lerp(Lerp(AccentColor, PrimaryHoverColor, h), AccentDeepColor, press));
             SmoothShapes.Border(body, ControlRadius, 1.5f, WithAlpha(SakuraColor, h));
-            DrawCentered(text, body, 26, OnAccentColor);
+            DrawCentered(text, body, size, OnAccentColor);
             return Clicked(area);
         }
 

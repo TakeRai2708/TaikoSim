@@ -5,6 +5,9 @@ using TakeTaikoSimulator.UI;
 
 namespace TakeTaikoSimulator.Scenes;
 
+// ルームで遊ぶ曲（Match は、どの演奏の準備か）
+internal sealed record RoomSong(SongEntry Song, SongCategory Category, string Match);
+
 internal sealed class OnlineScene : Scene
 {
     private readonly RoomPanel panel = new();
@@ -40,6 +43,14 @@ internal sealed class OnlineScene : Scene
             SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active }, title, "");
             return;
         }
+        // 曲の準備ができた：いつもの難易度の画面へ
+        if (panel.Choosing is { } song)
+        {
+            panel.ClearChoosing();
+            away = true;
+            SceneManager.Simple(new SongSelectScene(returningFromDifficulty: true) { Sharing = this, RoomSong = song });
+            return;
+        }
         if (panel.Open) return;
         if (panel.Duel != null)
             SceneManager.ToSongSelectFromMode(new SongSelectScene(fromMode: true) { Duel = panel.Duel });
@@ -52,10 +63,17 @@ internal sealed class OnlineScene : Scene
     }
 
     // Keep the room alive while the host browses the song library.
-    internal void UpdatePicker()
+    //   match：難易度を選んでいる演奏。ホストが曲を変えた・先に始めたときは、ルームの画面に戻る
+    internal void UpdatePicker(string? match = null)
     {
         panel.Update();
-        if (!panel.Member) ReturnFromPicker();
+        if (!panel.Member || match != null && !panel.IsPreparing(match)) ReturnFromPicker();
+    }
+
+    internal void ChooseCourse(CourseType type)
+    {
+        panel.ChooseCourse((int)type);
+        SceneManager.Simple(this);
     }
 
     internal void ReturnFromPicker(SongEntry? song = null, SongCategory? category = null)

@@ -197,7 +197,7 @@ foreach (var (label, Client) in transports)
         await a.Ready(match, 1, "エー");
         await host.Ok(match, true);
         await a.Ok(match, true);
-        Check((await host.Status()).Split('\n').Skip(4).SequenceEqual(["ホスト\t3\t1", "エー\t1\t1"]));
+        Check((await host.Status()).Split('\n').Skip(4).SequenceEqual(["ホスト\t3\t1\t0", "エー\t1\t1\t0"]));
         Check(await State(host) == "gathering");   // b がまだ
         await b.Ready(match, 0, "ビー");
         await a.Ok(match, false);                  // 取り消し

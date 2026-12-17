@@ -47,15 +47,20 @@ internal sealed class RoomPanel
     bool matchMe;
     string launched = "";
     // 準備の画面（12/17 たけらい：曲が決まる → 全員ロード画面 → 難易度 → 準備OK → 全員そろったら演奏）
-    int cursor = -1;
     bool readyOk;
-    string[][] players = [];   // 参加した人（名前・難易度・準備OKか）
+    string[][] players = [];   // 参加した人（名前・難易度・準備OKか・AUTO か）
+    // いつもの難易度の画面を開くか（戻ってきたら false。「難易度を選ぶ」かドンでもう一度開く）
+    bool openDifficulty;
+    // 受け取った曲を、曲の一覧に入れるための読み直しがまだか
+    bool needScan;
+    public RoomSong? Choosing { get; private set; }
+    public void ClearChoosing() => Choosing = null;
+    public bool IsPreparing(string match) => matchState == "gathering" && matchId == match;
     // 曲の受け取り（様子の確認を続けながら、裏で動かす。receiveFor は、どの配布曲か）
-    Task<(string? Path, int[] Courses)>? receiving;
+    Task<string?>? receiving;
     string receiveFor = "";
-    // 配布中の曲を自分も持っていれば、その TJA と遊べる難易度（songFor は、どの配布曲について調べたか）
+    // 配布中の曲を自分も持っていれば、その TJA（songFor は、どの配布曲について調べたか）
     string? songPath;
-    int[] courses = [];
     string songFor = "";
     // みんなで演奏に入れた AUTO（ホストだけ。12/17）。スタートを押したら成績を送り始める
     BotRunner? bots;
@@ -78,10 +83,6 @@ internal sealed class RoomPanel
 
     static string[] Library() => SongList.Categories.SelectMany(c => c.Songs).Select(s => s.TjaPath).ToArray();
 
-    // その TJA で遊べる難易度（かんたん〜おに・裏）
-    static int[] Courses(string path) => TjaParser.Load(path).Courses.Select(c => (int)c.Type)
-        .Where(t => t is >= 0 and <= 4).Distinct().Order().ToArray();
-
     // 自分の名前（今のプレイヤーのネームプレート）
     static string PlayerName()
     {
@@ -100,8 +101,9 @@ internal sealed class RoomPanel
         }
         if (m[0] != matchId)
         {
-            readyCourse = cursor = -1;
+            readyCourse = -1;
             readyOk = false;
+            openDifficulty = true;
         }
         (matchId, matchState, matchPlayers, matchMe) = (m[0], m[1], players, m[3] == "1");
         if (matchState == "playing" && matchMe && launched != matchId && songPath != null && readyCourse >= 0)
@@ -166,7 +168,7 @@ internal sealed class RoomPanel
     static string Digest(string status) => status.Split('\n')[1];
 
     // 持っていない曲を受け取って保存する。曲の一覧の読み込み中でも見つかるように、Songs を直接探す
-    static async Task<(string?, int[])> Receive(RoomClient room, string hash, string[] info, string root, string[] library)
+    static async Task<string?> Receive(RoomClient room, string hash, string[] info, string root, string[] library)
     {
         string? Local() => Directory.Exists(root)
             ? SharedSong.Find(Directory.EnumerateFiles(root, "*.tja", new EnumerationOptions { RecurseSubdirectories = true }), info)
@@ -179,7 +181,7 @@ internal sealed class RoomPanel
             SharedSong.Save(root, library, data, hash);
             path = Local();
         }
-        return (path, path != null ? Courses(path) : []);
+        return path;
     }
 
     void UpdateReceive()
@@ -189,11 +191,10 @@ internal sealed class RoomPanel
             receiving = null;
             try
             {
-                var (path, list) = done.GetAwaiter().GetResult();
+                string? path = done.GetAwaiter().GetResult();
                 if (receiveFor == digest && path != null)
                 {
-                    (songFor, songPath, courses) = (digest, path, list);
-                    SongList.StartScan();
+                    (songFor, songPath, needScan) = (digest, path, true);
                 }
                 else if (receiveFor == digest) message = "受け取った曲を読めませんでした";
             }
@@ -211,9 +212,8 @@ internal sealed class RoomPanel
         }
     }
 
-    void ChooseCourse(int course)
+    public void ChooseCourse(int course)
     {
-        MenuSounds.Don();
         (readyCourse, readyOk) = (course, false);
         string id = matchId, name = PlayerName();
         Run(async () => { await client!.Ready(id, course, name); return () => { next = 0; message = ""; }; });
@@ -232,25 +232,32 @@ internal sealed class RoomPanel
     {
         if (readyOk) SetOk(false);
         readyCourse = -1;
+        openDifficulty = true;
     }
 
-    // 太鼓・キーボードでの難易度選びと準備OK
     void UpdateMatchInput()
     {
-        if (!Open || page != Page.Inside || matchState != "gathering" || songPath == null || courses.Length == 0) return;
+        if (needScan && !SongList.IsScanning) { SongList.StartScan(); needScan = false; }
+        if (!Open || page != Page.Inside || matchState != "gathering" || songPath == null) return;
         bool don = InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter);
         if (readyCourse >= 0)
         {
             if (don && !readyOk) SetOk(true);
             return;
         }
-        if (cursor < 0) cursor = courses.Length - 1;
-        int move = 0;
-        if (InputManager.IsDrumPressed(DrumPart.LeftKa) || Raylib.IsKeyPressed(KeyboardKey.Left)) move--;
-        if (InputManager.IsDrumPressed(DrumPart.RightKa) || Raylib.IsKeyPressed(KeyboardKey.Right)) move++;
-        int target = Math.Clamp(cursor + move, 0, courses.Length - 1);
-        if (target != cursor) { cursor = target; MenuSounds.Ka(); }
-        if (don) ChooseCourse(courses[cursor]);
+        if (don) openDifficulty = true;
+        // 受け取ったばかりの曲は、一覧の読み直しが終わってから
+        if (!openDifficulty || Busy || needScan || SongList.IsScanning) return;
+        openDifficulty = false;
+        foreach (var category in SongList.Categories)
+            if (category.Songs.Find(s => !s.HasError && string.Equals(Path.GetFullPath(s.TjaPath), Path.GetFullPath(songPath), StringComparison.OrdinalIgnoreCase)) is { } song)
+            {
+                message = "";
+                Choosing = new RoomSong(song, category, matchId);
+                Open = false;
+                return;
+            }
+        message = "この曲の譜面を読めませんでした";
     }
 
     void Form(Page target, string value = "")
@@ -334,13 +341,12 @@ internal sealed class RoomPanel
                 string[] match = state.Length >= 4 && state[3].Length > 0 ? state[3].Split(' ') : [];
                 bool look = library != null && info.Length == 4 && (newDigest != known || missing);
                 string? path = look ? SharedSong.Find(library!, info) : null;
-                int[] list = path != null ? Courses(path) : [];
                 return () =>
                 {
                     count = state[0]; digest = newDigest; offer = info;
                     // 確認している間に受け取りが済んでいたら（songPath がある）、見つからなかった結果で消さない
-                    if (newDigest != songFor || look && path != null) { songFor = newDigest; songPath = path; courses = list; }
-                    players = state.Skip(4).Select(line => line.Split('\t')).Where(p => p.Length == 3).ToArray();
+                    if (newDigest != songFor || look && path != null) { songFor = newDigest; songPath = path; }
+                    players = state.Skip(4).Select(line => line.Split('\t')).Where(p => p.Length == 4).ToArray();
                     ApplyMatch(match);
                 };
             });
@@ -358,20 +364,26 @@ internal sealed class RoomPanel
             Raylib.IsKeyPressedRepeat(KeyboardKey.Backspace))) field.Backspace();
     }
 
-    static void Label(string text, int y, int size = 30)
+    static void Label(string text, float y, float size = 30, float x = 540, float max = 840, Color? color = null)
     {
         float width = FontManager.Measure(text, size).X;
-        FontManager.Draw(text, 540, y, width > 840 ? size * 840 / width : size, Color.White);
+        FontManager.Draw(text, x, y, width > max ? size * max / width : size, color ?? Gui.TextColor);
     }
+
+    static void Center(string text, float y, float size, Color? color = null) =>
+        Gui.DrawCentered(text, new(310, y, 1300, size * 1.6f), size, color ?? Gui.TextColor);
 
     void Field(TextInputBuffer field, int y, bool hidden)
     {
         Rectangle area = new(540, y, 840, 62);
-        Raylib.DrawRectangleRec(area, new Color(34, 51, 73, 255));
+        bool focused = secret == hidden;
+        if (focused) Gui.Glow(area, 12, Gui.AccentColor, 0.6f);
+        SmoothShapes.Rectangle(area, 12, Gui.BoxColor);
+        SmoothShapes.Border(area, 12, 1.5f, focused ? Gui.AccentColor : Gui.BorderColor);
         if (Gui.Clicked(area)) secret = hidden;
         string text = hidden ? new string('*', field.Text.Length) : field.Text;
-        if (secret == hidden) text += WindowsIme.CompositionText + "│";
-        Label(text, y + 12);
+        if (focused) text += WindowsIme.CompositionText + "│";
+        Label(text, y + 14, 30, 560, 800);
     }
 
     void Submit(bool create)
@@ -407,72 +419,99 @@ internal sealed class RoomPanel
 
     static void Loading(string text)
     {
-        Label(text, 440);
-        Raylib.DrawRectangle(540, 520, 840, 10, new Color(34, 51, 73, 255));
-        int x = (int)(Raylib.GetTime() * 600 % 1040) - 200;   // 左から右へ流れる光
-        int left = Math.Max(0, x), right = Math.Min(840, x + 200);
-        Raylib.DrawRectangle(540 + left, 520, right - left, 10, new Color(230, 90, 60, 255));
+        Center(text, 480, 34);
+        Rectangle track = new(660, 570, 600, 12);
+        SmoothShapes.Rectangle(track, 6, Gui.TrackColor);
+        float x = (float)(Raylib.GetTime() * 520 % 760) - 160;   // 左から右へ流れる光
+        float left = Math.Max(0, x), right = Math.Min(600, x + 160);
+        if (right - left < 12) return;
+        Rectangle light = new(track.X + left, track.Y, right - left, 12);
+        Gui.Glow(light, 6, Gui.AccentColor, 0.8f);
+        SmoothShapes.Rectangle(light, 6, Gui.AccentColor);
     }
 
-    // 曲が決まってから演奏が始まるまで：ロード → 難易度 → 準備OK
+    // 決まった曲（ジャンルの色の板に、ジャンルと曲名）
+    void DrawSong()
+    {
+        string[] parts = (offer.Length == 4 ? offer[3] : "").Split('　', 2);
+        string genre = parts.Length == 2 ? parts[0] : "", title = parts[^1];
+        Rectangle area = new(310, 212, 1300, 116);
+        Color color = SongList.GenreColor(genre);
+        UiTheme.FillGradient(area, 18, Raylib.ColorBrightness(color, 0.1f), Raylib.ColorBrightness(color, -0.45f));
+        SmoothShapes.Border(area, 18, 2f, Gui.WithAlpha(Color.White, 0.35f));
+        FontManager.Draw(genre, 334, 222, 22, Gui.WithAlpha(Color.White, 0.85f));
+        MenuDraw.Outlined(title, new(340, 240, 1240, 76), 50, Color.White, Color.Black);
+    }
+
+    void DrawCard(int index, string name, int course, string state, Color stateColor, bool ok)
+    {
+        Rectangle area = new(310 + index % 2 * 660, 350 + index / 2 * 84, 640, 74);
+        if (ok) Gui.Glow(area, 14, Gui.AccentColor, 0.35f);
+        SmoothShapes.Rectangle(area, 14, Gui.BoxColor);
+        SmoothShapes.Border(area, 14, ok ? 2.5f : 1.5f, ok ? Gui.AccentColor : Gui.BorderColor);
+        Label(name, area.Y + 21, 30, area.X + 24, 290, course < 0 ? Gui.MutedTextColor : null);
+        if (course >= 0)
+        {
+            Rectangle badge = new(area.X + 330, area.Y + 17, 140, 40);
+            SmoothShapes.Rectangle(badge, 20, SongSelectScene.CourseColor((CourseType)course));
+            Gui.DrawCentered(Chart.GetCourseName((CourseType)course), badge, 22, Color.White);
+        }
+        Gui.DrawCentered(state, new(area.X + 485, area.Y + 12, 145, 50), 26, stateColor);
+    }
+
+    // 曲が決まってから演奏が始まるまで：ロード → 難易度（SongSelectScene）→ 準備OK
     void DrawMatch()
     {
-        Label(offer.Length == 4 ? offer[3] : "", 250);
+        DrawSong();
         if (matchState == "playing")
         {
-            Label(matchMe ? "まもなく始まります" : "演奏中です。終わるまで待ってください", 440);
+            Center(matchMe ? "まもなく始まります！" : "演奏中です。終わるまで待ってください", 500, 40);
             return;
         }
-        if (songPath == null)
-        {
-            if (receiving != null || receiveFor != digest) Loading("曲を準備しています…");
-            else if (Gui.PrimaryButton(new(540, 520, 400, 64), "もう一度受け取る")) { receiveFor = ""; message = ""; }
-            return;
-        }
-        if (courses.Length == 0) { Label("この譜面には遊べる難易度がありません", 440); return; }
         if (readyCourse < 0)
         {
-            Label("難易度を選んでください（カッで選ぶ・ドンで決定）", 330, 26);
-            for (int i = 0; i < courses.Length; i++)
+            if (songPath == null && receiving == null && receiveFor == digest)
             {
-                Rectangle area = new(540 + i * 170, 420, 160, 120);
-                string label = Chart.GetCourseName((CourseType)courses[i]);
-                if (i == cursor ? Gui.PrimaryButton(area, label) : Gui.Button(area, label)) { ChooseCourse(courses[i]); return; }
+                if (Gui.PrimaryButton(new(760, 520, 400, 72), "もう一度受け取る")) { receiveFor = ""; message = ""; }
             }
+            else if (songPath == null || openDifficulty || needScan || SongList.IsScanning) Loading("曲を準備しています…");
+            else if (Gui.PrimaryButton(new(660, 500, 600, 96), "ドンで難易度を選ぶ", 40)) openDifficulty = true;
             return;
         }
-        if (readyOk) Label("準備OK！　ほかの人を待っています", 304);
-        else if (Gui.PrimaryButton(new(540, 294, 580, 54), "ドンで準備OK！")) SetOk(true);
-        if (Gui.Button(new(1140, 294, 240, 54), "難易度を変える")) { Reselect(); return; }
-        for (int i = 0; i < players.Length; i++)
+
+        int index = 0;
+        foreach (var p in players.Take(8))
+            DrawCard(index++, p[0], int.TryParse(p[1], out int c) ? c : 0, p[2] == "1" ? "準備OK！" : "準備中",
+                p[2] == "1" ? UiTheme.P.Success : Gui.SubTextColor, p[2] == "1");
+        // まだ曲の準備・難易度選びの途中の人
+        int choosing = Math.Max(0, (int.TryParse(count, out int people) ? people : 0) - players.Count(p => p[3] == "0"));
+        for (int i = 0; i < choosing && index < 8; i++) DrawCard(index++, "曲・難易度を選んでいます…", -1, "", Gui.SubTextColor, false);
+
+        Rectangle prompt = new(560, 760, 800, 76);
+        if (readyOk) Gui.DrawCentered("準備OK！　ほかの人を待っています", prompt, 34, Gui.TextColor);
+        else
         {
-            var (name, course, ok) = (players[i][0], players[i][1], players[i][2] == "1");
-            Raylib.DrawRectangle(540, 364 + i * 41, 840, 37, ok ? new Color(30, 92, 66, 255) : new Color(34, 51, 73, 255));
-            FontManager.Draw(name, 556, 369 + i * 41, 24, Color.White);
-            FontManager.Draw(int.TryParse(course, out int c) ? Chart.GetCourseName((CourseType)c) : "", 1000, 369 + i * 41, 24, Color.White);
-            FontManager.Draw(ok ? "準備OK" : "準備中", 1250, 369 + i * 41, 24, Color.White);
+            Gui.Glow(prompt, 14, Gui.AccentColor, 0.55f + 0.45f * MathF.Sin((float)Raylib.GetTime() * 4f));
+            if (Gui.PrimaryButton(prompt, "ドンで準備OK！", 38)) SetOk(true);
         }
-        // AUTO も参加人数に入るので、人数（count）とは別に数える
-        int botCount = botsFor == matchId ? bots?.Count ?? 0 : 0;
-        int total = (int.TryParse(count, out int people) ? people : 0) + botCount;
-        if (client!.Host && total > players.Length) Label($"あと {total - players.Length}人が曲の準備・難易度を選んでいます", 742, 22);
+        if (Gui.Button(new(590, 895, 260, 60), "難易度を変える")) { Reselect(); return; }
         // 受け取れない人などがいても始められるように（ホストだけ）
-        if (client.Host && readyOk && (players.Any(p => p[2] != "1") || total > players.Length)
-            && Gui.Button(new(820, 834, 280, 58), "待たずに始める"))
+        if (client!.Host && readyOk && (choosing > 0 || players.Any(p => p[2] != "1"))
+            && Gui.Button(new(870, 895, 260, 60), "待たずに始める"))
         {
             string id = matchId;
             Run(async () => { await client.Go(id); return () => next = 0; });
         }
         // AUTO を入れる（ホストだけ）。難易度はホストと同じ
-        if (client.Host && !readyOk && total < 8)
+        if (client.Host && !readyOk && players.Length + choosing < 8)
         {
-            Label("AUTO を入れる", 702, 22);
+            Label("AUTO を入れる", 702, 24, 560, 190, Gui.SubTextColor);
             for (int i = 0; i < BotLevels.Length; i++)
             {
                 BotLevel level = BotLevels[i];
-                if (!Gui.Button(new(760 + i * 155, 695, 145, 44), BotSkill.Name(level))) continue;
+                if (!Gui.Button(new(760 + i * 152, 692, 142, 48), BotSkill.Name(level)) || songPath == null) continue;
                 string id = matchId, path = songPath;
-                int course = readyCourse, number = botCount + 1;
+                int course = readyCourse, number = (botsFor == id ? bots?.Count ?? 0 : 0) + 1;
                 string name = number == 1 ? $"AUTO（{BotSkill.Name(level)}）" : $"AUTO{number}（{BotSkill.Name(level)}）";
                 Run(async () =>
                 {
@@ -481,44 +520,105 @@ internal sealed class RoomPanel
                     var random = new Random();
                     var plan = MatchBot.Plan(target, level, BotSkill.Pick(level, random), random);
                     string key = await client.AddBot(id, course, name);
-                    return () =>
-                    {
-                        Bots(id).Add(key, plan);
-                        next = 0;
-                        message = $"{name}（{Chart.GetCourseName((CourseType)course)}）を入れました";
-                    };
+                    return () => { Bots(id).Add(key, plan); next = 0; message = ""; };
                 });
             }
         }
     }
 
-    public void Draw()
+    // 曲が決まっていないとき：人数・曲を選ぶ・ルームID
+    void DrawLobby()
     {
-        Raylib.ClearBackground(new Color(20, 38, 64, 255));
-        Gui.ResetClip();
-        Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(0, 0, 0, 170));
-        Raylib.DrawRectangle(470, 142, 980, 796, new Color(16, 28, 49, 252));
-        Label(page switch { Page.Create => "ルームを作る", Page.Join => "ルームに参加",
-            Page.Match => "1対1対戦", Page.Inside => $"{client!.Name}　{count} / 8", _ => "オンライン" }, 190, 44);
-        Label(message, 770, 26);
-        if (page == Page.Home)
+        int people = int.TryParse(count, out int n) ? n : 0;
+        for (int i = 0; i < 8; i++)
         {
-            if (EosLogin.Status.Length > 0) Label(EosLogin.Status, 900, 22);
-            if (EosLogin.CanRetry && Gui.Button(new(1090, 834, 290, 58), "EOSに再接続")) EosLogin.Start();
+            System.Numerics.Vector2 at = new(960 + (i - 3.5f) * 84, 280);
+            if (i < people) { Gui.GlowCircle(at, 28, Gui.AccentColor, 0.5f); SmoothShapes.Circle(at, 28, Gui.AccentColor); }
+            else { SmoothShapes.Circle(at, 28, Gui.BoxColor); SmoothShapes.Ring(at, 26, 28, Gui.BorderColor); }
         }
-        if (!Member && Gui.Button(new(540, 834, 260, 58), "戻る")) { Back(); return; }
-        if (Busy && (!Member || matchState != "gathering"))
+        bool again = matchState == "finished";
+        Center(client!.Host ? again ? "おつかれさま！　次の曲を選ぼう" : "曲を選ぶと、みんなの準備が始まります"
+            : again ? "おつかれさま！　ホストが次の曲を選んでいます" : "ホストが曲を選ぶのを待っています", 370, 38);
+        if (client.Host)
         {
-            if (Member) Loading("通信中…"); else Label("通信中…", 370);
-            return;
+            Center("持っていない人には自動で配ります。配布許可のある曲だけを使ってください", 440, 24, Gui.SubTextColor);
+            if (Gui.PrimaryButton(new(660, 510, 600, 96), "曲を選ぶ", 40)) { Open = false; return; }
+            // 配布中の曲で、もう一度準備を始める
+            if (again && Gui.Button(new(660, 630, 600, 64), "同じ曲でもう一度", 30))
+                Run(async () =>
+                {
+                    await client.StartMatch(digest);
+                    return () => { next = 0; message = ""; };
+                });
         }
+        Rectangle invite = new(660, 718, 600, 64);
+        if (client.Mode != "invite" && Gui.Button(invite, "ルームIDをコピー（友達に送る）"))
+        { Raylib.SetClipboardText(connector!.Share(client.Id)); message = "IDをコピーしました"; }
+        if (client.Host && client.Mode == "invite" && Gui.Button(invite, "使い切り招待コードを発行・コピー"))
+            Run(async () =>
+            {
+                string code = connector!.Share(await client.Invite());
+                return () => { Raylib.SetClipboardText(code); message = "コピー完了。再発行すると前のコードは無効です"; };
+            });
+    }
+
+    static void Panel(Rectangle area)
+    {
+        UiTheme.FillPanel(area, 24, 0.97f);
+        SmoothShapes.Border(area, 24, 1.5f, Gui.BorderColor);
+    }
+
+    void DrawInside()
+    {
+        Panel(new(260, 80, 1400, 910));
+        MenuDraw.TextFit(client!.Name, 310, 116, 900, 50, Gui.TextColor);
+        string people = $"{Labels[Array.IndexOf(Modes, client.Mode)]}　{count} / 8人";
+        FontManager.Draw(people, 1610 - FontManager.Measure(people, 30).X, 128, 30, Gui.SakuraColor);
+        SmoothShapes.Rectangle(new(310, 186, 1300, 3), 1.5f, Gui.AccentColor);
+        Center(message, 842, 24, Gui.SakuraColor);
+        // 曲を配っている間など。準備の画面では、押した操作を裏で送るだけなので出さない
+        if (Busy && matchState != "gathering") { Loading("通信中…"); return; }
+        if (matchState is "gathering" or "playing") DrawMatch(); else DrawLobby();
         // 準備OKのまま選曲に行くと、選んでいる間に始まってしまうので、取り消すまで出さない
-        if (Member && client!.Host && matchState != "playing" && !(matchState == "gathering" && readyOk)
-            && Gui.Button(new(540, 834, 260, 58), matchState == "gathering" ? "曲を変える" : "曲を選ぶ"))
+        if (client.Host && matchState == "gathering" && !readyOk && Gui.Button(new(310, 895, 260, 60), "曲を変える"))
         {
             Open = false;
             return;
         }
+        if (Gui.Button(new(1370, 895, 240, 60), client.Host ? "解散" : "退出"))
+            Run(async () =>
+            {
+                var room = client;
+                bots?.Stop();
+                await room.Leave();
+                return () =>
+                {
+                    connector!.Closed(room);
+                    Outside();
+                    if (connector.CanList) Refresh();
+                };
+            });
+    }
+
+    public void Draw()
+    {
+        Gui.ResetClip();
+        Rectangle screen = new(0, 0, 1920, 1080);
+        // モード選択と同じ背景を暗くして使う。スキンに無ければ設定などと同じ背景
+        if (MenuSkin.Whole("Image/01.Entry/Background.png", screen, Color.White)) Raylib.DrawRectangleRec(screen, new Color(0, 0, 0, 110));
+        else UiTheme.FillBackground(screen);
+        if (Member) { DrawInside(); return; }
+        Panel(new(470, 142, 980, 796));
+        MenuDraw.Text(page switch { Page.Create => "ルームを作る", Page.Join => "ルームに参加",
+            Page.Match => "1対1対戦", _ => "オンライン" }, 540, 184, 50, Gui.TextColor);
+        Label(message, 770, 26, color: Gui.SakuraColor);
+        if (page == Page.Home)
+        {
+            if (EosLogin.Status.Length > 0) Label(EosLogin.Status, 900, 22, color: Gui.SubTextColor);
+            if (EosLogin.CanRetry && Gui.Button(new(1090, 834, 290, 58), "EOSに再接続")) EosLogin.Start();
+        }
+        if (Gui.Button(new(540, 834, 260, 58), "戻る")) { Back(); return; }
+        if (Busy) { Label("通信中…", 370); return; }
         if (connector == null)
         {
             Label(waitingEos ? "EOS にログインすると、ルームを使えます（状態は画面の下）"
@@ -546,14 +646,16 @@ internal sealed class RoomPanel
         }
         if (page == Page.Home)
         {
-            if (Gui.PrimaryButton(new(540, 275, 400, 64), "ルームを作る")) Form(Page.Create);
-            if (Gui.Button(new(980, 275, 400, 64), "ID・招待コードで参加")) Form(Page.Join);
             if (!connector.CanList)
             {
-                Label("このルームは、作った人から「ルームID」を受け取って参加します", 400, 26);
-                Label("1対1で対戦するときは、2人でルームに入って「みんなで演奏」を使います", 450, 24);
+                if (Gui.PrimaryButton(new(540, 290, 840, 120), "ルームを作る", 40)) Form(Page.Create);
+                Label("曲を選んで、最大8人で同時に演奏できます（2人なら対戦に）", 424, 24, color: Gui.SubTextColor);
+                if (Gui.Button(new(540, 500, 840, 120), "ID・招待コードで参加", 40)) Form(Page.Join);
+                Label("ルームを作った人から「ルームID」をもらってください", 634, 24, color: Gui.SubTextColor);
                 return;
             }
+            if (Gui.PrimaryButton(new(540, 275, 400, 64), "ルームを作る")) Form(Page.Create);
+            if (Gui.Button(new(980, 275, 400, 64), "ID・招待コードで参加")) Form(Page.Join);
             Label("公開ルーム", 376);
             if (Gui.Button(new(1120, 361, 260, 55), "更新")) Refresh();
             foreach (var (line, i) in rooms.Skip(offset).Take(4).Select((v, i) => (v, i)))
@@ -590,49 +692,6 @@ internal sealed class RoomPanel
                 Field(password, 535, true);
             }
             if (Gui.PrimaryButton(new(980, 834, 400, 58), create ? "作成" : "参加")) Submit(create);
-        }
-        else
-        {
-            if (client == null) return;   // ルームの中（Member）のときは必ずある
-            if (matchState is "gathering" or "playing")
-            {
-                DrawMatch();
-            }
-            else
-            {
-                Label(Labels[Array.IndexOf(Modes, client.Mode)], 270);
-                if (client.Mode != "invite" && Gui.Button(new(540, 335, 420, 62), "ルームIDをコピー"))
-                { Raylib.SetClipboardText(connector.Share(client.Id)); message = "IDをコピーしました"; }
-                if (client.Host && client.Mode == "invite" && Gui.Button(new(540, 335, 600, 62), "使い切り招待コードを発行・コピー"))
-                    Run(async () =>
-                    {
-                        string code = connector.Share(await client.Invite());
-                        return () => { Raylib.SetClipboardText(code); message = "コピー完了。再発行すると前のコードは無効です"; };
-                    });
-                Label(client.Host ? "「曲を選ぶ」で曲を決めると、みんなの準備が始まります" : "ホストが曲を選ぶのを待っています", 460);
-                if (client.Host) Label("持っていない人には自動で配ります。配布許可のある曲だけを使ってください", 530, 24);
-                if (matchState == "finished") Label("前回の演奏は終わりました", 600, 24);
-                // 配布中の曲で、もう一度準備を始める
-                if (client.Host && matchState == "finished" && Gui.Button(new(540, 650, 420, 58), "同じ曲でもう一度"))
-                    Run(async () =>
-                    {
-                        await client.StartMatch(digest);
-                        return () => { next = 0; message = ""; };
-                    });
-            }
-            if (Gui.Button(new(1110, 834, 270, 58), client.Host ? "解散" : "退出"))
-                Run(async () =>
-                {
-                    var room = client;
-                    bots?.Stop();
-                    await room.Leave();
-                    return () =>
-                    {
-                        connector.Closed(room);
-                        Outside();
-                        if (connector.CanList) Refresh();
-                    };
-                });
         }
     }
 }

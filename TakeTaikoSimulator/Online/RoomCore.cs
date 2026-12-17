@@ -214,9 +214,9 @@ internal sealed class RoomCore
         ? $"{m.Id} {m.State} {m.Players.Count} {(m.Players.ContainsKey(key) ? 1 : 0)}"
         : "";
 
-    // status の5行目から：参加した人「名前〈タブ〉難易度〈タブ〉準備OKか」
+    // status の5行目から：参加した人「名前〈タブ〉難易度〈タブ〉準備OKか〈タブ〉AUTO か」
     static string PlayerLines(Room room) => room.Match is { State: "gathering" } m
-        ? string.Concat(m.Players.Values.Select(p => $"\n{p.Name}\t{p.Course}\t{(p.Ok ? 1 : 0)}"))
+        ? string.Concat(m.Players.Select(p => $"\n{p.Value.Name}\t{p.Value.Course}\t{(p.Value.Ok ? 1 : 0)}\t{(p.Key.StartsWith(BotPrefix) ? 1 : 0)}"))
         : "";
 
     // 参加：「ID〈タブ〉難易度（0〜4）〈タブ〉名前（16文字まで）」

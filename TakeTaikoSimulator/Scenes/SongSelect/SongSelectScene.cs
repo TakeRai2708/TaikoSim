@@ -188,9 +188,11 @@ namespace TakeTaikoSimulator.Scenes
         private const float SearchTextX = 430, SearchTextY = 345, SearchFontSize = 28;
         private const int SearchMaxLength = 40;
         internal OnlineScene? Sharing { get; init; }
+        // ルームの曲の難易度だけを選ぶとき（曲の一覧は出さず、難易度の板から始める。12/17）
+        internal RoomSong? RoomSong { get; init; }
         internal DuelRoom? Duel { get; init; }
         public override bool IsWaitingKey => searchFocused || join.Naming;
-        public override bool CanOpenSettings => !join.Naming && !join.Busy;
+        public override bool CanOpenSettings => Sharing == null && !join.Naming && !join.Busy;   // 設定を開くとルームの通信が止まるので、ルームでは開けない
         // 2人目の途中参加（データ選択 → 通信中 → 完了）。曲の一覧・ジャンルの一覧にいるときだけ、まだ使っていない方のキーのドンで開く
         //   難易度選択では入れない（11/12 たけらい ④A）。特訓モードは1人用なので入れない
         private readonly PlayerJoin join = new();
@@ -323,6 +325,13 @@ namespace TakeTaikoSimulator.Scenes
             // 画面が明るくなる最初の1枚から背景を出す（11/26 たけらい「演奏ゲームに移行するときの画面、背景がついてきてない」）
             //   前は最初の Update（暗転が明けたあと）で背景の番号が決まるまで、背景が無いまま明るくなっていた
             bgShown = bgPrevious = -1;
+            if (RoomSong is { } room)
+            {
+                OpenDifficulty(new Item { Kind = Kind.Song, Song = room.Song, Title = room.Song.Title, Color = room.Category.Color,
+                    CategoryTitle = room.Category.Title, Category = room.Category });
+                list.EndDecide();
+                diffTime = ListFadeEnd;   // 一覧が消えたところから
+            }
             UpdateTnBackground(0f);
             if (bgShown >= 0) SkinManager.GetTexture(Tn + $"Background/{bgShown}.png");   // 黒幕の間に読んでおく
             MenuSkin.Preload(MenuSkin.SongFolder, MenuSkin.BarImages.Concat(MenuSkin.SongImages).Concat(MenuSkin.TnSongImages).Concat(SongRecordPanel.Images));
@@ -649,7 +658,7 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Update(float dt)
         {
-            Sharing?.UpdatePicker();
+            Sharing?.UpdatePicker(RoomSong?.Match);
             if (SceneManager.IsBlocking) return;
             chara.Update(dt);
             guideClock += dt;
@@ -1136,12 +1145,12 @@ namespace TakeTaikoSimulator.Scenes
         private void OpenDifficulty(Item item)
         {
             SongEntry song = item.Song!;
-            if (Sharing != null)
+            if (Sharing != null && RoomSong == null)
             {
                 Sharing.ReturnFromPicker(song, item.Category);
                 return;
             }
-            if (!training && LocalSession.Count == 2)
+            if (!training && RoomSong == null && LocalSession.Count == 2)
             {
                 leavingForDifficulty = true;
                 preview.Dispose();
@@ -1172,7 +1181,7 @@ namespace TakeTaikoSimulator.Scenes
             }
             diffCursor = 2 + Array.IndexOf(PanelCourses, start);
             // 11/22 TaikøNauts の録画：起動してからまだ遊んでいないと、カーソルは「戻る」から始まる(2曲続けて開いても戻る)
-            if (!courseChosenThisRun) diffCursor = 0;
+            if (!courseChosenThisRun && RoomSong == null) diffCursor = 0;
         }
 
         // 難易度の板を閉じて、曲の一覧へ(曲は流したまま)
@@ -1183,6 +1192,7 @@ namespace TakeTaikoSimulator.Scenes
             MenuSounds.Cancel();
             MenuVoice.Stop();
             options.CloseNow();
+            if (RoomSong != null) { preview.Dispose(); Sharing!.ReturnFromPicker(); return; }
             diffOpen = false;
             diffSong = null;
             list.EndDecide();
@@ -1342,6 +1352,7 @@ namespace TakeTaikoSimulator.Scenes
             lastSongKey = diffSong.Key;
             SongHistory.AddPlayed(diffSong.Key, diffSong.WriteTime);
             preview.Dispose();
+            if (RoomSong != null) { Sharing!.ChooseCourse(type); return; }
             // どんちゃんがジャンプして止まる → 2.53秒後に幕（11/8 たけらい「選択したら動いて、そのあとに移行アニメーション」。TaikøNauts の録画どおり）
             //   どんちゃんがいないスキン（シンプルなど）は、今までどおり 0.4秒で幕
             float? wait = null;
@@ -1649,7 +1660,7 @@ namespace TakeTaikoSimulator.Scenes
                 Text(error, 44, 1037, 24, ErrorColor);
             if (!options.IsOpen && !searchFocused)
             {
-                if (Sharing != null) DuelBanner.Draw("曲を選んで決定　Esc 戻る");
+                if (Sharing != null) DuelBanner.Draw(RoomSong != null ? "オンライン　難易度を選んでください" : "曲を選んで決定　Esc 戻る");
                 else if (Duel != null) DuelBanner.Draw("オンライン 1対1対戦　通常速度・手動演奏");
             }
             if (toastTimer > 0f) DrawToast();
@@ -2167,7 +2178,7 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // 難易度の色
-        private static Color CourseColor(CourseType type) => type switch
+        internal static Color CourseColor(CourseType type) => type switch
         {
             CourseType.Easy => new Color(240, 90, 40, 255),
             CourseType.Normal => new Color(130, 190, 40, 255),
