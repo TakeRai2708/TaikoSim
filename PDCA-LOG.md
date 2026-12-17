@@ -15,6 +15,7 @@
 
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
+| PDCA-20261217-01 | みんなで演奏に AUTO（上級者・中級者・初級者・初心者） | ビルド・テスト PASS／Windows 実機未確認 | Windows で AUTO を入れて遊び、強さの体感を確かめる |
 | PDCA-20261216-01 | オンラインのレビューの直し・相手のゲージ表示（C）・ルームのみんなで演奏（A）・EOS でサーバーなし（B、作りかけ） | ビルド・通信テスト PASS／Windows 実機・EOS 未確認 | Windows で画面と演奏を確認。EOS は tools/eos/ROOMS-ON-EOS.md の手順で |
 | PDCA-20261130-01 | PDCA開発ルールの導入 | 完了 | 次回の開発依頼からPDCAを適用 |
 | REVIEW-20261130-01 | 初回AI相互レビュー | Claude回答待ち | [AI-REVIEW.md](AI-REVIEW.md) に独立評価・反論・次のPlanを記録 |
@@ -881,4 +882,32 @@
 - 次：Windows で、対戦（Esc 2回・右下の表示）とルームのみんなで演奏（難易度の選択・スタート・順位・同じルームに戻る）を確かめる。中継サーバーを更新したら Caddyfile を `/duel/*` に。
 - EOS：`tools/eos/ROOMS-ON-EOS.md` の手順。コンパイルエラーは Claude に貼る。
 - 統合・配布：`claude/online-room-play` に push のみ。master への統合・リリースは未承認。
+
+### PDCA-20261217-01 — みんなで演奏に AUTO（上手さ4段階）
+- 日時 (JST)：2026-12-17
+- 担当 AI：Claude Code
+- 状態：実機確認待ち
+- 優先度：P2（新機能）
+- 作業ブランチ：`claude/online-room-play`
+- 対象：`Online/MatchBot.cs`（新）・`Online/BotRunner.cs`（新）・`Online/RoomCore.cs`・`Online/RoomClient.cs`・`Online/RoomPanel.cs`・`tools/room-check`・`tools/bot-check`（新）
+
+**P**
+- たけらい：AUTO を作りたい。上級者・中級者・初級者・初心者。使う場所は「ルームのみんなで演奏」。数字は段階ごとの範囲からランダムでよい。わざと遅れたり色を間違えたりしない。連打は人間の限度まで。
+
+**D**
+- RoomCore に bot（ホストだけ。AUTO を参加者として入れる）と botreport（ホストだけ。AUTO の成績を送る）。参加者は AUTO を含めて8人まで。
+- MatchBot.Plan：譜面の音符を順に見て、段階の範囲から選んだ割合で良・可・不可を決める（前後1秒の密度で不可・可が増える）。点数・ゲージは PlayStats（本物と同じ計算）。連打・風船は AUTO の速さ（最大16打/秒）、風船は打数まで。上手な AUTO ほど上の分岐を通る。
+- BotRunner：ホストの PC で、演奏画面の時計（開始の3秒後に譜面の 0 ms）に合わせて成績を送る。
+- RoomPanel：準備中にホストだけ「AUTO を入れる」4段階のボタン。難易度はホストと同じ。スタートで送り始め、ルームを出たら止める。EOS のときは「1対1対戦」のボタンを出さず、ルームで対戦するよう案内。
+
+**C**
+| 検証項目 | 結果 |
+| --- | --- |
+| dotnet build（ゲーム本体） | PASS / エラー0 |
+| `tools/room-check`：AUTO はホストだけ・8人まで・時刻どおりの点数・順位・送らない AUTO は8秒で切断（中継サーバー／RoomCore 直接／パケットの3通り） | PASS |
+| `tools/bot-check`：段階ごとに200回。良・不可の割合が範囲内、どの音符も1回だけ判定（色の間違いなし）、不可でコンボが切れる、連打は16打/秒以下、上手な順に点数が高い、風船は打数まで | PASS（上級者 良93.6%・不可1.1%・平均963,106点 … 初心者 良36.6%・不可29.5%・平均534,519点） |
+| Windows 実機で AUTO と遊ぶ | NOT RUN |
+
+**A**
+- 遊んでみて強さが合わなければ、`BotSkill` の範囲を直す。
 

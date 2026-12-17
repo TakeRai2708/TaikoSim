@@ -14,5 +14,6 @@
     <Compile Include="../../TakeTaikoSimulator/Online/OnlineMatch.cs" />
     <Compile Include="../../TakeTaikoSimulator/Online/RoomMatch.cs" />
     <Compile Include="../../TakeTaikoSimulator/Online/PacketTransport.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/BotRunner.cs" />
   </ItemGroup>
 </Project>

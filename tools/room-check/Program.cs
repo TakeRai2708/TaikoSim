@@ -174,6 +174,58 @@ foreach (var (label, Client) in transports)
     Console.WriteLine($"PASS: {label} match: gathering, admission, countdown, live rivals, ranking, drop, host leave");
 }
 
+// ===== 12/17：みんなで演奏に AUTO を入れる =====
+foreach (var (label, Client) in transports)
+{
+    var host = Client();
+    var a = Client();
+    await host.Enter(true, "AUTO と演奏", "public", "");
+    await a.Enter(false, host.Id, "", "");
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        string tja = Path.Combine(root.FullName, "auto.tja");
+        File.WriteAllText(tja, "TITLE:Auto\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
+        File.WriteAllBytes(Path.Combine(root.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
+        await host.Upload(SharedSong.Pack(tja, "テスト"));
+        string digest = (await a.Status()).Split('\n')[1];
+        string match = await host.StartMatch(digest);
+        await host.Ready(match, 3, "ホスト");
+        await Denied(a.AddBot(match, 3, "AUTO"), HttpStatusCode.BadRequest);   // AUTO を入れられるのはホストだけ
+        string bot = await host.AddBot(match, 3, "AUTO（上級者）");
+        Check(bot.StartsWith("bot"));
+        await Denied(a.BotReport(match, bot, false, default), HttpStatusCode.BadRequest);   // AUTO の成績を送れるのもホストだけ
+        // 8人まで（ホスト1人 + AUTO 7人）。それ以上は入れない
+        for (int i = 2; i <= 7; i++) await host.AddBot(match, 1, $"AUTO{i}");
+        await Denied(host.AddBot(match, 1, "AUTO8"), HttpStatusCode.Conflict);
+        await Denied(a.Ready(match, 3, "エー"), HttpStatusCode.Conflict);
+        Check((await a.Status()).Split('\n')[3] == $"{match} gathering 8 0");
+
+        // 成績の移り変わり：譜面の 0 ms に 1000 点、500 ms に 3000 点。600 ms で終わり
+        var plan = new BotTimeline([(0, new MatchStats(1000, 10, 1, 1, 0, 0)), (500, new MatchStats(3000, 20, 2, 2, 0, 0))], 600, 0);
+        Check(plan.At(-1) == default && plan.At(0).Score == 1000 && plan.At(499).Score == 1000 && plan.At(10000).Score == 3000);
+        var runner = new BotRunner(host, match);
+        runner.Add(bot, plan);
+        await host.Go(match);
+        runner.Start();
+        var play = new RoomMatch(host, match, () => new OnlineScene());
+        await Until(() => play.Started, "auto start");
+        // 演奏画面の時計は開始の3秒後に譜面の 0 ms になる。そのあと AUTO の点数が届く
+        await Until(() => play.Rivals.Any(r => r.Name == "AUTO（上級者）" && r.Stats.Score == 3000 && r.Done), "auto score", 15);
+        var auto = play.Rivals.First(r => r.Name == "AUTO（上級者）");
+        Check(auto.Course == "おに" && !auto.Dropped);
+        // ほかの AUTO（成績を送っていない）は、8秒で「切断」になる
+        await Until(() => play.Rivals.Where(r => r.Name != "AUTO（上級者）").All(r => r.Dropped), "silent bots dropped", 15);
+        play.Finish(new MatchStats(2000, 50, 3, 3, 0, 0));
+        await Until(() => play.Status.StartsWith("2位（8人中）"), "rank with auto");
+        play.Close();
+        runner.Stop();
+    }
+    finally { root.Delete(true); }
+    await host.Leave();
+    Console.WriteLine($"PASS: {label} auto: host only, 8 players, timeline, report, ranking, silent bot drop");
+}
+
 // ===== 12/16 B：パケットの分け方・組み立て、ホストの PC がホストになる流れ =====
 {
     // 順番がばらばらに届いても組み立てられる。こわれたもの・数の合わないものは受け付けない

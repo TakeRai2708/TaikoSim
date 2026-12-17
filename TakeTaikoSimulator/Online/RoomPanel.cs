@@ -41,6 +41,21 @@ internal sealed class RoomPanel
     string? songPath;
     int[] courses = [];
     string songFor = "";
+    // みんなで演奏に入れた AUTO（ホストだけ。12/17）。スタートを押したら成績を送り始める
+    BotRunner? bots;
+    string botsFor = "";
+    BotRunner Bots(string id)
+    {
+        if (bots == null || botsFor != id)
+        {
+            bots?.Stop();
+            bots = new BotRunner(client!, id);
+            botsFor = id;
+        }
+        return bots;
+    }
+    static readonly BotLevel[] BotLevels = [BotLevel.Expert, BotLevel.Middle, BotLevel.Beginner, BotLevel.Novice];
+
     // 演奏を始める（OnlineScene が受け取って演奏画面へ）
     public (string Path, int Course, string Match, string Title)? Launch { get; private set; }
     public void ClearLaunch() => Launch = null;
@@ -133,6 +148,7 @@ internal sealed class RoomPanel
         if (!Member) return;
         var room = client!;
         var link = connector;
+        bots?.Stop();
         // 退出を送ってから、ホストの役目・受け取りを止める（EOS のとき）
         _ = room.Leave().ContinueWith(_ => link?.Closed(room));
     }
@@ -307,8 +323,41 @@ internal sealed class RoomPanel
             Run(async () =>
             {
                 await client.Go(id);
-                return () => { next = 0; message = "まもなく始まります"; };
+                return () =>
+                {
+                    if (botsFor == id) bots?.Start();
+                    next = 0;
+                    message = "まもなく始まります";
+                };
             });
+        }
+        // AUTO を入れる（ホストだけ）。難易度はホストと同じ（まだ選んでいなければ、いちばん上の難易度）
+        if (client.Host && courses.Length > 0 && matchPlayers < 8)
+        {
+            Label("AUTO を入れる", 712, 22);
+            for (int i = 0; i < BotLevels.Length; i++)
+            {
+                BotLevel level = BotLevels[i];
+                if (!Gui.Button(new(760 + i * 155, 705, 145, 48), BotSkill.Name(level))) continue;
+                string id = matchId, path = songPath;
+                int course = readyCourse >= 0 ? readyCourse : courses[^1];
+                int number = (botsFor == id ? bots?.Count ?? 0 : 0) + 1;
+                string name = number == 1 ? $"AUTO（{BotSkill.Name(level)}）" : $"AUTO{number}（{BotSkill.Name(level)}）";
+                Run(async () =>
+                {
+                    var chart = TjaParser.Load(path);
+                    var target = chart.Courses.First(c => (int)c.Type == course);
+                    var random = new Random();
+                    var plan = MatchBot.Plan(target, level, BotSkill.Pick(level, random), random);
+                    string key = await client.AddBot(id, course, name);
+                    return () =>
+                    {
+                        Bots(id).Add(key, plan);
+                        next = 0;
+                        message = $"{name}（{Chart.GetCourseName((CourseType)course)}）を入れました";
+                    };
+                });
+            }
         }
     }
 
@@ -352,7 +401,7 @@ internal sealed class RoomPanel
             }
             return;
         }
-        if (page == Page.Home && Gui.Button(new(1090, 180, 290, 62), "1対1対戦"))
+        if (page == Page.Home && connector.DuelServer != null && Gui.Button(new(1090, 180, 290, 62), "1対1対戦"))
         {
             Form(Page.Match);
             secret = true;
@@ -365,6 +414,7 @@ internal sealed class RoomPanel
             if (!connector.CanList)
             {
                 Label("このルームは、作った人から「ルームID」を受け取って参加します", 400, 26);
+                Label("1対1で対戦するときは、2人でルームに入って「みんなで演奏」を使います", 450, 24);
                 return;
             }
             Label("公開ルーム", 376);
@@ -452,6 +502,7 @@ internal sealed class RoomPanel
                 Run(async () =>
                 {
                     var room = client;
+                    bots?.Stop();
                     await room.Leave();
                     return () =>
                     {

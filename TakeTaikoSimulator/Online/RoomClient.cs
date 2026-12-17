@@ -111,6 +111,10 @@ internal sealed class RoomClient
     public Task<string> Report(string match, bool done, MatchStats stats) =>
         Text("report", Id, token, $"{match} {(done ? 1 : 0)} {stats}");
     public Task Drop(string match) => Text("drop", Id, token, match);
+    // ホスト：AUTO を入れる（答えは AUTO の番号）・AUTO の成績を送る（答えは「状態 開始までのミリ秒」）（12/17）
+    public Task<string> AddBot(string match, int course, string name) => Text("bot", Id, token, $"{match}\t{course}\t{CleanName(name)}");
+    public Task<string> BotReport(string match, string bot, bool done, MatchStats stats) =>
+        Text("botreport", Id, token, $"{match} {bot} {(done ? 1 : 0)} {stats}");
 
     public static string CleanName(string name)
     {

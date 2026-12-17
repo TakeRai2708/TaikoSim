@@ -11,6 +11,7 @@ namespace TakeTaikoSimulator.Online;
 // 要求は (op, arg, key, value) の4つの文字列。答えは状態コード（HTTP と同じ番号）と中身のバイト列。
 //   list / create / join / invite / status / download / leave：ルームと曲の配布（12/16 以前と同じ）
 //   match / ready / go / report / drop：みんなで演奏（12/16 A）
+//   bot / botreport：みんなで演奏に AUTO を入れる（12/17。AUTO の演奏はホストの PC が計算して送る）
 internal sealed class RoomCore
 {
     public const int SongLimit = 34 * 1024 * 1024;
@@ -151,6 +152,10 @@ internal sealed class RoomCore
                 return Reply.Text(room.Match.Id);
             case "ready":
                 return Ready(room, key, value, now);
+            case "bot" when host:
+                return AddBot(room, value, now);
+            case "botreport" when host:
+                return BotReport(room, value, now);
             case "go" when host:
                 if (room.Match is not { State: "gathering" } match || match.Id != value || match.Players.Count == 0)
                     return Reply.BadRequest;
@@ -186,8 +191,40 @@ internal sealed class RoomCore
             || !int.TryParse(parts[1], out int course) || course is < 0 or > 4) return Reply.BadRequest;
         string name = parts[2].Trim();
         if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
+        if (!match.Players.ContainsKey(key) && match.Players.Count >= MaxMembers) return Reply.Conflict;
         match.Players[key] = new Player(name, course, now);
         return Reply.Ok;
+    }
+
+    // AUTO を入れる（ホストだけ）：「ID〈タブ〉難易度〈タブ〉名前」。答えは AUTO の番号（botreport で使う）
+    static Reply AddBot(Room room, string value, long now)
+    {
+        var parts = value.Split('\t');
+        if (parts.Length != 3 || room.Match is not { State: "gathering" } match || match.Id != parts[0]
+            || !int.TryParse(parts[1], out int course) || course is < 0 or > 4) return Reply.BadRequest;
+        string name = parts[2].Trim();
+        if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
+        if (match.Players.Count >= MaxMembers) return Reply.Conflict;
+        string bot = "bot" + Token();
+        match.Players[bot] = new Player(name, course, now);
+        return Reply.Text(bot);
+    }
+
+    // AUTO の成績（ホストだけ）：「ID AUTOの番号 終わったか 成績6つ」。答えは report の1行目と同じ「状態 開始までのミリ秒」
+    static Reply BotReport(Room room, string value, long now)
+    {
+        var parts = value.Split(' ');
+        if (parts.Length != 9 || room.Match is not { } match || match.Id != parts[0]
+            || !parts[1].StartsWith("bot") || !match.Players.TryGetValue(parts[1], out var bot)) return Reply.NotFound;
+        if (parts[2] is not ("0" or "1") || !MatchStats.TryParse(parts, 3, out MatchStats stats)) return Reply.BadRequest;
+        bot.Seen = now;
+        if (match.State == "playing" && now >= match.Start && !bot.Done)
+        {
+            bot.Stats = stats.ToString();
+            bot.Done = parts[2] == "1";
+        }
+        UpdateMatch(match, now);
+        return Reply.Text($"{match.State} {(match.State == "gathering" ? -1 : match.Start - now)}");
     }
 
     // 演奏中の報告：「ID 終わったか（0/1） 点数 ゲージ コンボ 良 可 不可」
