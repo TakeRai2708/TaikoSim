@@ -25,20 +25,29 @@ namespace TakeTaikoSimulator.Graphics
         //   ・魂ゲージの細い仕切りの太さが場所でちがって、マスの幅がバラバラに見える
         //   ということが起きていた(たけらいの 11/21 のスクショ)。
         //   1920×1080 以上(フルスクリーンなど)は、今までどおり画面の大きさで直接描く(文字がくっきりする)。
-        private static bool downscaled;   // true：1920×1080 で描いて、DrawToWindow で縮めて出す
+        private static bool fitToWindow;   // 固定サイズのキャンバスをウィンドウに合わせて拡縮する
 
         private static void PrepareCanvas(int width, int height)
         {
             width = Math.Max(1, width); height = Math.Max(1, height);
-            downscaled = Math.Min(width / (float)Width, height / (float)Height) < 1f;
-            if (downscaled) { width = Width; height = Height; }
+            bool lowResolution = GraphicsBackend.IsAngle && ConfigManager.Game.AngleLowResolution;
+            bool fit = lowResolution || width < Width || height < Height;
+            if (fit)
+            {
+                width = lowResolution ? 1280 : Width;
+                height = lowResolution ? 720 : Height;
+            }
+            // 同じ描画先なら ANGLE に毎フレーム同じフィルターを設定し直さない。
+            if (canvas.Id != 0 && canvas.Texture.Width == width && canvas.Texture.Height == height && fitToWindow == fit)
+                return;
+            fitToWindow = fit;
             if (canvas.Texture.Width != width || canvas.Texture.Height != height)
             {
                 if (canvas.Id != 0) Raylib.UnloadRenderTexture(canvas);
                 canvas = Raylib.LoadRenderTexture(width, height);
             }
             // 縮めて出すときはなめらかに(Bilinear)。同じ大きさで写すときは1画素ずつそのまま(Point)
-            Raylib.SetTextureFilter(canvas.Texture, downscaled ? TextureFilter.Bilinear : TextureFilter.Point);
+            Raylib.SetTextureFilter(canvas.Texture, fitToWindow ? TextureFilter.Bilinear : TextureFilter.Point);
             canvasScale = Math.Min(width / (float)Width, height / (float)Height);
             canvasX = (width - Width * canvasScale) / 2;
             canvasY = (height - Height * canvasScale) / 2;
@@ -117,9 +126,9 @@ namespace TakeTaikoSimulator.Graphics
             // RenderTexture は上下が逆さまに保存されているので、高さをマイナスにして反転する
             Rectangle source = new Rectangle(0, 0, canvas.Texture.Width, -canvas.Texture.Height);
             Rectangle dest = new Rectangle(0, 0, Raylib.GetScreenWidth(), Raylib.GetScreenHeight());
-            if (downscaled)
+            if (fitToWindow)
             {
-                // 1920×1080 のキャンバスを、縦横比を保って真ん中に縮めて出す(まわりの黒帯は Game が先に塗っている)
+                // 固定サイズのキャンバスを、縦横比を保って真ん中に拡縮して出す(まわりの黒帯は Game が先に塗っている)
                 GetViewport(out float vx, out float vy, out float vscale);
                 dest = new Rectangle(vx, vy, Width * vscale, Height * vscale);
             }

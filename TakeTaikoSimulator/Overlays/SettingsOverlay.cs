@@ -827,6 +827,11 @@ namespace TakeTaikoSimulator.Overlays
             HelpTip(SettingTexts.GraphicsBackend);
             if (GraphicsBackend.FallbackReason != null) NoteRow(GraphicsBackend.FallbackReason);
 
+            game.AngleLowResolution = CheckboxRow("ANGLE 軽量描画（720p）", game.AngleLowResolution);
+            HelpTip("DirectX 11・Vulkan で画面全体を 1280×720 で描きます。文字やゲージが少しぼやけることがあります。");
+            game.StaticPlayBackground = CheckboxRow("演奏背景・踊り子を静止画にする", game.StaticPlayBackground);
+            HelpTip("次の通常演奏から背景と踊り子の動きを止めます。ゲージに応じた切り替えは残ります。");
+
             // 垂直同期
             bool vsync = CheckboxRow("垂直同期", game.VSync);
             if (vsync != game.VSync)

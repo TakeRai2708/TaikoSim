@@ -64,7 +64,7 @@ namespace TakeTaikoSimulator.Graphics
         public sealed record Plan(string Set, int[] Types, float[] Percents);
 
         // 組を1つ選んで、出す個体を決めて読み込む（PlayBackground.Randomize から。曲の読み込み中）
-        public static void Randomize(string? set) => Load(Choose(set));
+        public static void Randomize(string? set) => Load(Choose(set), still: false);
 
         // 出す個体を決める（画像はまだ読まない）。出さないなら null
         public static Plan? Choose(string? set)
@@ -97,8 +97,15 @@ namespace TakeTaikoSimulator.Graphics
             }
         }
 
+        // 先読みと本読みで同じ1枚を選ぶ。先頭の画像が欠けたスキンでも次のコマを使える。
+        private static IEnumerable<int> StillImages(string folder, int[] order)
+        {
+            foreach (int number in order.Distinct())
+                if (File.Exists(PlayBackground.FullPath($"{folder}/Loop/{number}.png"))) yield return number;
+        }
+
         // 決めた個体が使う画像（先読み用。Graphics/ImagePrefetch.cs）。読む所（LoadType）と同じ決まりで集める
-        public static IEnumerable<string> ImagePaths(Plan? plan)
+        public static IEnumerable<string> ImagePaths(Plan? plan, bool still)
         {
             if (plan == null) yield break;
             foreach (int type in plan.Types.Distinct())
@@ -106,25 +113,32 @@ namespace TakeTaikoSimulator.Graphics
                 string folder = plan.Set + "/" + type;
                 JsonElement config = ReadJson(folder + "/Config.json");
                 if (config.ValueKind != JsonValueKind.Object) continue;
-                bool sameImage = ReadBool(config, "useSameImageForInOut", true);
-                bool sameMotion = ReadBool(config, "useSameMotionForInOut", true);
-                string outFolder = folder + (sameImage ? "/In" : "/Out");
-                foreach (string path in SequencePaths(folder + "/In", ReadInts(config, "dancerInMotionIndex"))) yield return path;
-                if (!sameMotion)
-                    foreach (string path in SequencePaths(outFolder, ReadInts(config, "dancerOutMotionIndex"))) yield return path;
-                foreach (string path in ImagePrefetch.Aup2Images(PlayBackground.FullPath(folder + "/In/Anime.aup2"))) yield return path;
-                if (!sameMotion)
-                    foreach (string path in ImagePrefetch.Aup2Images(PlayBackground.FullPath(outFolder + "/Anime.aup2"))) yield return path;
+                if (!still)
+                {
+                    bool sameImage = ReadBool(config, "useSameImageForInOut", true);
+                    bool sameMotion = ReadBool(config, "useSameMotionForInOut", true);
+                    string outFolder = folder + (sameImage ? "/In" : "/Out");
+                    foreach (string path in SequencePaths(folder + "/In", ReadInts(config, "dancerInMotionIndex"))) yield return path;
+                    if (!sameMotion)
+                        foreach (string path in SequencePaths(outFolder, ReadInts(config, "dancerOutMotionIndex"))) yield return path;
+                    foreach (string path in ImagePrefetch.Aup2Images(PlayBackground.FullPath(folder + "/In/Anime.aup2"))) yield return path;
+                    if (!sameMotion)
+                        foreach (string path in ImagePrefetch.Aup2Images(PlayBackground.FullPath(outFolder + "/Anime.aup2"))) yield return path;
+                }
                 string loopClip = PlayBackground.FullPath(folder + "/Loop/Anime.aup2");
                 if (File.Exists(loopClip))
                     foreach (string path in ImagePrefetch.Aup2Images(loopClip)) yield return path;
                 else
-                    foreach (string path in SequencePaths(folder + "/Loop", ReadInts(config, "dancerLoopMotionIndex"))) yield return path;
+                {
+                    int[] order = ReadInts(config, "dancerLoopMotionIndex");
+                    if (still) order = StillImages(folder, order).Take(1).ToArray();
+                    foreach (string path in SequencePaths(folder + "/Loop", order)) yield return path;
+                }
             }
         }
 
         // 決めた個体を読み込む（前に読んだものは捨てる）
-        public static void Load(Plan? plan)
+        public static void Load(Plan? plan, bool still)
         {
             Unload();
             if (plan == null) return;
@@ -137,7 +151,7 @@ namespace TakeTaikoSimulator.Graphics
                     int type = plan.Types[i];
                     if (!cache.TryGetValue(type, out DancerType? dancer))
                     {
-                        dancer = LoadType(plan.Set + "/" + type);
+                        dancer = LoadType(plan.Set + "/" + type, still);
                         cache[type] = dancer;
                     }
                     types[i] = dancer;
@@ -153,7 +167,7 @@ namespace TakeTaikoSimulator.Graphics
             }
         }
 
-        private static DancerType? LoadType(string folder)
+        private static DancerType? LoadType(string folder, bool still)
         {
             JsonElement config = ReadJson(folder + "/Config.json");
             if (config.ValueKind != JsonValueKind.Object) return null;
@@ -173,23 +187,38 @@ namespace TakeTaikoSimulator.Graphics
             bool sameMotion = ReadBool(config, "useSameMotionForInOut", true);
             var files = new Dictionary<string, Frame?>();
 
-            dancer.In = LoadSequence(folder + "/In", ReadInts(config, "dancerInMotionIndex"), files);
-            dancer.OutReversesIn = sameMotion;
-            if (!sameMotion) dancer.Out = LoadSequence(folder + (sameImage ? "/In" : "/Out"), ReadInts(config, "dancerOutMotionIndex"), files);
-            // 11/22：In・Out にも Anime.aup2 があれば、そっちで動かす（R-Style の donko：下から跳ねて出てきて着地する 25コマ）。
-            //   前は連番の dancerInMotionIndex（[0] の1枚だけ）を出していて、パッと出てくるだけだった
-            dancer.InClip = LoadClip(folder + "/In/Anime.aup2");
-            if (!sameMotion) dancer.OutClip = LoadClip(folder + (sameImage ? "/In" : "/Out") + "/Anime.aup2");
-
-            dancer.LoopClip = LoadClip(folder + "/Loop/Anime.aup2");
-            if (dancer.LoopClip == null) dancer.Loop = LoadSequence(folder + "/Loop", ReadInts(config, "dancerLoopMotionIndex"), files);
+            if (!still)
+            {
+                dancer.In = LoadSequence(folder + "/In", ReadInts(config, "dancerInMotionIndex"), files);
+                dancer.OutReversesIn = sameMotion;
+                if (!sameMotion) dancer.Out = LoadSequence(folder + (sameImage ? "/In" : "/Out"), ReadInts(config, "dancerOutMotionIndex"), files);
+                // 11/22：In・Out にも Anime.aup2 があれば、そっちで動かす（R-Style の donko：下から跳ねて出てきて着地する 25コマ）。
+                //   前は連番の dancerInMotionIndex（[0] の1枚だけ）を出していて、パッと出てくるだけだった
+                dancer.InClip = LoadClip(folder + "/In/Anime.aup2");
+                if (!sameMotion) dancer.OutClip = LoadClip(folder + (sameImage ? "/In" : "/Out") + "/Anime.aup2");
+            }
+            dancer.LoopClip = LoadClip(folder + "/Loop/Anime.aup2", still);
+            if (dancer.LoopClip == null)
+            {
+                int[] order = ReadInts(config, "dancerLoopMotionIndex");
+                if (!still) dancer.Loop = LoadSequence(folder + "/Loop", order, files);
+                else
+                {
+                    // 真っ透明なコマは LoadFrame が null を返す。絵が見えるところまで進める。
+                    foreach (int number in StillImages(folder, order))
+                    {
+                        dancer.Loop = LoadSequence(folder + "/Loop", [number], files);
+                        if (dancer.Loop[0] != null) break;
+                    }
+                }
+            }
             return dancer;
         }
 
-        private static PlayBackground.Aup2Clip? LoadClip(string relative)
+        private static PlayBackground.Aup2Clip? LoadClip(string relative, bool still = false)
         {
             if (!File.Exists(PlayBackground.FullPath(relative))) return null;
-            try { return PlayBackground.Aup2Clip.Load(relative, 0); }
+            try { return PlayBackground.Aup2Clip.Load(relative, 0, still); }
             catch (Exception ex) when (ex is IOException or FormatException or NotSupportedException or OverflowException)
             {
                 Console.WriteLine($"[Dancer] {relative}: {ex.Message}");
@@ -271,16 +300,21 @@ namespace TakeTaikoSimulator.Graphics
             sharedMeasures = 0;
         }
 
-        public void Update(float dt, float gaugePercent, double measureSeconds)
+        public void Update(float dt, float gaugePercent, double measureSeconds, bool still)
         {
             if (state.Length != slotTypes.Length) Reset();
-            double measures = Math.Max(0f, dt) / Math.Max(0.1, measureSeconds);
+            double measures = still ? 0 : Math.Max(0f, dt) / Math.Max(0.1, measureSeconds);
             sharedMeasures += measures;
             for (int i = 0; i < state.Length; i++)
             {
                 DancerType? type = slotTypes[i];
                 if (type == null) continue;
                 bool wanted = gaugePercent >= slotPercent[i];
+                if (still)
+                {
+                    state[i] = wanted ? State.Loop : State.Hidden;
+                    continue;
+                }
                 switch (state[i])
                 {
                     case State.Hidden:

@@ -35,8 +35,15 @@ namespace TakeTaikoSimulator.Graphics
         // gaugePercent … クリア(ノルマ)までの何％か(ノルマで100。ダンサーが出てくる条件)。measureSeconds … 今の BPM での1小節の秒(ダンサーの動きの長さ)
         public void Update(float dt, bool isClear, bool isMax = false, float gaugePercent = 0f, double measureSeconds = 2.0)
         {
-            dancers.Update(dt, gaugePercent, measureSeconds);
+            dancers.Update(dt, gaugePercent, measureSeconds, skin.Still);
             if (generation != SkinManager.Generation) Reset();
+            if (skin.Still)
+            {
+                wasClear = isClear;
+                clearElapsed = UpperClearFadeSeconds;
+                mobFrame = isMax ? 0 : -1;
+                return;
+            }
             elapsed += Math.Max(0f, dt);
             if (isClear != wasClear) clearElapsed = 0;
             else if (isClear) clearElapsed += Math.Max(0f, dt);
@@ -131,7 +138,7 @@ namespace TakeTaikoSimulator.Graphics
         //   前は録画と同じ組み合わせ(上0・下2・クリア0)に決め打ちだった。PlayScene.Enter から呼ぶ（やりなおしでは変えない）
         // 選んだ組み合わせと、その画像の先読み（裏のスレッド）
         private sealed record Choice(string Skin, string? Upper, string? Normal, string? Clear, PlayDancers.Plan? Dancers,
-            string? Mob, string? Footer)
+            string? Mob, string? Footer, bool Still)
         {
             public Task<(int Count, double Ms)> Prefetching { get; init; } = Task.FromResult((0, 0.0));
         }
@@ -165,7 +172,7 @@ namespace TakeTaikoSimulator.Graphics
             PickPreset(Root + "Background/Lower/Clear"),
             PlayDancers.Choose(PickPreset(Root + "Dancer")),
             PickPreset(Root + "Mob"),
-            PickPreset(Root + "Footer"));
+            PickPreset(Root + "Footer"), Configs.ConfigManager.Game.StaticPlayBackground);
 
         internal static void Randomize()
         {
@@ -187,21 +194,22 @@ namespace TakeTaikoSimulator.Graphics
                 (int count, double ms) = choice.Prefetching.GetAwaiter().GetResult();
                 DebugLog.Event("画像", $"演奏の背景・踊り子の画像を {count} 枚まとめて先読みした（待ち {System.Diagnostics.Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds:0.0}ms）", ms);
 
+                skin.Still = choice.Still;
                 string? upper = choice.Upper, normal = choice.Normal, clear = choice.Clear, mob = choice.Mob, footer = choice.Footer;
                 PlayDancers.Plan? dancers = choice.Dancers;
 
-                skin.UpperNormal = LoadParts(upper, "Normal_1P");
-                if (skin.UpperNormal.Length == 0) skin.UpperNormal = LoadParts(upper, "Normal");
-                skin.UpperClear = LoadParts(upper, "Clear_1P");
-                if (skin.UpperClear.Length == 0) skin.UpperClear = LoadParts(upper, "Clear");
-                skin.LowerNormal = LoadParts(normal);
-                skin.LowerClear = LoadParts(clear);
+                skin.UpperNormal = LoadParts(upper, "Normal_1P", still: choice.Still);
+                if (skin.UpperNormal.Length == 0) skin.UpperNormal = LoadParts(upper, "Normal", still: choice.Still);
+                skin.UpperClear = LoadParts(upper, "Clear_1P", still: choice.Still);
+                if (skin.UpperClear.Length == 0) skin.UpperClear = LoadParts(upper, "Clear", still: choice.Still);
+                skin.LowerNormal = LoadParts(normal, still: choice.Still);
+                skin.LowerClear = LoadParts(clear, still: choice.Still);
                 skin.NormalUseFooter = ReadBool(normal, "useFooter", true);
                 skin.ClearUseFooter = ReadBool(clear, "useFooter", true);
 
-                PlayDancers.Load(dancers);
+                PlayDancers.Load(dancers, choice.Still);
 
-                skin.Mob = LoadParts(mob, "", "mobInEndFrame");
+                skin.Mob = LoadParts(mob, "", "mobInEndFrame", still: choice.Still);
                 skin.MobInEnd = ReadInt(mob, "mobInEndFrame", 0);
                 skin.MobLoopEnd = Math.Max(skin.MobInEnd + 1, ReadInt(mob, "mobLoopEndFrame", skin.MobInEnd + 1));
 
@@ -253,7 +261,7 @@ namespace TakeTaikoSimulator.Graphics
             projects.AddRange(Aup2Projects(mob));
 
             var paths = projects.SelectMany(ImagePrefetch.Aup2Images).ToList();
-            paths.AddRange(PlayDancers.ImagePaths(dancers));
+            paths.AddRange(PlayDancers.ImagePaths(dancers, choice.Still));
             if (footer != null) paths.Add(Path.Combine(choice.Skin, (footer + "/0.png").Replace('/', Path.DirectorySeparatorChar)));
             string[] wanted = paths.Select(Path.GetFullPath).Where(path => !cached.Contains(path)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             ImagePrefetch.Prefetch(wanted);
@@ -306,7 +314,7 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // loopKey … Config.json の「ここからくり返す」の名前(演奏画面は bgInEndFrame、リザルトのクリア背景は clearBgInEndFrame)
-        internal static Aup2Clip[] LoadParts(string? preset, string child = "", string loopKey = "bgInEndFrame")
+        internal static Aup2Clip[] LoadParts(string? preset, string child = "", string loopKey = "bgInEndFrame", bool still = false)
         {
             if (preset == null) return Array.Empty<Aup2Clip>();
             string relative = child.Length == 0 ? preset : preset + "/" + child;
@@ -318,7 +326,7 @@ namespace TakeTaikoSimulator.Graphics
             if (File.Exists(Path.Combine(full, "Anime.aup2")))
             {
                 string project = relative + "/Anime.aup2";
-                try { parts.Add(Aup2Clip.Load(project, loopStart)); }
+                try { parts.Add(Aup2Clip.Load(project, loopStart, still)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                     or FormatException or NotSupportedException or OverflowException)
                 {
@@ -332,7 +340,7 @@ namespace TakeTaikoSimulator.Graphics
                 string file = Path.Combine(folder, "Anime.aup2");
                 if (!File.Exists(file)) continue;
                 string project = relative + "/" + Path.GetFileName(folder) + "/Anime.aup2";
-                try { parts.Add(Aup2Clip.Load(project, loopStart)); }
+                try { parts.Add(Aup2Clip.Load(project, loopStart, still)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                     or FormatException or NotSupportedException or OverflowException)
                 {
@@ -374,6 +382,7 @@ namespace TakeTaikoSimulator.Graphics
 
         private sealed class BackgroundSet
         {
+            public bool Still;
             public Aup2Clip[] UpperNormal = Array.Empty<Aup2Clip>(), UpperClear = Array.Empty<Aup2Clip>();
             public Aup2Clip[] LowerNormal = Array.Empty<Aup2Clip>(), LowerClear = Array.Empty<Aup2Clip>();
             public bool NormalUseFooter = true, ClearUseFooter = true;
@@ -435,7 +444,7 @@ namespace TakeTaikoSimulator.Graphics
                 }
             }
 
-            public static Aup2Clip Load(string relative, int loopStart)
+            public static Aup2Clip Load(string relative, int loopStart, bool still = false)
             {
                 var sections = ReadSections(File.ReadAllLines(FullPath(relative)));
                 var scene = sections.GetValueOrDefault("scene.0") ?? throw new FormatException("scene.0 がありません");
@@ -464,9 +473,11 @@ namespace TakeTaikoSimulator.Graphics
                 }
                 int length = objects.Count == 0 ? 1 : objects.Max(item => item.Last) + 1;
                 objects.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : a.Id.CompareTo(b.Id));
-                Command[][] frames = new Command[length][];
-                for (int frame = 0; frame < length; frame++)
+                // 静止画は登場演出が終わったループ先頭だけを準備する。
+                Command[][] frames = new Command[still ? 1 : length][];
+                for (int index = 0; index < frames.Length; index++)
                 {
+                    int frame = still ? Math.Clamp(loopStart, 0, length - 1) : index;
                     List<Command> commands = new();
                     foreach (TimelineObject item in objects)
                     {
@@ -496,7 +507,7 @@ namespace TakeTaikoSimulator.Graphics
                         commands.Add(new Command(texture, source, new Rectangle(center.X, center.Y, w, h),
                             origin, angle, Raylib.ColorAlpha(Color.White, opacity)));
                     }
-                    frames[frame] = commands.ToArray();
+                    frames[index] = commands.ToArray();
                 }
                 return new Aup2Clip(frames, fps, loopStart);
             }

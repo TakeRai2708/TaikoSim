@@ -65,6 +65,9 @@ namespace TakeTaikoSimulator.Configs
         //   フルスクリーンはいつも本物のフルスクリーン。Graphics/Screen.cs の ApplyWindowMode）
         public FullscreenType FullscreenType { get; set; } = FullscreenType.Borderless;
 
+        public bool StaticPlayBackground { get; set; }
+        public bool AngleLowResolution { get; set; }
+
         // 描画方式（OpenGL / DirectX 11 / Vulkan。変えたら再起動。Graphics/GraphicsBackend.cs）
         public Graphics.GraphicsBackendType GraphicsBackend { get; set; } = Graphics.GraphicsBackendType.DirectX11;
 

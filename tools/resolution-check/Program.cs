@@ -33,10 +33,20 @@ try
     var begin = typeof(Screen).GetMethod("BeginCanvas", BindingFlags.NonPublic | BindingFlags.Static)!;
     var canvas = typeof(Screen).GetField("canvas", BindingFlags.NonPublic | BindingFlags.Static)!;
     var sizeMethod = typeof(DynamicFont).Assembly.GetType("TakeTaikoSimulator.Graphics.CoverageFont")!.GetMethod("RasterSize", BindingFlags.NonPublic | BindingFlags.Static)!;
-    foreach (var dimensions in new[] { (1920,1080), (1280,720), (960,540), (1742,980), (1200,900), (1280,720) })
+    // Mesa のまま描画先の選択だけを切り替える。ANGLE のドライバ自体はこの確認の対象外。
+    var active = typeof(GraphicsBackend).GetProperty(nameof(GraphicsBackend.Active))!;
+    foreach (var (backend, low) in new[] {
+        (GraphicsBackendType.OpenGL, false), (GraphicsBackendType.OpenGL, true),
+        (GraphicsBackendType.DirectX11, true), (GraphicsBackendType.Vulkan, true),
+        (GraphicsBackendType.DirectX11, false) })
+    foreach (var (width, height) in new[] { (1920,1080), (1280,720), (960,540), (1742,980), (1200,900), (2560,1440), (1920,1200) })
     {
-        int w=dimensions.Item1, h=dimensions.Item2;
-        begin.Invoke(null, new object[] {w,h});
+        active.SetValue(null, backend);
+        TakeTaikoSimulator.Configs.ConfigManager.Game.AngleLowResolution = low;
+        begin.Invoke(null, new object[] {width, height});
+        active.SetValue(null, GraphicsBackendType.OpenGL);
+        var (w, h) = low && backend != GraphicsBackendType.OpenGL ? (1280, 720)
+            : width < 1920 || height < 1080 ? (1920, 1080) : (width, height);
         Raylib.ClearBackground(new Color(20,30,40,255));
         float density=Screen.TextRasterScale;
         Check(Math.Abs(density-Math.Min(w/1920f,h/1080f))<.0001, "最終描画倍率");
@@ -51,12 +61,52 @@ try
         Screen.EndScissorMode();
         Screen.EndCanvas();
         var rt=(RenderTexture2D)canvas.GetValue(null)!;
-        Check(rt.Texture.Width==w && rt.Texture.Height==h, "描画先は固定1080pではない");
+        Check(rt.Texture.Width==w && rt.Texture.Height==h, "描画方式と設定に合うキャンバスサイズ");
         var pixels=Read(rt,null);
         int At(float x,float y)=>pixels[((int)(offsetY+y*density)*w+(int)(offsetX+x*density))*4];
         Check(At(550,150)>240 && At(450,150)==20 && At(650,150)==20, "スクロール・2Pの切り取り位置を維持");
         Check(!Screen.IsDrawingCanvas && Screen.TextRasterScale==1, "画面外の通知描画へ倍率を持ち越さない");
-        if(h==900) Check(pixels[0]==0, "縦長ウィンドウの黒帯");
+        if(h==1200) Check(pixels[0]==0, "縦長ウィンドウの黒帯");
+    }
+    var skinPath = typeof(SkinManager).GetProperty(nameof(SkinManager.CurrentPath))!;
+    var testSkin = Directory.CreateTempSubdirectory("still-skin-");
+    try
+    {
+        skinPath.SetValue(null, testSkin.FullName);
+        var folder = testSkin.CreateSubdirectory("Dancer/0");
+        var loop = folder.CreateSubdirectory("Loop");
+        File.WriteAllText(Path.Combine(folder.FullName, "Config.json"),
+            """{"dancerInMotionIndex":[0],"dancerLoopMotionIndex":[9,1,2,1]}""");
+        var image = Raylib.GenImageColor(16, 16, Color.White);
+        try
+        {
+            foreach (int n in new[] { 1, 2 }) Raylib.ExportImage(image, Path.Combine(loop.FullName, $"{n}.png"));
+        }
+        finally { Raylib.UnloadImage(image); }
+        var plan = new PlayDancers.Plan("Dancer", [0], [50f]);
+        Check(PlayDancers.ImagePaths(plan, true).SequenceEqual([Path.Combine(loop.FullName, "1.png")]), "静止画は実在するループ画像だけ");
+        Check(PlayDancers.ImagePaths(plan, false).Count() > 1, "通常時は連番を先読み");
+        PlayDancers.Load(plan, true);
+        var dancers = new PlayDancers();
+        var states = typeof(PlayDancers).GetField("state", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        foreach (var (gauge, expected) in new[] { (49, "Hidden"), (50, "Loop"), (100, "Loop"), (0, "Hidden") })
+        {
+            dancers.Update(1, gauge, 2, true);
+            Check(((Array)states.GetValue(dancers)!).GetValue(0)!.ToString() == expected, "静止画の登場条件");
+        }
+        File.WriteAllText(Path.Combine(loop.FullName, "Anime.aup2"), "[scene.0]\n[0]\nframe=0,35999\n");
+        var clip = typeof(PlayBackground).GetNestedType("Aup2Clip", BindingFlags.NonPublic)!;
+        foreach (bool still in new[] { true, false })
+        {
+            var animation = clip.GetMethod("Load")!.Invoke(null, new object[] { "Dancer/0/Loop/Anime.aup2", 10, still });
+            Check((int)clip.GetProperty("FrameCount")!.GetValue(animation)! == (still ? 1 : 36000), "背景コマ数");
+        }
+    }
+    finally
+    {
+        PlayDancers.Unload();
+        skinPath.SetValue(null, null);
+        testSkin.Delete(true);
     }
     Screen.Unload();
     Console.WriteLine($"PASS: {passed} native-resolution rendering checks (EGL {major}.{minor}; no Windows/audio/input test)");
