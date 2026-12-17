@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # raylib_angle.dll を作る（Linux で Windows 用にクロスビルド）
 #   使うもの：mingw-w64, cmake, git, curl
-#   ANGLE の libGLESv2.dll（OpenTaiko の Libs/win-x64 にあるもの）を 1つ目の引数で渡す
+#   ANGLE の libGLESv2.dll（Electron 43.10.0 win32-x64 の 2.1.28111。README.md 参照）を 1つ目の引数で渡す
 #   できたら TakeTaikoSimulator/raylib_angle.dll に置く
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

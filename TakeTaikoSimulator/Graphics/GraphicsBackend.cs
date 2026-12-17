@@ -6,7 +6,7 @@ namespace TakeTaikoSimulator.Graphics
 {
     // 描画方式（設定の「描画方式」）
     //   OpenGL    … 今までどおり。Raylib-cs についてくる raylib.dll（OpenGL 3.3）
-    //   DirectX11 … ANGLE で OpenGL ES 3.0 を DirectX 11 に変換して出す（初期値。11/22 たけらい）
+    //   DirectX11 … ANGLE で OpenGL ES 3.0 を DirectX 11 に変換して出す
     //   Vulkan    … ANGLE で OpenGL ES 3.0 を Vulkan に変換して出す
     //   ※ DirectX 12 は ANGLE に無いので選べない（ANGLE の出し先は D3D9 / D3D11 / OpenGL / Vulkan / Metal）
     public enum GraphicsBackendType
@@ -18,7 +18,7 @@ namespace TakeTaikoSimulator.Graphics
 
     // 起動したときに、どの raylib を使うかを決める係。
     //   ANGLE のときは、自分でビルドした raylib_angle.dll（raylib 6.0 を OpenGL ES 3.0 でビルドしたもの。tools/angle-build）を
-    //   raylib.dll の代わりに読ませる。exe の横に libEGL.dll・libGLESv2.dll（ANGLE。OpenTaiko から）が要る。
+    //   raylib.dll の代わりに読ませる。exe の横に libEGL.dll・libGLESv2.dll（ANGLE。Electron 43.10.0 から）が要る。
     //   1回のプロセスでは raylib を入れ替えられないので、変えたら再起動。
     public static class GraphicsBackend
     {
@@ -101,6 +101,7 @@ namespace TakeTaikoSimulator.Graphics
         [DllImport("libGLESv2", EntryPoint = "glGetString")]
         private static extern IntPtr GlGetString(int name);
         private const int GlRenderer = 0x1F01;
+        private const int GlVersion = 0x1F02;
         private static bool broken;
 
         /// <summary>
@@ -121,6 +122,9 @@ namespace TakeTaikoSimulator.Graphics
                 return;
             }
             Console.WriteLine($"[Graphics] {Marshal.PtrToStringAnsi(renderer)}");
+            // GL_RENDERER には版が含まれない場合がある。実際のコンテキストから取得する。
+            string? version = Marshal.PtrToStringAnsi(GlGetString(GlVersion));
+            Console.WriteLine($"[Graphics] {Name(Active)} GL_VERSION = {version ?? "取得できません"}");
         }
 
         /// <summary>

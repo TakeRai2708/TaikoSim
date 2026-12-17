@@ -90,7 +90,7 @@
 		</None>
 		<!-- 描画方式 DirectX 11 / Vulkan 用（Graphics/GraphicsBackend.cs）
 		     raylib_angle.dll … raylib 6.0 を OpenGL ES 3.0 でビルドしたもの（tools/angle-build で作る）
-		     libEGL.dll・libGLESv2.dll … ANGLE（BSD ライセンス。OpenTaiko の Libs/win-x64 から） -->
+		     libEGL.dll・libGLESv2.dll … ANGLE（BSD ライセンス。Electron 43.10.0 win32-x64 から） -->
 		<None Update="raylib_angle.dll">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
@@ -100,7 +100,7 @@
 		<None Update="libGLESv2.dll">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
-		<!-- Vulkan の入り口（Khronos Vulkan-Loader。Apache-2.0。OpenTaiko の Libs/win-x64 から）。
+		<!-- Vulkan の入り口（Khronos Vulkan-Loader。Apache-2.0。Electron 43.10.0 win32-x64 から）。
 		     ANGLE は自分の横の vulkan-1.dll を使うので、これが無いと Vulkan で EGL を始められなかった（11/22） -->
 		<None Update="vulkan-1.dll">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

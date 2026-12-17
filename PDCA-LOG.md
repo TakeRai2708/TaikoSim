@@ -16,7 +16,7 @@
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
 | HOLD-20261210-01 | 60打/秒制限で入力が溜まり続ける（4キー同時打ちの連打で最大691ms遅れ・連打後に40打処理。AI-REVIEW の Claude Code 評価） | **保留：たけらいの「やる」待ち** | 案 (a)「枠が埋まっていたら捨てる」（模擬で遅れ0ms・連打後0打。連打数は1振り1打になり今より減る）。AI は会話の終わりに「進めますか」と聞くこと |
-| HOLD-20261210-02 | DirectX 11 / Vulkan の ANGLE を Electron 45.6.2 の libEGL.dll・libGLESv2.dll・vulkan-1.dll に差し替え（今は 2023-11 の ANGLE 2.1.22176） | **保留：たけらいの「やる」待ち** | たけらいが DLL を `claude/fix-directx-keys-and-freeze` に push → AI が版・関数の照合・THIRD-PARTY-NOTICES・文書を更新。AI は会話の終わりに「進めますか」と聞くこと |
+| PDCA-20261217-01 | HOLD-20261210-02 を引き継ぎ、Electron 43.10.0 の3本に更新 | ビルド・静的照合 PASS、Windows 実機確認待ち | 通常PCと友達のPCで各描画方式を確認 |
 | PDCA-20261209-01 | 描画方式 DirectX 11 でキーが効かない・起動中に応答なし（友達のPC）→ 初期値を OpenGL・キーの見張り・起動時間のログ | コード変更のみ／ビルド・Windows未確認 | Windows でビルドし、友達のPCで DirectX 11 に戻して自動で OpenGL になるか確かめる |
 | PDCA-20261130-01 | PDCA開発ルールの導入 | 完了 | 次回の開発依頼からPDCAを適用 |
 | REVIEW-20261130-01 | 初回AI相互レビュー | Claude回答待ち | [AI-REVIEW.md](AI-REVIEW.md) に独立評価・反論・次のPlanを記録 |
@@ -886,3 +886,31 @@
 - 次の Plan：(1) Windows でビルドが通るか確かめる。(2) 友達の PC で DirectX 11 に戻して遊び、`[入力]` と `[起動]` の行を見る。`キーがゲームのウィンドウ以外に送られています` が出れば、そのクラス名から横取りしているものが分かる。(3) Discord・NVIDIA App のオーバーレイをオフにして DirectX 11 でキーが効くか試す。
 - 統合・配布状況：`claude/fix-directx-keys-and-freeze` に push のみ。master への統合・リリースは未承認。
 
+### PDCA-20261217-01 — ANGLE と Vulkan Loader の更新
+- 日時 (JST)：2026-12-17 / Codex / P1 / 実機確認待ち
+- master f542a0d、指定基点 claude/fix-directx-keys-and-freeze (8176260) → codex/angle-electron-43
+- 関連：PDCA-20261209-01、HOLD-20261210-02
+
+**P**
+- RTX 4060 Ti で DirectX 11 使用時にキー無反応・起動時の応答なし。旧 ANGLE との相性は仮説。OpenGL 初期値と異常時の復帰処理は維持する。
+- FAIL（当初の入手条件）：公式 Electron 45.6.2 win32-x64 ZIP は公式 SHA-256 と一致したが libEGL.dll と libGLESv2.dll がない。44.13.1 でも同様。たけらいの指定で43.10.0に統一。
+
+**D**
+- Electron 43.10.0 win32-x64 直下の ANGLE 2.1.28111 (2302f94ed489) と Vulkan Loader 1.4.352.0 を同名で配置。raylib_angle.dll は変更なし。
+- THIRD-PARTY-NOTICES、AGENTS.md、tools/angle-build を更新。静的照合スクリプトと [Graphics] の GL_VERSION ログを追加。
+
+**C**
+- PASS：公式 SHASUMS256.txt と ZIP の SHA-256 が一致（3cdd8d3321b68fabc54ff336bffa619a7b545d124cdb56a560f101bac68ad789）。3本すべて Windows x64。公式 ZIP・作業ツリー・Release 出力でバイト一致。
+- PASS：GNU objdump で raylib_angle.dll の libGLESv2.dll 向け名前インポート94件中94件あり、不足0。対照として libEGL.dll を指定すると不足94件で異常終了。
+- PASS：Linux で dotnet build TakeTaikoSimulator.slnx -c Release -p:EnableWindowsTargeting=true --no-restore。エラー0、既存警告3件（DanUnlock、PlayScene）。
+- Windows 環境と友達のPCにはアクセスできず、以下はすべて未実施。
+
+| PC | 描画方式 | 起動・[Graphics] の描画先と 2.1.28111 | キー入力 | 起動時に応答なしが出ない |
+| --- | --- | --- | --- | --- |
+| Windows | DirectX 11 | NOT RUN | NOT RUN | NOT RUN |
+| Windows | Vulkan | NOT RUN | NOT RUN | NOT RUN |
+| 友達の RTX 4060 Ti | DirectX 11 | NOT RUN | NOT RUN | NOT RUN |
+| 友達の RTX 4060 Ti | Vulkan | NOT RUN | NOT RUN | NOT RUN |
+
+**A**
+- [実機確認手順](tools/angle-build/README.md) で各方式を再起動して結果と起動時間を記録する。症状の解消は未判定。再発時は OpenGL に戻して比較する。
