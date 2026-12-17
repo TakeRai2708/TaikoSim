@@ -1928,17 +1928,7 @@ namespace TakeTaikoSimulator.Scenes
             DrawBarLines(course, viewMs);
             UpdateNoteFace(course, viewMs);
 
-            // 後ろ(右)の音符から描いて、手前(左)の音符が上に重なるようにする
-            //   ドロン（演奏オプション）：音符の絵は描かない。下の文字だけ流れる
-            bool doron = ConfigManager.Game.Doron;
-            for (int i = course.Notes.Count - 1; i >= 0 && !doron; i--)
-            {
-                if (!IsHidden(i)) DrawNote(course.Notes[i], viewMs);
-            }
-            for (int i = course.Notes.Count - 1; i >= 0; i--)
-            {
-                if (!IsHidden(i)) DrawSeText(course.Notes[i], viewMs);
-            }
+            DrawNotes(course, viewMs, ConfigManager.Game.Doron);
 
             DrawTrainingReview(viewMs);
 
@@ -2423,15 +2413,40 @@ namespace TakeTaikoSimulator.Scenes
             if (phase >= 0.5) noteFace = combo >= 100 ? 2 : 1;
         }
 
-        private void DrawNote(Note note, double viewMs)
-        {
-            float x = GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
+        // 絵を全部描いた後に文字を重ねる。画面にかかる文字の位置だけ、このフレーム内で再利用する。
+        private readonly List<(int Index, float X, float EndX)> sePositions = new(64);
 
+        private void DrawNotes(Course course, double viewMs, bool doron)
+        {
+            sePositions.Clear();
+            // 後ろの音符から描いて、手前の音符が上に重なるようにする。
+            for (int i = course.Notes.Count - 1; i >= 0; i--)
+            {
+                if (IsHidden(i)) continue;
+                Note note = course.Notes[i];
+                float x = GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
+                if (note.IsBalloon)
+                {
+                    if (viewMs >= note.EndTimeMs) continue;
+                    if (viewMs >= note.TimeMs) x = JudgeX;
+                }
+                float endX = note.IsRoll ? GetX(note.EndTimeMs, note.Bpm, note.Scroll, viewMs) : x;
+                if (!doron) DrawNote(note, x, endX);
+
+                // 文字の幅は音符と異なる。ドロン中も文字は流れる。
+                if (x - SeWidth > Screen.Width || endX + SeWidth < 0) continue;
+                if (doron) DrawSeText(note, x, endX);
+                else sePositions.Add((i, x, endX));
+            }
+            foreach (var (index, x, endX) in sePositions)
+                DrawSeText(course.Notes[index], x, endX);
+        }
+
+        private void DrawNote(Note note, float x, float endX)
+        {
             // ----- 風船・くすだま -----
             if (note.IsBalloon)
             {
-                if (viewMs >= note.EndTimeMs) return;   // 終わったら消える
-                if (viewMs >= note.TimeMs) x = JudgeX; // 始まったら判定枠で止まる
                 if (x - NoteHalf > Screen.Width) return;
 
                 // 風船の画像は横長(390×195)。左の丸の中心が音符の位置
@@ -2447,7 +2462,6 @@ namespace TakeTaikoSimulator.Scenes
             // ----- 連打 -----
             if (note.IsRoll)
             {
-                float endX = GetX(note.EndTimeMs, note.Bpm, note.Scroll, viewMs);
                 if (x - NoteHalf > Screen.Width || endX + NoteHalf < 0) return;
 
                 bool big = note.IsBig;
@@ -2499,19 +2513,8 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // 音符の下の文字(ドン・カッ・連打…)
-        private void DrawSeText(Note note, double viewMs)
+        private void DrawSeText(Note note, float x, float endX)
         {
-            float x = GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
-
-            if (note.IsBalloon)
-            {
-                if (viewMs >= note.EndTimeMs) return;
-                if (viewMs >= note.TimeMs) x = JudgeX;
-            }
-
-            float endX = note.IsRoll ? GetX(note.EndTimeMs, note.Bpm, note.Scroll, viewMs) : x;
-            if (x - SeWidth > Screen.Width || endX + SeWidth < 0) return;
-
             int row = note.Type switch
             {
                 NoteType.Don => note.SeKind switch { SeKind.Do => SeDo, SeKind.Ko => SeKo, _ => SeDon },
