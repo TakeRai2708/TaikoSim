@@ -1,8 +1,21 @@
 using TakeTaikoSimulator.Online;
+using TakeTaikoSimulator.Scenes;
 using System.Net;
 
 var server = args.FirstOrDefault() ?? "http://127.0.0.1:5189";
-RoomClient Client() => new(server);
+// 12/16 B：同じテストを、中継サーバー（HTTP）と、サーバーなしで RoomCore を直接呼ぶ形（EOS のホストと同じ）の両方で流す
+var local = new RoomCore();
+// パケット：仮のネットワークの上で、"host" の PC が RoomCore を動かし、全員がパケットで要求を送る（EOS の P2P と同じ形）
+var network = new FakeNetwork();
+var packetHost = new RoomHostService(new RoomCore(), network.Join("host"));
+packetHost.Start();
+int peers = 0;
+var transports = new (string Label, Func<RoomClient> Make)[]
+{
+    ("http", () => new RoomClient(server)),
+    ("local", () => new RoomClient(new LocalRoomTransport(local))),
+    ("packet", () => new RoomClient(new PacketRoomTransport(network.Join($"peer{Interlocked.Increment(ref peers)}"), "host"))),
+};
 static void Check(bool ok)
 {
     if (!ok) throw new Exception("Assertion failed");
@@ -14,6 +27,7 @@ static async Task Denied(Task request, HttpStatusCode status = HttpStatusCode.Un
     throw new Exception("Access should have been denied");
 }
 
+foreach (var (label, Client) in transports)
 foreach (string mode in new[] { "public", "password", "invite" })
 {
     var host = Client();
@@ -70,5 +84,203 @@ foreach (string mode in new[] { "public", "password", "invite" })
     finally { root.Delete(true); }
     await host.Leave();
     await Denied(guest.Status(), HttpStatusCode.NotFound);
-    Console.WriteLine($"PASS: {mode}, admission, transfer, categorization, duplicate and tamper checks");
+    Console.WriteLine($"PASS: {label} {mode}, admission, transfer, categorization, duplicate and tamper checks");
 }
+
+// ===== 12/16 A：みんなで演奏 =====
+static async Task Until(Func<bool> condition, string what, int seconds = 12)
+{
+    for (int i = 0; i < seconds * 20; i++)
+    {
+        if (condition()) return;
+        await Task.Delay(50);
+    }
+    throw new Exception("Timed out: " + what);
+}
+
+foreach (var (label, Client) in transports)
+{
+    var host = Client();
+    var a = Client();
+    var b = Client();
+    await host.Enter(true, "みんなで演奏", "public", "");
+    await a.Enter(false, host.Id, "", "");
+    await b.Enter(false, host.Id, "", "");
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        string tja = Path.Combine(root.FullName, "sample.tja");
+        File.WriteAllText(tja, "TITLE:Match\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
+        File.WriteAllBytes(Path.Combine(root.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
+        await Denied(host.StartMatch("0"), HttpStatusCode.BadRequest);   // 配布前は始められない
+        await host.Upload(SharedSong.Pack(tja, "テスト"));
+        string digest = (await a.Status()).Split('\n')[1];
+        await Denied(a.StartMatch(digest), HttpStatusCode.BadRequest);   // ホスト以外は始められない
+        string match = await host.StartMatch(digest);
+        Check((await a.Status()).Split('\n')[3] == $"{match} gathering 0 0");
+        await host.Ready(match, 3, "ホスト");
+        await a.Ready(match, 1, "エー\tさん");   // タブなどは名前から消える
+        await Denied(a.Ready(match, 9, "x"), HttpStatusCode.BadRequest);   // 難易度は 0〜4
+        await Denied(a.Go(match), HttpStatusCode.BadRequest);              // スタートはホストだけ
+        Check((await a.Status()).Split('\n')[3] == $"{match} gathering 2 1");
+        Check((await b.Status()).Split('\n')[3] == $"{match} gathering 2 0");
+        await host.Go(match);
+        Check((await b.Status()).Split('\n')[3] == $"{match} playing 2 0");
+        await Denied(b.Ready(match, 3, "おそい"), HttpStatusCode.BadRequest);   // 始まったあとは参加できない
+        await Denied(b.Report(match, false, default), HttpStatusCode.NotFound); // 参加していない人は報告できない
+
+        var playHost = new RoomMatch(host, match, () => new OnlineScene());
+        var playA = new RoomMatch(a, match, () => new OnlineScene());
+        Check(!playHost.Started);
+        await Until(() => playHost.Started && playA.Started, "start");
+        playHost.Report(new MatchStats(1000, 50, 10, 9, 1, 0));
+        playA.Report(new MatchStats(2000, 60, 20, 18, 2, 0));
+        await Until(() => playHost.Rivals.Count == 1 && playHost.Rivals[0].Stats.Score == 2000, "rival score");
+        var rival = playHost.Rivals[0];
+        Check(rival.Name == "エーさん" && rival.Course == "ふつう" && rival.Stats == new MatchStats(2000, 60, 20, 18, 2, 0));
+        await Until(() => playHost.Status.Contains("2位"), "rank");
+        playA.Finish(new MatchStats(3000, 80, 30, 28, 2, 0));
+        playHost.Finish(new MatchStats(1500, 55, 12, 10, 2, 0));
+        await Until(() => playHost.Status.StartsWith("2位（2人中）") && playA.Status.StartsWith("1位（2人中）"), "result");
+        var finishedLine = (await b.Status()).Split('\n')[3];
+        if (finishedLine != $"{match} finished 2 0") throw new Exception("finished line: " + finishedLine);
+        playHost.Close();
+        playA.Close();
+
+        // 途中で抜けた人は「切断」になり、ほかの人の演奏は続く
+        string second = await host.StartMatch(digest);
+        await host.Ready(second, 3, "ホスト");
+        await a.Ready(second, 3, "エー");
+        await host.Go(second);
+        var stay = new RoomMatch(host, second, () => new OnlineScene());
+        var quit = new RoomMatch(a, second, () => new OnlineScene());
+        await Until(() => stay.Started && quit.Started, "second start");
+        quit.Leave();
+        await Until(() => stay.Rivals.Count == 1 && stay.Rivals[0].Dropped, "dropped");
+        stay.Finish(new MatchStats(500, 10, 1, 1, 0, 0));
+        await Until(() => stay.Status.StartsWith("1位（2人中）"), "finish after drop");
+        stay.Close();
+
+        // ホストが解散したら、演奏中の人には「ルームが終わりました」と出る
+        string third = await host.StartMatch(digest);
+        await a.Ready(third, 3, "エー");
+        await host.Go(third);
+        var orphan = new RoomMatch(a, third, () => new OnlineScene());
+        await Until(() => orphan.Started, "third start");
+        await host.Leave();
+        await Until(() => orphan.Status.Contains("ルームが終わりました"), "host left");
+    }
+    finally { root.Delete(true); }
+    Console.WriteLine($"PASS: {label} match: gathering, admission, countdown, live rivals, ranking, drop, host leave");
+}
+
+// ===== 12/17：みんなで演奏に AUTO を入れる =====
+foreach (var (label, Client) in transports)
+{
+    var host = Client();
+    var a = Client();
+    await host.Enter(true, "AUTO と演奏", "public", "");
+    await a.Enter(false, host.Id, "", "");
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        string tja = Path.Combine(root.FullName, "auto.tja");
+        File.WriteAllText(tja, "TITLE:Auto\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
+        File.WriteAllBytes(Path.Combine(root.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
+        await host.Upload(SharedSong.Pack(tja, "テスト"));
+        string digest = (await a.Status()).Split('\n')[1];
+        string match = await host.StartMatch(digest);
+        await host.Ready(match, 3, "ホスト");
+        await Denied(a.AddBot(match, 3, "AUTO"), HttpStatusCode.BadRequest);   // AUTO を入れられるのはホストだけ
+        string bot = await host.AddBot(match, 3, "AUTO（上級者）");
+        Check(bot.StartsWith("bot"));
+        await Denied(a.BotReport(match, bot, false, default), HttpStatusCode.BadRequest);   // AUTO の成績を送れるのもホストだけ
+        // 8人まで（ホスト1人 + AUTO 7人）。それ以上は入れない
+        for (int i = 2; i <= 7; i++) await host.AddBot(match, 1, $"AUTO{i}");
+        await Denied(host.AddBot(match, 1, "AUTO8"), HttpStatusCode.Conflict);
+        await Denied(a.Ready(match, 3, "エー"), HttpStatusCode.Conflict);
+        Check((await a.Status()).Split('\n')[3] == $"{match} gathering 8 0");
+
+        // 成績の移り変わり：譜面の 0 ms に 1000 点、500 ms に 3000 点。600 ms で終わり
+        var plan = new BotTimeline([(0, new MatchStats(1000, 10, 1, 1, 0, 0)), (500, new MatchStats(3000, 20, 2, 2, 0, 0))], 600, 0);
+        Check(plan.At(-1) == default && plan.At(0).Score == 1000 && plan.At(499).Score == 1000 && plan.At(10000).Score == 3000);
+        var runner = new BotRunner(host, match);
+        runner.Add(bot, plan);
+        await host.Go(match);
+        runner.Start();
+        var play = new RoomMatch(host, match, () => new OnlineScene());
+        await Until(() => play.Started, "auto start");
+        // 演奏画面の時計は開始の3秒後に譜面の 0 ms になる。そのあと AUTO の点数が届く
+        await Until(() => play.Rivals.Any(r => r.Name == "AUTO（上級者）" && r.Stats.Score == 3000 && r.Done), "auto score", 15);
+        var auto = play.Rivals.First(r => r.Name == "AUTO（上級者）");
+        Check(auto.Course == "おに" && !auto.Dropped);
+        // ほかの AUTO（成績を送っていない）は、8秒で「切断」になる
+        await Until(() => play.Rivals.Where(r => r.Name != "AUTO（上級者）").All(r => r.Dropped), "silent bots dropped", 15);
+        play.Finish(new MatchStats(2000, 50, 3, 3, 0, 0));
+        await Until(() => play.Status.StartsWith("2位（8人中）"), "rank with auto");
+        play.Close();
+        runner.Stop();
+    }
+    finally { root.Delete(true); }
+    await host.Leave();
+    Console.WriteLine($"PASS: {label} auto: host only, 8 players, timeline, report, ranking, silent bot drop");
+}
+
+// ===== 12/16 B：パケットの分け方・組み立て、ホストの PC がホストになる流れ =====
+{
+    // 順番がばらばらに届いても組み立てられる。こわれたもの・数の合わないものは受け付けない
+    var message = Enumerable.Range(0, 5000).Select(i => (byte)i).ToArray();
+    var packets = PacketFraming.Split(PacketFraming.Request, 7, message).ToArray();
+    Check(packets.Length == 5 && packets.All(x => x.Length <= 1170));
+    var assembly = new PacketFraming.Assembly(packets.Length);
+    byte[]? whole = null;
+    foreach (var x in packets.Reverse()) whole = assembly.Add(BitConverter.ToInt32(x, 5), x) ?? whole;
+    Check(whole != null && whole.SequenceEqual(message));
+    Check(!PacketFraming.TryRead(new byte[5], out _, out _, out _, out _));
+    var broken = (byte[])packets[0].Clone();
+    BitConverter.TryWriteBytes(broken.AsSpan(9), int.MaxValue);
+    Check(!PacketFraming.TryRead(broken, out _, out _, out _, out _));
+
+    // 作る人の PC がホストになり、ほかの人は「ホストの宛先.ルームID」で入る。大きい曲（約3MB）も分けて届く
+    var net = new FakeNetwork();
+    var hostSide = new PacketRoomConnector(net.Join("HOSTPEER"));
+    var guestSide = new PacketRoomConnector(net.Join("GUESTPEER"));
+    Check(!hostSide.CanList && hostSide.DuelServer == null);
+    var host = hostSide.ForCreate();
+    await host.Enter(true, "EOS ルーム", "password", "あいことば");
+    string code = hostSide.Share(host.Id);
+    Check(code == "HOSTPEER." + host.Id);
+    var guest = guestSide.ForJoin(code, out string input);
+    await Denied(guest.Enter(false, input, "", "ちがう"));
+    guest = guestSide.ForJoin(code, out input);
+    await guest.Enter(false, input, "", "あいことば");
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        string tja = Path.Combine(root.FullName, "big.tja");
+        File.WriteAllText(tja, "TITLE:Big\nWAVE:music.ogg\nBPM:120\n#START\n1,\n#END");
+        var audio = new byte[3 * 1024 * 1024];
+        new Random(1).NextBytes(audio);
+        File.WriteAllBytes(Path.Combine(root.FullName, "music.ogg"), audio);
+        var pack = SharedSong.Pack(tja, "大きい曲");
+        long before = net.Packets;
+        await host.Upload(pack);   // ホストの PC の中の RoomCore に入る（パケットは使わない）
+        string hash = (await guest.Status()).Split('\n')[1];
+        var received = await guest.Download(hash);
+        Check(received.SequenceEqual(pack));
+        Check(net.Packets - before > pack.Length / PacketFraming.PartSize);
+    }
+    finally { root.Delete(true); }
+    await host.Leave();
+    await Denied(guest.Status(), HttpStatusCode.NotFound);
+    // ホストがゲームを閉じた（ホストの役目が止まった）ら、答えが無いまま8秒で失敗する（60秒も待たない）
+    hostSide.Closed(host);
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    try { await guest.Status(); throw new Exception("no host"); }
+    catch (HttpRequestException e) when (e.StatusCode == null) { }
+    Check(timer.ElapsedMilliseconds is > 7000 and < 15000);
+    Console.WriteLine("PASS: packet framing, host on player PC, join code, 3MB transfer, host gone");
+}
+
+// 仮のネットワークでも、ホストの役目を止めたら答えは返らない（ホストの PC がゲームを閉じたとき）
+packetHost.Stop();

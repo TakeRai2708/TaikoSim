@@ -100,7 +100,7 @@ namespace TakeTaikoSimulator.Scenes
         private int Rank => data.Stats.ScoreRank;          // -1 ならランク無し
         private float BalloonTime => IsClear ? ClearBalloonTime : FailBalloonTime;
 
-        internal OnlineDuel? Duel { get; init; }
+        internal Online.IOnlineMatch? Online { get; init; }
 
         public ResultScene(PlayResultData data, bool returnToSelect)
         {
@@ -255,7 +255,7 @@ namespace TakeTaikoSimulator.Scenes
         private void GoBack()
         {
             bgm?.Stop();
-            if (Duel != null) SceneManager.AfterResult(new OnlineScene());
+            if (Online != null) SceneManager.AfterResult(Online.ReturnScene());
             else if (returnToSelect) SceneManager.AfterResult(new SongSelectScene(afterPlay: true));
             else SceneManager.AfterResult(new ModeSelectScene());
         }
@@ -321,7 +321,7 @@ namespace TakeTaikoSimulator.Scenes
             // 右上の曲数の札にかぶっていた）。代わりに、難易度の札の右に演奏オプションのマーク（AUTO など）を出す。
             // 録画では AUTO の 40×40 のマスの左上が (281, 189)
             UI.OptionBadges.DrawGrid(ConfigManager.Game, BadgeX, BadgeY, 1f, int.MaxValue);
-            if (Duel != null) DuelBanner.Draw(Duel.Status);
+            if (Online != null) { DuelBanner.Draw(Online.Status); RivalPanel.Draw(Online.Rivals, true); }
 
             // 最初は真っ暗からだんだん明るく。戻るときはだんだん暗く
             float black = elapsed < FadeInStart ? 1f : 1f - Math.Clamp((elapsed - FadeInStart) / (FadeInEnd - FadeInStart), 0f, 1f);

@@ -15,7 +15,7 @@
       <Using Namespace="System.Collections.Generic" />
       <Code Type="Fragment" Language="cs"><![CDATA[
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-          "ProductId", "SandboxId", "DeploymentId", "ClientId", "ClientSecret", "RelayUrl"
+          "ProductId", "SandboxId", "DeploymentId", "ClientId", "ClientSecret", "RelayUrl", "RoomBackend"
         };
         foreach (string line in System.IO.File.ReadLines(FileName)) {
           if (string.IsNullOrWhiteSpace(line)) continue;
@@ -34,6 +34,7 @@
           }
         }
         keys.Remove("RelayUrl");
+        keys.Remove("RoomBackend");
         if (keys.Count != 0) Log.LogError("eos.txt の必須項目が不足しています。");
       ]]></Code>
     </Task>

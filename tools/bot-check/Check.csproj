@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 12/17：みんなで演奏の AUTO（Online/MatchBot.cs）の演奏の計算を、本物の TJA の読み込みと点数計算で確かめる -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);CS8618;CS8602;CS8604;CS0162</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../TakeTaikoSimulator/Charts/Chart.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Charts/TjaParser.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Charts/ChartText.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Charts/SeNotes.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Scenes/Play/PlayStats.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/MatchBot.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/MatchStats.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/BotRunner.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/RoomClient.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/RoomCore.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/SharedSong.cs" />
+  </ItemGroup>
+</Project>

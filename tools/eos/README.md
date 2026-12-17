@@ -44,3 +44,9 @@ dotnet publish ./TakeTaikoSimulator/TakeTaikoSimulator.csproj -c Release -r win-
 - 組み込み版は受け取った人の eos.txt や online.txt を参照しない。再設定には再発行が必要。開発時は従来の online.txt の1行目も中継先として使える。
 - 配布時は EOSSDK-Win64-Shipping.dll と xaudio2_9redist.dll の両方を同梱する。SDK の配布条件を確認する。配布 ZIP には設定ファイルを含めない。
 - 旧版の更新機能は新しい DLL を拒否する。旧版ユーザーには、まずこの変更を含む SDK なしの中間版を `-p:EnableEosSdk=false` で空の出力フォルダーに発行して更新してもらうか、新インストーラーを使う。
+
+## 12/16：EOS の同梱は、EOS を使う機能ができるまで待つ
+
+- 今の EOS はログインの確認だけで、ルーム・対戦は独自の中継サーバーを使っている。なので、**次のリリースは EOS なし**（`-p:EnableEosSdk=false`）で発行する。
+- この版から、更新機能は EOS の DLL を受け取れる（`Updates/UpdatePackage.cs` の一覧に入っている）。これが「中間版」になるので、みんながこの版に更新したあとなら、EOS 入りの版を配っても更新が止まらない。
+- `tools/installer/New-ReleasePackage.ps1` は、EOS 入りで発行したフォルダーを渡すと止まる。EOS を同梱するときは `-IncludeEos` を付ける。

@@ -15,6 +15,8 @@
 
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
+| PDCA-20261217-01 | みんなで演奏に AUTO（上級者・中級者・初級者・初心者） | ビルド・テスト PASS／Windows 実機未確認 | Windows で AUTO を入れて遊び、強さの体感を確かめる |
+| PDCA-20261216-01 | オンラインのレビューの直し・相手のゲージ表示（C）・ルームのみんなで演奏（A）・EOS でサーバーなし（B、作りかけ） | ビルド・通信テスト PASS／Windows 実機・EOS 未確認 | Windows で画面と演奏を確認。EOS は tools/eos/ROOMS-ON-EOS.md の手順で |
 | PDCA-20261130-01 | PDCA開発ルールの導入 | 完了 | 次回の開発依頼からPDCAを適用 |
 | REVIEW-20261130-01 | 初回AI相互レビュー | Claude回答待ち | [AI-REVIEW.md](AI-REVIEW.md) に独立評価・反論・次のPlanを記録 |
 | PDCA-20261201-01 | 演奏オプションの太鼓入力と音色 | 模擬入力・発音確認済み | Windowsで同時押しと実際の発音を確認 |
@@ -843,3 +845,69 @@
 **A**
 - ユーザーの Windows で、デバッグ記録 ON のまま難易度を選んで演奏画面へ。events.csv の「PlayScene の準備」と「先読みした（待ち）」を前（1113ms・620ms）と比べる。
 - 選曲画面に初めて入るときの準備（1454ms）も同じログで重い。次の候補。
+
+### PDCA-20261216-01 — オンライン：レビューの直し・相手の表示・みんなで演奏・EOS の準備
+- 日時 (JST)：2026-12-16
+- 担当 AI：Claude Code
+- 状態：実機確認待ち（EOS は作りかけ）
+- 優先度：P1（オンラインの不具合）／P2（新機能）
+- 基点 / 作業ブランチ：`work`（`317ff7a`）／ `claude/online-room-play`
+- 対象：`Online/`（RoomCore・RoomClient・RoomMatch・PacketTransport・MatchStats・OnlineMatch・EosPacketChannel・EosLogin・RoomPanel・SharedSong・OnlineSettings）、`Scenes/Play/`（OnlineDuel・PlayScene・RivalPanel）、`Scenes/Result/ResultScene.cs`、`Scenes/ModeSelect/OnlineScene.cs`、`tools/duel-server`・`duel-check`・`room-check`・`eos`・`installer`
+
+**P**
+- たけらい：オンラインのコードレビュー（1）と、続きの機能 A（ルームの全員で同時演奏・難易度は各自）・B（EOS でサーバーなし。できるところまで）・C（相手のゲージ・コンボ表示）。直すもの：1・2・3・4・6・7。
+- レビューで見つけたこと：対戦の通信が1回失敗で中止／対戦中の Esc で即退出（相手も中止）／EOS は未使用なのに同梱すると旧版の更新が止まる／EOS の Shutdown 後は再初期化できない（記憶。未確認）／配り直し直後の受信で誤った文／EOS なしの版で開発者向けの文。
+
+**D**
+- 直し1：対戦（`OnlineDuel`）とみんなで演奏（`RoomMatch`）の通信は、最後に成功してから6秒まではやり直す。
+- 直し2：対戦中の Esc は2秒以内にもう一度押したら退出（開始前はすぐ戻る）。
+- 直し3：`New-ReleasePackage.ps1` は `-IncludeEos` のときだけ EOS の DLL を入れる（EOS 入りの発行フォルダーだけ渡すと止まる）。
+- 直し4・6・7：EOS が止まったら「再起動してください」、配り直し直後は正しい理由、EOS なしの版は EOS の文を出さない。
+- C：`/duel/v2`（成績6つ：点数・ゲージ・コンボ・良・可・不可）。`/duel/v1` は古い版のために残す。右下に `RivalPanel`。
+- A：RoomCore に match / ready / go / report / drop。status の4行目に演奏の様子。各自が難易度を選び、ホストのスタートで6秒後に開始。8秒連絡が無い人・抜けた人は「切断」。演奏・結果のあとは同じルームの画面に戻る（`OnlineScene` の away）。
+- B：ルームの処理を `RoomCore` に切り離して、中継サーバーとゲームで共有。通信の窓口 `IRoomTransport`（HTTP・RoomCore を直接・パケット）と `IRoomConnector`（中継サーバー／EOS）。パケットの分け方と、ホストの PC での `RoomHostService`。EOS の P2P（`EosPacketChannel`）は `-p:EnableEosRooms=true` のときだけ入る作りかけ。
+- README：1対1対戦が `/duel/v2` を使うので、Caddyfile を `/duel/*` にする（前のままだとつながらない）。
+
+**C**
+| 検証項目 | 結果 | 環境 |
+| --- | --- | --- |
+| ゲーム本体の dotnet build（`-p:EnableWindowsTargeting=true`） | PASS / エラー0・警告は元からの3つ | Linux・.NET 10.0.115（Ubuntu のパッケージ） |
+| `tools/duel-check`（v2 の成績・v1 の互換・やり直し・勝敗・切断・引き分け） | PASS | 同上・ローカルの duel-server |
+| `tools/room-check`（ルーム全部とみんなで演奏を、中継サーバー／RoomCore 直接／パケットの3通りで。パケットの分け方・3MB の配布・ホスト不在） | PASS | 同上 |
+| EOS の部分を Claude の想定した型でコンパイル | PASS（本物の SDK では未確認） | 同上 |
+| Windows 実機の画面・演奏・音 | NOT RUN | Windows が要る |
+| EOS の本物の SDK でのコンパイル・PC 2台での P2P | NOT RUN | SDK と PC 2台が要る |
+
+**A**
+- 次：Windows で、対戦（Esc 2回・右下の表示）とルームのみんなで演奏（難易度の選択・スタート・順位・同じルームに戻る）を確かめる。中継サーバーを更新したら Caddyfile を `/duel/*` に。
+- EOS：`tools/eos/ROOMS-ON-EOS.md` の手順。コンパイルエラーは Claude に貼る。
+- 統合・配布：`claude/online-room-play` に push のみ。master への統合・リリースは未承認。
+
+### PDCA-20261217-01 — みんなで演奏に AUTO（上手さ4段階）
+- 日時 (JST)：2026-12-17
+- 担当 AI：Claude Code
+- 状態：実機確認待ち
+- 優先度：P2（新機能）
+- 作業ブランチ：`claude/online-room-play`
+- 対象：`Online/MatchBot.cs`（新）・`Online/BotRunner.cs`（新）・`Online/RoomCore.cs`・`Online/RoomClient.cs`・`Online/RoomPanel.cs`・`tools/room-check`・`tools/bot-check`（新）
+
+**P**
+- たけらい：AUTO を作りたい。上級者・中級者・初級者・初心者。使う場所は「ルームのみんなで演奏」。数字は段階ごとの範囲からランダムでよい。わざと遅れたり色を間違えたりしない。連打は人間の限度まで。
+
+**D**
+- RoomCore に bot（ホストだけ。AUTO を参加者として入れる）と botreport（ホストだけ。AUTO の成績を送る）。参加者は AUTO を含めて8人まで。
+- MatchBot.Plan：譜面の音符を順に見て、段階の範囲から選んだ割合で良・可・不可を決める（前後1秒の密度で不可・可が増える）。点数・ゲージは PlayStats（本物と同じ計算）。連打・風船は AUTO の速さ（最大16打/秒）、風船は打数まで。上手な AUTO ほど上の分岐を通る。
+- BotRunner：ホストの PC で、演奏画面の時計（開始の3秒後に譜面の 0 ms）に合わせて成績を送る。
+- RoomPanel：準備中にホストだけ「AUTO を入れる」4段階のボタン。難易度はホストと同じ。スタートで送り始め、ルームを出たら止める。EOS のときは「1対1対戦」のボタンを出さず、ルームで対戦するよう案内。
+
+**C**
+| 検証項目 | 結果 |
+| --- | --- |
+| dotnet build（ゲーム本体） | PASS / エラー0 |
+| `tools/room-check`：AUTO はホストだけ・8人まで・時刻どおりの点数・順位・送らない AUTO は8秒で切断（中継サーバー／RoomCore 直接／パケットの3通り） | PASS |
+| `tools/bot-check`：段階ごとに200回。良・不可の割合が範囲内、どの音符も1回だけ判定（色の間違いなし）、不可でコンボが切れる、連打は16打/秒以下、上手な順に点数が高い、風船は打数まで | PASS（上級者 良93.6%・不可1.1%・平均963,106点 … 初心者 良36.6%・不可29.5%・平均534,519点） |
+| Windows 実機で AUTO と遊ぶ | NOT RUN |
+
+**A**
+- 遊んでみて強さが合わなければ、`BotSkill` の範囲を直す。
+

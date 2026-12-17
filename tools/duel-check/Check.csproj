@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../TakeTaikoSimulator/Scenes/Play/OnlineDuel.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/OnlineMatch.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/MatchStats.cs" />
   </ItemGroup>
 </Project>

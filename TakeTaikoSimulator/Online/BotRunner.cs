@@ -1,0 +1,90 @@
+using System.Net;
+
+namespace TakeTaikoSimulator.Online;
+
+// 成績の移り変わり（譜面の時刻 → その時点の成績）。時刻の順
+internal sealed record BotTimeline((double TimeMs, MatchStats Stats)[] Steps, double EndMs, double FirstBarMs)
+{
+    public MatchStats At(double chartMs)
+    {
+        MatchStats result = default;
+        int lo = 0, hi = Steps.Length - 1;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (Steps[mid].TimeMs <= chartMs) { result = Steps[mid].Stats; lo = mid + 1; }
+            else hi = mid - 1;
+        }
+        return result;
+    }
+}
+
+// ホストの PC で、AUTO の成績を時間に合わせてルームに送る（12/17）
+//   演奏画面の時計は「最初の小節の3秒前（小節が0より前ならそこから）」から始まるので、それに合わせる（PlayScene.Restart）
+internal sealed class BotRunner
+{
+    const long RetryMs = 6000;
+    readonly RoomClient client;
+    readonly string match;
+    readonly List<(string Key, BotTimeline Plan)> bots = new();
+    volatile bool stopped;
+    long start = long.MaxValue;
+
+    public BotRunner(RoomClient client, string match)
+    {
+        this.client = client;
+        this.match = match;
+    }
+
+    public int Count => bots.Count;
+    public void Add(string key, BotTimeline plan) => bots.Add((key, plan));
+    public void Stop() => stopped = true;
+
+    // ホストがスタートを押したあとに呼ぶ
+    public void Start()
+    {
+        if (bots.Count == 0) return;
+        var list = bots.ToArray();
+        _ = Task.Run(() => Run(list));
+    }
+
+    async Task Run((string Key, BotTimeline Plan)[] list)
+    {
+        var done = new bool[list.Length];
+        long lastOk = Environment.TickCount64;
+        while (!stopped && done.Any(d => !d))
+        {
+            for (int i = 0; i < list.Length && !stopped; i++)
+            {
+                if (done[i]) continue;
+                var (key, plan) = list[i];
+                long now = Environment.TickCount64;
+                bool started = now >= Interlocked.Read(ref start);
+                // 譜面の時刻 = 開始からの時間 − 3秒 ＋ 最初の小節（0より前なら）
+                double chartMs = started ? now - start - 3000 + Math.Min(0, plan.FirstBarMs) : double.NegativeInfinity;
+                bool finished = started && chartMs > plan.EndMs + 1000;
+                MatchStats stats = started ? plan.At(chartMs) : default;
+                try
+                {
+                    string reply = await client.BotReport(match, key, finished, stats);
+                    lastOk = Environment.TickCount64;
+                    var head = reply.Split(' ');
+                    if (head.Length == 2 && long.TryParse(head[1], out long startIn) && head[0] != "gathering"
+                        && Interlocked.Read(ref start) == long.MaxValue && startIn >= 0)
+                        Interlocked.Exchange(ref start, now + startIn);
+                    if (head[0] == "finished") return;
+                    if (finished) done[i] = true;
+                }
+                catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized)
+                {
+                    return;   // ルームが終わった・新しい演奏に変わった
+                }
+                catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
+                {
+                    if (Environment.TickCount64 - lastOk >= RetryMs) return;
+                }
+            }
+            await Task.Delay(250);
+        }
+    }
+}

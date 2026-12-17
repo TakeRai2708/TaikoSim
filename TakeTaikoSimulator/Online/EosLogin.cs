@@ -17,6 +17,9 @@ internal static class EosLogin
     static bool loggedIn;
     static long deadline;
     static int attempt;
+    // 12/16：Tick でエラーになって終了処理（Shutdown）をしたあとは、同じ起動の中では初期化し直せない
+    //   （EOS の SDK は一度 Shutdown すると Initialize できない、という仕様の記憶にもとづく。未確認）。再起動を案内する
+    static bool halted;
 
     static void Finish(string message, bool success = false)
     {
@@ -65,12 +68,25 @@ internal static class EosLogin
     }
 #endif
 
+    // この版に EOS が入っているか（入っていなければ、オンライン画面に EOS の文を出さない。12/16）
+    public static bool Available
+    {
+        get
+        {
+#if TAKE_EOS
+            return true;
+#else
+            return false;
+#endif
+        }
+    }
+
     public static bool CanRetry
     {
         get
         {
 #if TAKE_EOS
-            return !loggedIn && deadline == 0;
+            return !loggedIn && deadline == 0 && !halted;
 #else
             return false;
 #endif
@@ -81,6 +97,11 @@ internal static class EosLogin
     {
 #if TAKE_EOS
         if (loggedIn || deadline != 0) return;
+        if (halted)
+        {
+            Status = "EOS でエラーが起きました。使うにはゲームを再起動してください";
+            return;
+        }
         try
         {
             if (!Prepare()) return;
@@ -108,6 +129,10 @@ internal static class EosLogin
                     if (current != attempt) return;
                     if (logged.ResultCode != Result.InvalidUser || logged.ContinuanceToken == null)
                     {
+#if TAKE_EOS_ROOMS
+                        // 12/16 作りかけ：ログインできたら、ルーム用の P2P を開く（Online/EosPacketChannel.cs）
+                        if (logged.ResultCode == Result.Success) EosPacketChannel.Open(platform!, logged.LocalUserId);
+#endif
                         Finish(logged.ResultCode == Result.Success ? "EOS ログイン成功" : $"EOS ログイン失敗　{logged.ResultCode}", logged.ResultCode == Result.Success);
                         return;
                     }
@@ -115,6 +140,10 @@ internal static class EosLogin
                     var user = new CreateUserOptions { ContinuanceToken = logged.ContinuanceToken };
                     connect.CreateUser(ref user, null, (ref CreateUserCallbackInfo registered) =>
                     {
+#if TAKE_EOS_ROOMS
+                        if (current == attempt && registered.ResultCode == Result.Success)
+                            EosPacketChannel.Open(platform!, registered.LocalUserId);
+#endif
                         if (current == attempt)
                             Finish(registered.ResultCode == Result.Success ? "EOS ゲスト作成・ログイン成功" : $"EOS ゲスト作成失敗　{registered.ResultCode}", registered.ResultCode == Result.Success);
                     });
@@ -123,7 +152,8 @@ internal static class EosLogin
         }
         catch (Exception e) { Finish($"EOS 起動エラー　{e.GetType().Name}"); }
 #else
-        Status = "EOS SDK を配置してリビルドしてください";
+        // EOS なしの版では何も出さない（ルーム・対戦は EOS なしで使える）
+        Status = "";
 #endif
     }
 
@@ -134,12 +164,16 @@ internal static class EosLogin
         try
         {
             platform.Tick();
+#if TAKE_EOS_ROOMS
+            EosPacketChannel.Instance?.Tick();
+#endif
             if (deadline != 0 && Environment.TickCount64 >= deadline) Finish("EOS 接続タイムアウト");
         }
         catch (Exception e)
         {
-            Finish($"EOS 通信エラー　{e.GetType().Name}");
+            Finish($"EOS 通信エラー（{e.GetType().Name}）。使うにはゲームを再起動してください");
             Shutdown();
+            halted = true;
         }
 #endif
     }
@@ -150,6 +184,9 @@ internal static class EosLogin
         attempt++;
         deadline = 0;
         loggedIn = false;
+#if TAKE_EOS_ROOMS
+        EosPacketChannel.Instance?.Close();
+#endif
         platform?.Release();
         platform = null;
         if (initialized) PlatformInterface.Shutdown();

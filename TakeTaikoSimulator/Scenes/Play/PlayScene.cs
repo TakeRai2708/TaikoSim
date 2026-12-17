@@ -77,9 +77,15 @@ namespace TakeTaikoSimulator.Scenes
         private string path;   // 段位道場では、曲が変わると入れかわる
 
         // 遊ぶ難易度(null なら おに → 裏 → … の順で自動で選ぶ)
+        // オンライン：1対1対戦（Room）か、ルームのみんなで演奏（Match）。どちらも IOnlineMatch として扱う（12/16）
         internal DuelRoom? Room { get; init; }
-        private OnlineDuel? duel;
+        internal Online.IOnlineMatch? Match { get; init; }
+        private Online.IOnlineMatch? online;
         private bool sentResult;
+        private bool IsOnline => Room != null || Match != null;
+        // 対戦中の Esc：1回目で「もう一度で退出」と出し、2秒以内にもう一度押したら退出（12/16：押し間違いで相手の対戦まで終わらないように）
+        private long escArmedUntil;
+        private const long EscConfirmMs = 2000;
         private CourseType? courseType;
 
         // Esc で選曲画面に戻るか(false ならモード選択に戻る)
@@ -477,10 +483,10 @@ namespace TakeTaikoSimulator.Scenes
         public override void Enter()
         {
             CharaBaker.Paused = true;   // 演奏中は、どんちゃんを焼き直さない（Graphics/CharaCache.cs）
-            autoPlay = Room == null && ConfigManager.Game.AutoPlay; // 演奏開始時の選択を固定する。
+            autoPlay = !IsOnline && ConfigManager.Game.AutoPlay; // 演奏開始時の選択を固定する。
             autoRollPerSecond = ConfigManager.Game.AutoRollPerSecond;
             hiSpeed = ConfigManager.Game.HiSpeed > 0f ? ConfigManager.Game.HiSpeed : 1f;
-            playSpeed = Room != null || isTraining || localPlay || dan != null ? 1.0 : ConfigManager.Game.PlaySpeed;
+            playSpeed = IsOnline || isTraining || localPlay || dan != null ? 1.0 : ConfigManager.Game.PlaySpeed;
             // 何曲目かを数える（やりなおしでは数えない。Enter は曲ごとに1回）。段位・特訓は数えない
             if (!isTraining && dan == null) LocalSession.SongsPlayed++;
             if (dan == null) PlayBackground.Randomize(); // 背景は曲ごとにランダム（やりなおしでは変えない）
@@ -545,7 +551,7 @@ namespace TakeTaikoSimulator.Scenes
                     : chart.GetPreferredCourse();
                 if (course == null) error = "譜面（#START〜#END）が見つかりませんでした";
                 // 演奏オプションの あべこべ・ランダム（譜面は読むたびに新しく作るので、ここで書きかえてよい）
-                else if (Room == null) NoteOptions.Apply(course, ConfigManager.Game.Abekobe, ConfigManager.Game.Random, noteRandom);
+                else if (!IsOnline) NoteOptions.Apply(course, ConfigManager.Game.Abekobe, ConfigManager.Game.Random, noteRandom);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -556,7 +562,7 @@ namespace TakeTaikoSimulator.Scenes
         // 画面から出るとき：曲と効果音を片付ける
         public override void Exit()
         {
-            if (!sentResult) duel?.Leave();
+            if (!sentResult) online?.Leave();
             CharaBaker.Paused = false;
             // 演奏画面から離れたら必ずWindowsフックを解除する。
             windowsInput.Dispose();
@@ -801,11 +807,11 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Update(float dt)
         {
-            if (Room != null && course != null)
+            if (IsOnline && course != null)
             {
-                duel ??= new OnlineDuel(Room, path, (int)course.Type);
-                if (!duel.Started) return;
-                duel.Report(stats.Score);
+                online ??= Match ?? new OnlineDuel(Room!, path, (int)course.Type);
+                if (!online.Started) return;
+                online.Report(CurrentMatchStats());
             }
             if (isTraining && UpdateTrainingControls(dt))
             {
@@ -825,7 +831,7 @@ namespace TakeTaikoSimulator.Scenes
             danShutter?.Update(dt);
             danBackgroundTime += dt;
             // クイックリスタート(F5)で最初から（段位道場のときは、段位の1曲目から）
-            if (Room == null && !localPlay && InputManager.IsSystemPressed(SystemAction.QuickRestart))
+            if (!IsOnline && !localPlay && InputManager.IsSystemPressed(SystemAction.QuickRestart))
             {
                 if (dan != null) RetryDan();
                 else RestartFromBeginning();
@@ -1011,9 +1017,9 @@ namespace TakeTaikoSimulator.Scenes
                 data.RecordUpdate = SongHistory.SaveRecord(SongHistory.KeyFor(path), course.Type,
                     clear, stats.Score, stats.ScoreRank + 1);
             }
-            duel?.Finish(stats.Score);
+            online?.Finish(CurrentMatchStats());
             sentResult = true;
-            SceneManager.ChangeScene(new ResultScene(data, returnToSelect) { Duel = duel });
+            SceneManager.ChangeScene(new ResultScene(data, returnToSelect) { Online = online });
         }
 
         // 段位道場：今の曲の成績を DanPlay に入れる(条件パネルが今の数を出せるように、毎フレーム)
@@ -1838,9 +1844,19 @@ namespace TakeTaikoSimulator.Scenes
         // Esc：ふつうの演奏・段位では、まず一時停止のメニューを開く（Scenes/Play/PlayPause.cs）
         public override void OnBack()
         {
-            if (Room == null && HandlePauseBack()) return;
+            if (!IsOnline && HandlePauseBack()) return;
+            // オンラインで始まったあとは、2秒以内にもう一度 Esc で退出（開始前はすぐ戻る）
+            if (IsOnline && online is { Started: true } && Environment.TickCount64 > escArmedUntil)
+            {
+                escArmedUntil = Environment.TickCount64 + EscConfirmMs;
+                return;
+            }
             QuitPlay();
         }
+
+        // オンラインに送る今の成績（点数・ゲージ・コンボ・良可不可）
+        private Online.MatchStats CurrentMatchStats() =>
+            new(stats.Score, (int)Math.Floor(stats.Gauge), combo, goodCount, okCount, badCount);
 
         // 演奏をやめて、前の画面へ戻る
         private void QuitPlay()
@@ -1851,7 +1867,7 @@ namespace TakeTaikoSimulator.Scenes
                 dan.Quit = true;
                 SceneManager.Simple(new DanSelectScene());
             }
-            else if (Room != null) SceneManager.Simple(new OnlineScene());
+            else if (IsOnline) SceneManager.Simple(online?.ReturnScene() ?? Match?.ReturnScene() ?? new OnlineScene());
             else if (returnToSelect) SceneManager.Simple(new SongSelectScene(training: isTraining, afterPlay: true));
             else SceneManager.Simple(new ModeSelectScene());
         }
@@ -1859,6 +1875,7 @@ namespace TakeTaikoSimulator.Scenes
         // 別の .tja がドロップされたら、そっちに切り替える
         public override void OnFilesDropped(string[] paths)
         {
+            if (IsOnline) return;   // オンラインの演奏中は切り替えない
             string? tja = paths.FirstOrDefault(IsTja);
             if (tja == null) return;
 
@@ -2042,7 +2059,13 @@ namespace TakeTaikoSimulator.Scenes
             if ((autoPlay || SongHistory.IsGuest) && !isTraining && !localPlay)
                 InfoBar.Draw(InfoBar.PlayX, InfoBar.PlayY, InfoBar.NotSavedText, InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));
 
-            if (duel != null) DuelBanner.Draw(duel.Status + (duel.Started ? "" : "　Esc 戻る"));
+            if (online != null)
+            {
+                bool armed = Environment.TickCount64 <= escArmedUntil;
+                DuelBanner.Draw(armed ? "もう一度 Esc で退出（対戦から抜けます）"
+                    : online.Status + (online.Started ? "" : "　Esc 戻る"));
+                RivalPanel.Draw(online.Rivals);
+            }
             DrawPause();   // 一時停止のメニュー・再開のカウント（いちばん上に）
 
             // 演奏が終わって次の画面へ行く前に、だんだん暗くする

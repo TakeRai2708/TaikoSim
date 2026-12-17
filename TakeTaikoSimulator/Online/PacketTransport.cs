@@ -1,0 +1,355 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+
+namespace TakeTaikoSimulator.Online;
+
+// パケットでルームを動かす部品（12/16 B：EOS の P2P でサーバーなしにするため）
+//   EOS の P2P は「小さなパケット（約1KB）を相手に送る・受け取る」だけ。そこで
+//     ・RoomClient の要求（op, arg, key, value・曲の配布）を、番号つきの小さなパケットに分けて送り、相手で組み立て直す
+//     ・ホストの PC では RoomCore を動かし（RoomHostService）、届いた要求に答える
+//   パケットを実際に運ぶのは IPacketChannel。EOS では Online/EosPacketChannel.cs（作りかけ）、テストでは PC の中だけの仮のネットワーク。
+//   答えはサーバーのときと同じ（HttpRequestException の StatusCode）なので、RoomPanel・RoomMatch はそのまま使える。
+
+// パケットを運ぶもの。どのスレッドから呼んでもよいこと（EOS では、画面のスレッドの Tick で実際に送受信する）
+internal interface IPacketChannel
+{
+    // 自分の宛先（EOS では ProductUserId の文字列）
+    string Self { get; }
+    void Send(string peer, byte[] packet);
+    bool TryReceive(out string peer, out byte[] packet);
+}
+
+// パケットの形：[種類 1バイト][要求番号 4][何番目 4][全部で何個 4][中身]
+//   種類：1 = 要求、2 = 答え。中身は要求・答えを1つのバイト列にしてから、PartSize ずつに切ったもの
+internal static class PacketFraming
+{
+    // EOS の P2P の1パケットの上限（1170バイト）より小さくする
+    public const int PartSize = 1100;
+    public const int HeaderSize = 13;
+    public const byte Request = 1, Response = 2;
+    // 組み立てる1つの要求・答えの上限（曲の配布の上限＋余裕）
+    public const int MessageLimit = RoomCore.SongLimit + 64 * 1024;
+
+    public static IEnumerable<byte[]> Split(byte kind, uint id, byte[] message)
+    {
+        int count = Math.Max(1, (message.Length + PartSize - 1) / PartSize);
+        for (int index = 0; index < count; index++)
+        {
+            int offset = index * PartSize, length = Math.Min(PartSize, message.Length - offset);
+            var packet = new byte[HeaderSize + length];
+            packet[0] = kind;
+            BitConverter.TryWriteBytes(packet.AsSpan(1), id);
+            BitConverter.TryWriteBytes(packet.AsSpan(5), index);
+            BitConverter.TryWriteBytes(packet.AsSpan(9), count);
+            message.AsSpan(offset, length).CopyTo(packet.AsSpan(HeaderSize));
+            yield return packet;
+        }
+    }
+
+    public static bool TryRead(byte[] packet, out byte kind, out uint id, out int index, out int count)
+    {
+        kind = 0; id = 0; index = count = 0;
+        if (packet.Length < HeaderSize) return false;
+        kind = packet[0];
+        id = BitConverter.ToUInt32(packet, 1);
+        index = BitConverter.ToInt32(packet, 5);
+        count = BitConverter.ToInt32(packet, 9);
+        return kind is Request or Response && count >= 1 && index >= 0 && index < count
+            && (long)count * PartSize <= MessageLimit + PartSize;
+    }
+
+    // 番号つきのパケットを組み立てる（届く順番がばらばらでもよい）
+    public sealed class Assembly(int count)
+    {
+        readonly byte[]?[] parts = new byte[count][];
+        int received, size;
+        public long Started { get; } = Environment.TickCount64;
+        public int Size => size;
+
+        // 全部そろったら、つないだバイト列を返す
+        public byte[]? Add(int index, byte[] packet)
+        {
+            if (parts[index] != null) return null;
+            var part = packet.AsSpan(HeaderSize).ToArray();
+            // 最後以外は、ちょうど PartSize のはず
+            if (index < parts.Length - 1 && part.Length != PartSize) throw new InvalidDataException();
+            parts[index] = part;
+            received++;
+            size += part.Length;
+            if (size > MessageLimit) throw new InvalidDataException();
+            if (received < parts.Length) return null;
+            var message = new byte[size];
+            int offset = 0;
+            foreach (var p in parts)
+            {
+                p!.CopyTo(message, offset);
+                offset += p!.Length;
+            }
+            return message;
+        }
+    }
+
+    // 要求：種類（0 = op、1 = 曲の配布）と文字列・バイト列
+    public static byte[] EncodeOp(string op, string arg, string key, string value) => Encode(w =>
+    {
+        w.Write((byte)0); w.Write(op); w.Write(arg); w.Write(key); w.Write(value);
+    });
+
+    public static byte[] EncodeUpload(string id, string host, string info, byte[] song) => Encode(w =>
+    {
+        w.Write((byte)1); w.Write(id); w.Write(host); w.Write(info); w.Write(song.Length); w.Write(song);
+    });
+
+    public static byte[] EncodeReply(RoomCore.Reply reply) => Encode(w =>
+    {
+        w.Write(reply.Status); w.Write(reply.Body.Length); w.Write(reply.Body);
+    });
+
+    public static RoomCore.Reply DecodeReply(byte[] message)
+    {
+        using var reader = new BinaryReader(new MemoryStream(message), Encoding.UTF8);
+        int status = reader.ReadInt32(), length = reader.ReadInt32();
+        if (length < 0 || length > message.Length) throw new InvalidDataException();
+        return new RoomCore.Reply(status, reader.ReadBytes(length));
+    }
+
+    static byte[] Encode(Action<BinaryWriter> write)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true)) write(writer);
+        return stream.ToArray();
+    }
+}
+
+// ホストの PC：届いた要求を RoomCore で処理して、答えを返す（12/16 B）
+//   Pump を何度も呼ぶ（Start で裏のタスクにまかせてもよい）。組み立て途中のものは、時間切れ・合計の上限で捨てる
+internal sealed class RoomHostService(RoomCore core, IPacketChannel channel)
+{
+    const long PartialTimeoutMs = 60000;
+    const long PartialTotalLimit = 2L * PacketFraming.MessageLimit;
+    const int PartialCountLimit = 64;
+    readonly Dictionary<(string Peer, uint Id), PacketFraming.Assembly> partial = new();
+    volatile bool stopped;
+
+    public void Start() => _ = Task.Run(async () =>
+    {
+        while (!stopped)
+        {
+            if (!Pump()) await Task.Delay(5);
+        }
+    });
+
+    public void Stop() => stopped = true;
+
+    // 1つでも処理したら true
+    public bool Pump()
+    {
+        bool any = false;
+        while (channel.TryReceive(out string peer, out byte[] packet))
+        {
+            any = true;
+            try { Receive(peer, packet); }
+            catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentException or IOException)
+            {
+                // こわれた要求は捨てる（その要求は相手側で時間切れになる）
+            }
+        }
+        long now = Environment.TickCount64;
+        foreach (var (key, assembly) in partial)
+            if (now - assembly.Started > PartialTimeoutMs) partial.Remove(key);
+        return any;
+    }
+
+    void Receive(string peer, byte[] packet)
+    {
+        if (!PacketFraming.TryRead(packet, out byte kind, out uint id, out int index, out int count)
+            || kind != PacketFraming.Request) return;
+        var key = (peer, id);
+        if (!partial.TryGetValue(key, out var assembly))
+        {
+            // 組み立て中が多すぎる（大量に送りつけられたとき）
+            if (partial.Count >= PartialCountLimit || partial.Values.Sum(a => (long)a.Size) > PartialTotalLimit) return;
+            partial[key] = assembly = new PacketFraming.Assembly(count);
+        }
+        byte[]? message;
+        try { message = assembly.Add(index, packet); }
+        catch (InvalidDataException) { partial.Remove(key); throw; }
+        catch (IndexOutOfRangeException) { partial.Remove(key); return; }
+        if (message == null) return;
+        partial.Remove(key);
+        RoomCore.Reply reply = Handle(message);
+        foreach (var part in PacketFraming.Split(PacketFraming.Response, id, PacketFraming.EncodeReply(reply)))
+            channel.Send(peer, part);
+    }
+
+    RoomCore.Reply Handle(byte[] message)
+    {
+        using var reader = new BinaryReader(new MemoryStream(message), Encoding.UTF8);
+        byte type = reader.ReadByte();
+        if (type == 0) return core.Handle(reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString());
+        if (type != 1) return RoomCore.Reply.BadRequest;
+        string id = reader.ReadString(), host = reader.ReadString(), info = reader.ReadString();
+        int length = reader.ReadInt32();
+        int check = core.CheckUpload(id, host, length);
+        if (check != 200) return new RoomCore.Reply(check, []);
+        byte[] song = reader.ReadBytes(length);
+        if (song.Length != length) return RoomCore.Reply.BadRequest;
+        return core.Upload(id, host, info, song);
+    }
+}
+
+// ほかの人の PC：要求をパケットでホストに送り、答えを待つ（12/16 B）
+internal sealed class PacketRoomTransport : IRoomTransport
+{
+    // 答えを待つ時間：曲の受け渡しは大きいので60秒、ほかは8秒（ホストがゲームを閉じたとき、早く気づけるように）
+    static readonly TimeSpan LongTimeout = TimeSpan.FromSeconds(60), ShortTimeout = TimeSpan.FromSeconds(8);
+    readonly IPacketChannel channel;
+    readonly string host;
+    readonly ConcurrentDictionary<uint, TaskCompletionSource<RoomCore.Reply>> waiting = new();
+    readonly Dictionary<uint, PacketFraming.Assembly> partial = new();
+    readonly object pumpGate = new();
+    int nextId;
+    volatile bool stopped;
+
+    public Uri? Server => null;
+
+    public PacketRoomTransport(IPacketChannel channel, string host)
+    {
+        this.channel = channel;
+        this.host = host;
+        _ = Task.Run(async () =>
+        {
+            while (!stopped)
+            {
+                if (!Pump()) await Task.Delay(5);
+            }
+        });
+    }
+
+    // 受け取りをやめる（同じ channel を次の接続が使うので、パケットを横取りしないように）
+    public void Stop() => stopped = true;
+
+    bool Pump()
+    {
+        bool any = false;
+        lock (pumpGate)
+        {
+            while (channel.TryReceive(out string peer, out byte[] packet))
+            {
+                any = true;
+                if (peer != host || !PacketFraming.TryRead(packet, out byte kind, out uint id, out int index, out int count)
+                    || kind != PacketFraming.Response || !waiting.ContainsKey(id)) continue;
+                if (!partial.TryGetValue(id, out var assembly)) partial[id] = assembly = new PacketFraming.Assembly(count);
+                byte[]? message;
+                try { message = assembly.Add(index, packet); }
+                catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException) { partial.Remove(id); continue; }
+                if (message == null) continue;
+                partial.Remove(id);
+                if (waiting.TryRemove(id, out var done))
+                {
+                    try { done.TrySetResult(PacketFraming.DecodeReply(message)); }
+                    catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { done.TrySetException(e); }
+                }
+            }
+        }
+        return any;
+    }
+
+    async Task<RoomCore.Reply> Call(byte[] message, TimeSpan timeout)
+    {
+        uint id = (uint)Interlocked.Increment(ref nextId);
+        var done = new TaskCompletionSource<RoomCore.Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        waiting[id] = done;
+        foreach (var part in PacketFraming.Split(PacketFraming.Request, id, message)) channel.Send(host, part);
+        var finished = await Task.WhenAny(done.Task, Task.Delay(timeout));
+        if (finished != done.Task)
+        {
+            waiting.TryRemove(id, out _);
+            lock (pumpGate) partial.Remove(id);
+            throw new HttpRequestException("ホストから答えがありません");
+        }
+        return await done.Task;
+    }
+
+    static byte[] Check(RoomCore.Reply reply) => reply.Status == 200 ? reply.Body
+        : throw new HttpRequestException($"Room {reply.Status}", null, (HttpStatusCode)reply.Status);
+
+    public async Task<byte[]> Send(string op, string arg, string key, string value) =>
+        Check(await Call(PacketFraming.EncodeOp(op, arg, key, value), op == "download" ? LongTimeout : ShortTimeout));
+
+    public async Task<string> Upload(string id, string hostToken, string info, byte[] song) =>
+        Encoding.UTF8.GetString(Check(await Call(PacketFraming.EncodeUpload(id, hostToken, info, song), LongTimeout)));
+}
+
+// ルームを作る・入るときに、どの通信を使うかを決める（12/16 B）
+//   HTTP：今までどおり中継サーバー。ルームID はサーバーのもの
+//   パケット（EOS）：作る人の PC がホストになる。ルームID は「ホストの宛先.ルームID」（招待コードは「宛先.ID.コード」）
+internal interface IRoomConnector
+{
+    // 1対1対戦の中継サーバー（HTTP のときだけ）
+    Uri? DuelServer { get; }
+    // 公開ルームの一覧を見られるか（パケットのときは、まだ一覧の仕組みが無い）
+    bool CanList { get; }
+    RoomClient ForList();
+    RoomClient ForCreate();
+    // 入力されたルームID・招待コードから、つなぐ相手と Enter に渡す文字を決める
+    RoomClient ForJoin(string code, out string input);
+    // ほかの人に渡すルームID・招待コード
+    string Share(string code);
+    // ルームを出たとき（ホストならホストの役目をやめる）
+    void Closed(RoomClient client);
+}
+
+internal sealed class HttpRoomConnector(string address) : IRoomConnector
+{
+    readonly RoomClient listing = new(address);
+    public Uri? DuelServer => new Uri(address);
+    public bool CanList => true;
+    public RoomClient ForList() => listing;
+    public RoomClient ForCreate() => new(address);
+    public RoomClient ForJoin(string code, out string input) { input = code; return new RoomClient(address); }
+    public string Share(string code) => code;
+    public void Closed(RoomClient client) { }
+}
+
+internal sealed class PacketRoomConnector(IPacketChannel channel) : IRoomConnector
+{
+    // 同じ channel を使うのは、いつも1つだけ（ホストの役目か、ほかの人の PC としての接続）
+    RoomHostService? hosting;
+    PacketRoomTransport? joined;
+
+    void StopAll()
+    {
+        hosting?.Stop();
+        hosting = null;
+        joined?.Stop();
+        joined = null;
+    }
+    public Uri? DuelServer => null;
+    public bool CanList => false;
+    public RoomClient ForList() => throw new NotSupportedException();
+
+    public RoomClient ForCreate()
+    {
+        StopAll();
+        var core = new RoomCore();
+        hosting = new RoomHostService(core, channel);
+        hosting.Start();
+        return new RoomClient(new LocalRoomTransport(core));
+    }
+
+    public RoomClient ForJoin(string code, out string input)
+    {
+        var parts = code.Trim().Split('.', 2);
+        if (parts.Length != 2 || parts[0].Length == 0 || parts[0].Any(char.IsControl)) throw new InvalidDataException();
+        input = parts[1];
+        StopAll();
+        joined = new PacketRoomTransport(channel, parts[0]);
+        return new RoomClient(joined);
+    }
+
+    public string Share(string code) => $"{channel.Self}.{code}";
+
+    public void Closed(RoomClient client) => StopAll();
+}
