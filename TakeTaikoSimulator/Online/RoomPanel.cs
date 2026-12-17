@@ -595,7 +595,7 @@ internal sealed class RoomPanel
 
     static void Panel(Rectangle area)
     {
-        UiTheme.FillPanel(area, 24, 0.97f);
+        UiTheme.FillPanel(area, 24, 0.8f);
         SmoothShapes.Border(area, 24, 1.5f, Gui.BorderColor);
     }
 
@@ -636,7 +636,8 @@ internal sealed class RoomPanel
         Gui.ResetClip();
         Rectangle screen = new(0, 0, 1920, 1080);
         // モード選択と同じ背景を暗くして使う。スキンに無ければ設定などと同じ背景
-        if (MenuSkin.Whole("Image/01.Entry/Background.png", screen, Color.White)) Raylib.DrawRectangleRec(screen, new Color(0, 0, 0, 110));
+        //   A-Style は絵の右上（y 18〜220）にタイマーなどが描き込まれているので、その下だけを 16:9 で切り出して広げる
+        if (MenuSkin.Part("Image/01.Entry/Background.png", new(197, 222, 1525, 858), screen, Color.White)) Raylib.DrawRectangleRec(screen, new Color(0, 0, 0, 110));
         else UiTheme.FillBackground(screen);
         if (Member) { DrawInside(); return; }
         Panel(new(470, 142, 980, 796));
