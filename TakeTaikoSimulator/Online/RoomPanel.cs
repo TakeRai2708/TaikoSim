@@ -249,15 +249,38 @@ internal sealed class RoomPanel
         // 受け取ったばかりの曲は、一覧の読み直しが終わってから
         if (!openDifficulty || Busy || needScan || SongList.IsScanning) return;
         openDifficulty = false;
+        if (FindSong(songPath) is var (song, category))
+        {
+            message = "";
+            Choosing = new RoomSong(song, category, matchId);
+            Open = false;
+        }
+        else message = "この曲の譜面を読めませんでした";
+    }
+
+    static (SongEntry Song, SongCategory Category)? FindSong(string path)
+    {
+        path = Path.GetFullPath(path);
         foreach (var category in SongList.Categories)
-            if (category.Songs.Find(s => !s.HasError && string.Equals(Path.GetFullPath(s.TjaPath), Path.GetFullPath(songPath), StringComparison.OrdinalIgnoreCase)) is { } song)
-            {
-                message = "";
-                Choosing = new RoomSong(song, category, matchId);
-                Open = false;
-                return;
-            }
-        message = "この曲の譜面を読めませんでした";
+            if (category.Songs.Find(s => !s.HasError && string.Equals(Path.GetFullPath(s.TjaPath), path, StringComparison.OrdinalIgnoreCase)) is { } song)
+                return (song, category);
+        return null;
+    }
+
+    // 決まった曲のカテゴリ（自分の box.def）。まだ持っていない曲は、同じジャンルのカテゴリ
+    SongCategory? box;
+    (string?, string, object)? boxFor;
+    SongCategory Box(string genre)
+    {
+        var key = (songPath, genre, (object)SongList.Categories);
+        if (box == null || boxFor != key)
+        {
+            boxFor = key;
+            box = (songPath != null ? FindSong(songPath)?.Category : null)
+                ?? SongList.Categories.FirstOrDefault(c => string.Equals(string.IsNullOrWhiteSpace(c.Genre) ? c.Title : c.Genre, genre, StringComparison.OrdinalIgnoreCase))
+                ?? new SongCategory { Title = genre, Genre = genre, Color = SongList.GenreColor(genre) };
+        }
+        return box;
     }
 
     void Form(Page target, string value = "")
@@ -430,16 +453,24 @@ internal sealed class RoomPanel
         SmoothShapes.Rectangle(light, 6, Gui.AccentColor);
     }
 
-    // 決まった曲（ジャンルの色の板に、ジャンルと曲名）
+    // 決まった曲（選曲画面と同じ、box.def で決まる板に、ジャンルと曲名）
     void DrawSong()
     {
         string[] parts = (offer.Length == 4 ? offer[3] : "").Split('　', 2);
         string genre = parts.Length == 2 ? parts[0] : "", title = parts[^1];
         Rectangle area = new(310, 212, 1300, 116);
-        Color color = SongList.GenreColor(genre);
-        UiTheme.FillGradient(area, 18, Raylib.ColorBrightness(color, 0.1f), Raylib.ColorBrightness(color, -0.45f));
-        SmoothShapes.Border(area, 18, 2f, Gui.WithAlpha(Color.White, 0.35f));
-        FontManager.Draw(genre, 334, 222, 22, Gui.WithAlpha(Color.White, 0.85f));
+        SongCategory category = Box(genre);
+        if (SongSelectScene.GenreBar(SongSelectScene.CategoryBarType(category), category.Color) is Texture2D bar)
+            Raylib.DrawTextureNPatch(bar, new NPatchInfo
+            {
+                Source = new(0, 0, bar.Width, bar.Height), Left = 40, Top = 40, Right = 40, Bottom = 40, Layout = NPatchLayout.NinePatch,
+            }, area, System.Numerics.Vector2.Zero, 0f, Color.White);
+        else
+        {
+            SmoothShapes.Rectangle(area, 18, category.Color);
+            SmoothShapes.Border(area, 18, 2f, Gui.WithAlpha(Color.White, 0.35f));
+        }
+        MenuDraw.OutlinedAt(genre, 350, 234, 22, Color.White, Color.Black);
         MenuDraw.Outlined(title, new(340, 240, 1240, 76), 50, Color.White, Color.Black);
     }
 

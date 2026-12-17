@@ -1539,14 +1539,16 @@ namespace TakeTaikoSimulator.Scenes
         //   開いた板：土台と中の板は上下に伸ばす。飾りは伸ばさずに、閉じた板と同じ大きさで上にくっつける(TaikøNauts の動画と同じ)
         //   plate を渡すと、中の板(Bar/Overlay.png の 70,23 から 794×84)をその場所に描く(開いたジャンルの板)
         private const string BarTemplate = Tn + "Bar/1.png";   // ぬりかえの元にする板（飾りの無い板）
+        // ジャンルの板の絵（ルームの曲名の背景にも使う。Online/RoomPanel.cs）
+        //   絵が無いジャンル（番号が決まらない・その番号の絵が無い）：スキンの Bar/1.png をジャンルの色にぬりかえて使う（Graphics/RecoloredBars.cs）
+        internal static Texture2D? GenreBar(int type, Color color) =>
+            (type >= 0 ? SkinManager.GetTexture(Tn + $"Bar/{type}.png") : null)
+            ?? (SkinManager.GetTexture(BarTemplate) != null ? RecoloredBars.Get(BarTemplate, color) : null);
+
         private Rectangle DrawBarBody(Item item, Rectangle area, float alpha, bool plain, Rectangle? plate = null)
         {
             int type = BarType(item);
-            string? path = item.Kind == Kind.Back ? Tn + "Bar/Back.png" : type >= 0 ? Tn + $"Bar/{type}.png" : null;
-            Texture2D? body = path != null ? SkinManager.GetTexture(path) : null;
-            // 絵が無いジャンル（番号が決まらない・その番号の絵が無い）：スキンの Bar/1.png をジャンルの色にぬりかえて使う（Graphics/RecoloredBars.cs）
-            if (body == null && item.Kind != Kind.Back && SkinManager.GetTexture(BarTemplate) != null)
-                body = RecoloredBars.Get(BarTemplate, item.Color);
+            Texture2D? body = item.Kind == Kind.Back ? SkinManager.GetTexture(Tn + "Bar/Back.png") : GenreBar(type, item.Color);
             if (body is Texture2D bodyTexture)
             {
                 Rectangle dest = new Rectangle(area.X, area.Y - 1, area.Width + 6, area.Height + 9);
