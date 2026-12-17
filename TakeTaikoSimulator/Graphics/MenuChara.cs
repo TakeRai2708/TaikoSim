@@ -155,15 +155,14 @@ namespace TakeTaikoSimulator.Graphics
             int hold = timing != null && holdAt >= 0 ? timing.SongSelectSongStartJumpIndex : holdAt;
             if (hold >= 0)
             {
-                // 焼いたコマは間引いてあるので、元のコマ番号を焼いたコマの番号に直す
-                int source = Math.Max(1, stream.SourceFrameCount(anim));
-                double at = Math.Min(hold, clock / Math.Max(.05, timing?.SongSelectSongStartTime / 1000.0 ?? loopSeconds) * hold);
-                int held = Math.Clamp((int)(at * count / source), 0, count - 1);
-                stream.Draw(anim, held, x, y, scale, Color.White, flip);
+                double seconds = Math.Max(.05, timing?.SongSelectSongStartTime / 1000.0 ?? loopSeconds);
+                int last = Math.Min(hold, count - 1);
+                var jump = CharaFrames.At(last + 1, seconds, clock / seconds, hold: true);
+                stream.Draw(anim, jump, x, y, scale, Color.White, flip);
                 return;
             }
             double phase = next != null ? Math.Min(clock / duration, 0.9999) : clock / duration % 1.0;
-            int frame = Math.Clamp((int)(phase * count), 0, count - 1);
+            var frame = CharaFrames.At(count, duration, phase);
             stream.Draw(anim, frame, x, y, scale, Color.White, flip);
         }
     }

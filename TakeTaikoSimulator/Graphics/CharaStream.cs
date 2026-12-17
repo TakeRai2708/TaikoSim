@@ -35,7 +35,7 @@ namespace TakeTaikoSimulator.Graphics
         private readonly Dictionary<string, Clip> clips = new();
         private readonly object wantLock = new();
         private Clip? wantClip;
-        private int wantFrame;
+        private CharaFrames wanted;
         private Clip? lastDrawn;
 
         private readonly Thread worker;
@@ -75,7 +75,7 @@ namespace TakeTaikoSimulator.Graphics
         private Clip? GetClip(string anim)
         {
             if (clips.TryGetValue(anim, out Clip? have)) return have;
-            if (!CharaBaker.IsReady(anim)) return null;
+            if (!CharaBaker.IsReady(cacheFolder, anim)) return null;
             CharaCacheMeta? meta = CharaCache.ReadMeta(CharaCache.MetaPath(cacheFolder, anim));
             if (meta == null || meta.CellWidth <= 0 || meta.CellHeight <= 0) return null;
 
@@ -102,10 +102,10 @@ namespace TakeTaikoSimulator.Graphics
             return width > 0 ? width : 820;
         }
 
-        public bool Draw(string anim, int frame, float x, float y, float scale, Color tint, bool flip = false)
+        internal bool Draw(string anim, CharaFrames frames, float x, float y, float scale, Color tint, bool flip = false)
         {
             long t = DebugLog.Begin();
-            try { return DrawCore(anim, frame, x, y, scale, tint, flip); }
+            try { return DrawCore(anim, frames, x, y, scale, tint, flip); }
             finally
             {
                 DebugLog.End(PerfSection.Chara, t);
@@ -113,19 +113,18 @@ namespace TakeTaikoSimulator.Graphics
             }
         }
 
-        private bool DrawCore(string anim, int frame, float x, float y, float scale, Color tint, bool flip)
+        private bool DrawCore(string anim, CharaFrames frames, float x, float y, float scale, Color tint, bool flip)
         {
             Clip? clip = GetClip(anim);
             if (clip == null) return false;
-            int count = clip.Meta.FrameCount;
-            frame = ((frame % count) + count) % count;
+            int frame = frames.Frame(0);
 
             lock (wantLock)
             {
-                if (wantClip != clip || wantFrame != frame)
+                if (wantClip != clip || wanted != frames)
                 {
                     wantClip = clip;
-                    wantFrame = frame;
+                    wanted = frames;
                     wake.Set();
                 }
             }
@@ -168,23 +167,22 @@ namespace TakeTaikoSimulator.Graphics
                 while (added.TryDequeue(out Clip? c)) all.Add(c);
 
                 Clip? clip;
-                int frame;
-                lock (wantLock) { clip = wantClip; frame = wantFrame; }
+                CharaFrames frames;
+                lock (wantLock) { clip = wantClip; frames = wanted; }
 
                 bool didWork = false;
 
                 // ① 今のアニメの、今のコマから少し先まで
                 if (clip != null)
                 {
-                    int count = clip.Meta.FrameCount;
                     for (int k = 0; k < Ahead && !stop; k++)
                     {
-                        int i = (frame + k) % count;
+                        int i = frames.Frame(k);
                         if (clip.Decoded.ContainsKey(i)) continue;
                         Decode(clip, i);
                         didWork = true;
                         // 先を読んでいる間に、見たいコマが変わったら、そっちを先に
-                        lock (wantLock) { if (wantClip != clip || wantFrame != frame) break; }
+                        lock (wantLock) { if (wantClip != clip || wanted != frames) break; }
                     }
                 }
 
@@ -210,7 +208,7 @@ namespace TakeTaikoSimulator.Graphics
                     foreach (int i in c.Decoded.Keys)
                     {
                         if (i < Pinned) continue;
-                        if (c == clip && InWindow(i, frame, c.Meta.FrameCount)) continue;
+                        if (c == clip && InWindow(i, frames)) continue;
                         c.Decoded.TryRemove(i, out _);
                     }
                 }
@@ -219,11 +217,12 @@ namespace TakeTaikoSimulator.Graphics
             }
         }
 
-        // 今のコマの2つ前〜Ahead先（ループするので、最後と最初はつながっている）
-        private bool InWindow(int i, int frame, int count)
+        // 実際に表示するコマだけを残す。拍やBPMが変わったら新しい対応に従う。
+        private bool InWindow(int i, CharaFrames frames)
         {
-            int d = ((i - frame) % count + count) % count;
-            return d <= Ahead || d >= count - 2;
+            for (int offset = -2; offset < Ahead; offset++)
+                if (frames.Frame(offset) == i) return true;
+            return false;
         }
 
         // 1秒ぶんをまとめて events.csv に書く（メインスレッドから）

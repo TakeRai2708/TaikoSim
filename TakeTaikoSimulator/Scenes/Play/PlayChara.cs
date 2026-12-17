@@ -49,6 +49,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private string anime = "normal";
         private bool oneShot;            // 1回だけのアニメの途中
+        private double currentBpm = 120;
         private double counter;          // 0〜1 でアニメ1周
         private float beat = 4f;         // アニメ1周の拍数
         private bool timeBased;          // 拍ではなく秒で進める（拍数の設定が無いアニメ：failed_down）
@@ -249,6 +250,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (stream == null) return;
 
+            currentBpm = Math.Abs(bpm);
             if (anime == "balloon_breaking")
             {
                 // 叩いてから 0.2秒で最後のコマまで進めて、そこで止まる（次に叩いたら OnBalloonHit で 0 から）
@@ -298,7 +300,10 @@ namespace TakeTaikoSimulator.Scenes
             if (stream == null || config == null || SkinManager.SystemSkin) return;
             int count = stream.FrameCount(anime);
             if (count <= 0) return;
-            int frame = Math.Clamp((int)(counter * count), 0, count - 1);
+            bool breaking = anime == "balloon_breaking";
+            double seconds = breaking ? BalloonBreakSeconds : timeBased ? count / 60.0
+                : 60.0 * Math.Max(0.01f, beat) / currentBpm;
+            var frame = CharaFrames.At(count, seconds, counter, hold: breaking);
 
             float x = balloonPlace ? config.EnsoGameBalloonX[0] : config.EnsoGameX[0];
             float y = balloonPlace ? config.EnsoGameBalloonY[0] : config.EnsoGameY[0];

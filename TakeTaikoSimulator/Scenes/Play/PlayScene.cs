@@ -778,7 +778,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // 判定枠の炎・光・コンボなどは小節移動で巻き戻さない。
             if (!preserveTrainingVisuals) effects.Reset();
-            if (combo > 0 && !preserveTrainingVisuals) effects.SetCombo(combo);   // 段位：前の曲から続くコンボ
+            if (combo > 0 && !preserveTrainingVisuals) effects.SetCombo(combo, carryOver: true);   // 段位：前の曲から続くコンボ
             if (!keepBackground) background.Reset();
             ResetAutoPlay();
 

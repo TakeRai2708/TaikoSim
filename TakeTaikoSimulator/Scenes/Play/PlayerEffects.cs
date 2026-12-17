@@ -272,10 +272,16 @@ namespace TakeTaikoSimulator.Scenes
         public float GetRollHeat(Note note) => rollHeat.TryGetValue(note, out RollHeat? heat) ? heat.Level / 100f : 0f;
 
         // コンボの数が変わった(増えたときだけ数字がぴょこっと伸びる)
-        public void SetCombo(int value)
+        // 節目の表示用。ボイスの設定や音声ファイルの有無とは独立させる。
+        public event Action<int>? ComboMilestone;
+
+        public void SetCombo(int value, bool carryOver = false)
         {
-            if (value > combo) comboBumpTime = 0f;
+            bool increased = value > combo;
+            if (increased) comboBumpTime = 0f;
             combo = value;
+            if (!carryOver && increased && (value == 50 || (value >= 100 && value % 100 == 0)))
+                ComboMilestone?.Invoke(value);
         }
 
         // ゴーゴー中か(毎フレーム)。始まった瞬間に火花を出す

@@ -12,7 +12,7 @@ namespace TakeTaikoSimulator.Graphics
     //   なので「焼く」→「見せるコマだけ、そのつど読む」にした（読む方は CharaStream.cs）。
     //
     //   焼くときにやること（初回だけ。2回目からはすぐ使える）
-    //     ① コマ間引き  …… 2コマに1コマ(30fps 相当)。マスコットなので見て分からない
+    //     ① コマ間引き  …… 時間が決まったものは60fps相当、拍に合わせるものは再生時に選ぶ
     //     ② 余白カット  …… 中身は 820×599 のうち 350×300 くらいしかない（アニメごとに、残すコマを全部見て決める）
     //     ③ 縮小        …… 画面に出す倍率(演奏なら 0.81、風船は 0.95)で焼いてしまう
     //   → 1コマ 30〜50KB くらいの PNG になる。置き場所は Cache/Chara/<スキン>/<キャラ>/<アニメ>/<番号>.png
@@ -20,7 +20,7 @@ namespace TakeTaikoSimulator.Graphics
     //   Raylib の Image 系(LoadImage / ImageCrop / ImageResize / ExportImage)は CPU だけで動くので、別スレッドでやれる。
     public static class CharaCache
     {
-        private const int MetaVersion = 2;
+        private const int MetaVersion = 3;
 
         // 余白を切るときのアルファのしきい値と、まわりに足す余裕(縮小のにじみ対策)
         private const float AlphaThreshold = 0.02f;
@@ -47,14 +47,14 @@ namespace TakeTaikoSimulator.Graphics
         /// やめたいときは cancel を true にする。焼けた（焼けていた）ら true。
         /// </summary>
         public static bool BuildIfNeeded(string sourceFolder, string cacheFolder, string animName,
-                                         float scale, int frameStep, Func<bool>? cancel = null, Action<float>? progress = null)
+                                         float scale, int loopMs, Func<bool>? cancel = null, Action<float>? progress = null)
         {
             if (!Directory.Exists(sourceFolder)) return false;
-            frameStep = Math.Max(1, frameStep);
             scale = Math.Clamp(scale, 0.05f, 4f);
 
             int sourceCount = CountFrames(sourceFolder);
             if (sourceCount == 0) return false;
+            int keep = CharaFrames.Samples(sourceCount, loopMs / 1000.0);
             long stamp = SourceStamp(sourceFolder, sourceCount);
             string metaPath = MetaPath(cacheFolder, animName);
 
@@ -62,7 +62,7 @@ namespace TakeTaikoSimulator.Graphics
             if (ReadMeta(metaPath) is { } have
                 && have.Version == MetaVersion && have.SourceFrameCount == sourceCount
                 && have.SourceStamp == stamp && Math.Abs(have.Scale - scale) < 0.0001f
-                && have.FrameStep == frameStep && AllFramesExist(cacheFolder, animName, have.FrameCount))
+                && have.FrameCount == keep && AllFramesExist(cacheFolder, animName, have.FrameCount))
                 return true;
 
             // 作り直すときは、古いメタを先に消す（途中でやめたら「焼けていない」になるように。メタは最後に書く）
@@ -70,7 +70,7 @@ namespace TakeTaikoSimulator.Graphics
             string frameFolder = Path.Combine(cacheFolder, animName);
             Directory.CreateDirectory(frameFolder);
 
-            int keep = (sourceCount + frameStep - 1) / frameStep;
+            string SourcePath(int k) => Path.Combine(sourceFolder, (long)k * sourceCount / keep + ".png");
 
             // ① 残すコマを全部見て「中身の入っている範囲」を求める
             //    一部だけ見て決めると、見ていないコマがはみ出して切れるので、ここは手を抜かない
@@ -81,7 +81,7 @@ namespace TakeTaikoSimulator.Graphics
             {
                 if (cancel?.Invoke() == true) return false;
                 progress?.Invoke(k / (keep * 2f));   // ① の調べる分が前半、② の書き出しが後半
-                Image img = Raylib.LoadImage(Path.Combine(sourceFolder, k * frameStep + ".png"));
+                Image img = Raylib.LoadImage(SourcePath(k));
                 if (img.Width <= 0) continue;
                 if (srcW == 0) { srcW = img.Width; srcH = img.Height; }
                 Rectangle b = Raylib.GetImageAlphaBorder(img, AlphaThreshold);
@@ -106,7 +106,7 @@ namespace TakeTaikoSimulator.Graphics
             {
                 if (cancel?.Invoke() == true) return false;
                 progress?.Invoke(0.5f + k / (keep * 2f));
-                Image img = Raylib.LoadImage(Path.Combine(sourceFolder, k * frameStep + ".png"));
+                Image img = Raylib.LoadImage(SourcePath(k));
                 if (img.Width != srcW || img.Height != srcH)
                 {
                     // 読めない・大きさが違うコマは透明にしておく（数がずれると動きがずれるので、抜かない）
@@ -128,7 +128,6 @@ namespace TakeTaikoSimulator.Graphics
                 Version = MetaVersion,
                 FrameCount = keep,
                 SourceFrameCount = sourceCount,
-                FrameStep = frameStep,
                 CellWidth = cellW,
                 CellHeight = cellH,
                 Scale = scale,
@@ -202,7 +201,6 @@ namespace TakeTaikoSimulator.Graphics
         public int Version { get; set; }
         public int FrameCount { get; set; }        // キャッシュに入っているコマ数(間引き後)
         public int SourceFrameCount { get; set; }  // 元のコマ数
-        public int FrameStep { get; set; } = 1;    // 何コマに1コマ残したか
         public int CellWidth { get; set; }         // 焼いた1コマの大きさ
         public int CellHeight { get; set; }
         public float Scale { get; set; } = 1f;     // 焼いた倍率
@@ -237,7 +235,7 @@ namespace TakeTaikoSimulator.Graphics
         // メニューのアニメの1周の長さ（ミリ秒。コマを間引く量を決めるのに使う）。時間が決まっていないものは 0
         private static int LoopMsFor(CharaConfig config, string anim) => anim switch
         {
-            "songselect_loop" => config.SongSelectLoopTime,
+            "songselect_loop" => Math.Max(config.SongSelectLoopTime, config.DanSelectLoopTime),
             "entry_loop" => config.EntryModeLoopTime,
             "result_loop" => config.ResultLoopTime,
             "result_clear_loop" => config.ResultClearLoopTime,
@@ -246,18 +244,6 @@ namespace TakeTaikoSimulator.Graphics
             _ => 0,
         };
 
-        // 何コマに1コマ残すか
-        //   11/13 たけらい「モード選択、選曲のどんちゃん、なんか fps 低い」：
-        //   songselect_loop は 236コマを 1秒で回すので、2コマに1コマでも 118コマ/秒。画面は 60コマ/秒しか出ないのに、
-        //   裏のスレッドが毎秒 118枚の PNG を読むことになって、読みが間に合わず同じコマが続いていた。
-        //   → 時間が決まっているアニメは「1秒に 60コマ」になるまで間引く（見た目は同じ。読む量は半分）
-        private static int FrameStepFor(CharaConfig config, string anim, int sourceCount)
-        {
-            int loopMs = LoopMsFor(config, anim);
-            if (loopMs <= 0 || sourceCount <= 0) return FrameStep;
-            int wanted = Math.Max(1, (int)Math.Ceiling(loopMs / 1000.0 * 60.0));
-            return Math.Max(FrameStep, (int)Math.Ceiling(sourceCount / (double)wanted));
-        }
         public static bool IsResultAnim(string anim) => anim.StartsWith("result_", StringComparison.Ordinal);
 
         // 曲を決めたときのジャンプに使うアニメ
@@ -269,7 +255,6 @@ namespace TakeTaikoSimulator.Graphics
         private static IEnumerable<string> BakeOrder =>
             new[] { "songselect_loop" }.Concat(PlayAnims).Concat(MenuAnims.Where(a => a != "songselect_loop"));
 
-        private const int FrameStep = 2;
 
         private sealed record Bake(CharaConfig Config, string Source, string Cache);
         private static Thread? worker;
@@ -285,7 +270,7 @@ namespace TakeTaikoSimulator.Graphics
         public static string? CacheFolder => CacheFor(CurrentProfile);
         public static CharaConfig? ConfigFor(int slot) => profiles.GetValueOrDefault(slot)?.Config;
         public static string? CacheFor(int slot) => profiles.GetValueOrDefault(slot)?.Cache;
-        public static bool IsReady(string anim) => CacheFolder is string folder && ready.ContainsKey(folder + "/" + anim);
+        public static bool IsReady(string folder, string anim) => ready.ContainsKey(folder + "/" + anim);
         public static float PlayScale(string anim) => Config == null ? 1 : IsBalloonAnim(anim) ? Config.EnsoGameBalloonScale : Config.EnsoGameNormalScale;
         public static float BakeScale(string anim) => ScaleFor(Config, anim);
         private static float ScaleFor(CharaConfig? config, string anim) => config == null ? 1
@@ -364,11 +349,10 @@ namespace TakeTaikoSimulator.Graphics
                     try
                     {
                         string source = Path.Combine(job.Source, anim);
-                        int step = FrameStepFor(job.Config, anim, Directory.Exists(source) ? CharaCache.CountFrames(source) : 0);
                         string who = job.Config.Name.Length > 0 ? job.Config.Name : Path.GetFileName(job.Source);
                         int index = done;
                         if (CharaCache.BuildIfNeeded(source, job.Cache, anim,
-                            ScaleFor(job.Config, anim), step, () => WaitWhilePaused(token),
+                            ScaleFor(job.Config, anim), LoopMsFor(job.Config, anim), () => WaitWhilePaused(token),
                             p =>
                             {
                                 Status = $"{who}の動き（{anim}）を準備中";

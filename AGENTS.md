@@ -356,9 +356,9 @@ In A-Style they look like **sideways taiko drums** (Don-chan = red face, light-b
 - **Loading them as-is doesn't fit in memory**: 1.87 MB per frame → `normal` (471 frames) alone is 883 MB; the whole play screen is 4.7 GB
 - Even trimmed + scaled to 0.81 + every other frame, the 13 play animations are **627 MB of GPU memory** → too much. So (11/7):
   - `Graphics/CharaCache.cs` `CharaBaker`: after every skin (re)load, a **background thread bakes** each animation into
-    `Cache/Chara/<skin>/<chara>/<anim>/<n>.png` + `<anim>.json` (trim to the union of all kept frames' alpha box, scale, keep every 2nd frame).
+    `Cache/Chara/<skin>/<chara>/<anim>/<n>.png` + `<anim>.json` (trim to the union of all kept frames' alpha box, scale, sample fixed-duration clips at 60 fps, retain beat-driven frames for runtime selection).
     First run takes about a minute; animations become usable one by one (`CharaBaker.IsReady`). Meta is written last, so an interrupted bake is redone
-  - `Graphics/CharaStream.cs`: **one texture per animation**. A worker thread decodes the PNGs for the current frame and the next 6
+  - `Graphics/CharaStream.cs`: **one texture per animation**. A worker thread decodes the PNGs for the current frame and upcoming 60 fps samples
     (plus the first 4 frames of every animation, kept permanently so one-shots start instantly); the main thread only `UpdateTexture`s (≈300 KB).
     A frame that isn't decoded yet keeps showing the previous one
   - `Image` operations (LoadImage/ImageCrop/ImageResize/ExportImage/LoadImageFromMemory) are CPU-only and run on worker threads. Textures only on the main thread
