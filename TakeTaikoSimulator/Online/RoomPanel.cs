@@ -453,25 +453,32 @@ internal sealed class RoomPanel
         SmoothShapes.Rectangle(light, 6, Gui.AccentColor);
     }
 
-    // 決まった曲（選曲画面と同じ、box.def で決まる板に、ジャンルと曲名）
+    // 決まった曲（ジャンルの下に、選曲画面と同じ box.def で決まる板と曲名）
     void DrawSong()
     {
         string[] parts = (offer.Length == 4 ? offer[3] : "").Split('　', 2);
         string genre = parts.Length == 2 ? parts[0] : "", title = parts[^1];
-        Rectangle area = new(310, 212, 1300, 116);
+        Rectangle area = new(310, 228, 1300, 110);
+        float middle = area.Y + area.Height / 2f;
         SongCategory category = Box(genre);
         if (SongSelectScene.GenreBar(SongSelectScene.CategoryBarType(category), category.Color) is Texture2D bar)
+        {
             Raylib.DrawTextureNPatch(bar, new NPatchInfo
             {
                 Source = new(0, 0, bar.Width, bar.Height), Left = 40, Top = 40, Right = 40, Bottom = 40, Layout = NPatchLayout.NinePatch,
-            }, area, System.Numerics.Vector2.Zero, 0f, Color.White);
+            }, new(area.X, area.Y - 1, area.Width + 6, area.Height + 9), System.Numerics.Vector2.Zero, 0f, Color.White);   // 絵の右と下の影のぶん（選曲画面と同じ）
+            middle += 2;   // 板の絵は上のふちが少し太い
+        }
         else
         {
             SmoothShapes.Rectangle(area, 18, category.Color);
             SmoothShapes.Border(area, 18, 2f, Gui.WithAlpha(Color.White, 0.35f));
         }
-        MenuDraw.OutlinedAt(genre, 350, 234, 22, Color.White, Color.Black);
-        MenuDraw.Outlined(title, new(340, 240, 1240, 76), 50, Color.White, Color.Black);
+        Label(genre, 196, 24, 316, 1280, Gui.SakuraColor);
+        // 曲名は、字の見えている部分を板のど真ん中に（フォントの余白で上下にずれないように）
+        float size = 50 * Math.Min(1f, (area.Width - 80) / Math.Max(1f, MenuDraw.Measure(title, 50).X));
+        Rectangle ink = FontManager.MeasureSkinMainInk(title, size);
+        MenuDraw.OutlinedAt(title, area.X + (area.Width - ink.Width) / 2f - ink.X, middle - ink.Height / 2f - ink.Y, size, Color.White, Color.Black);
     }
 
     void DrawCard(int index, string name, int course, string state, Color stateColor, bool ok)
