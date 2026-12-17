@@ -42,4 +42,19 @@ Check(milestones.Count == 13, "重複・段位の引き継ぎ");
 effects.SetCombo(0);
 for (int i = 1; i <= 50; i++) effects.SetCombo(i);
 Check(milestones.Count == 14 && milestones[^1] == 50, "切れた後の再到達");
+foreach (int n in new[] { 50, 100, 200, 900, 1000, 1100, 1200, 10000 })
+{
+    effects.Reset();
+    effects.SetCombo(n);
+    effects.SetCombo(n + 1);
+    Check(effects.VisibleMilestone == n, $"巻物の値を保持 {n}");
+    effects.Update(1.6f);
+    Check(effects.VisibleMilestone == n, "表示中");
+    effects.Update(0.21f);
+    Check(effects.VisibleMilestone == 0, "終了");
+}
+effects.SetCombo(10100);
+effects.Reset();
+effects.SetCombo(1000, carryOver: true);
+Check(effects.VisibleMilestone == 0, "リセット・引き継ぎで非表示");
 Console.WriteLine($"PASS: {checks} animation and combo checks");

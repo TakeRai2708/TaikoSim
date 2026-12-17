@@ -328,7 +328,7 @@ namespace TakeTaikoSimulator.Scenes
         private const float RollNumberX = 613f, RollNumberY = 166f;      // 連打の数字(中央・下端)
         private const float RollTextX = 616f, RollTextY = 170f;          // 「連打!!」
         private const float BalloonFrameX = 589f, BalloonFrameY = 37f;    // 風船の吹き出し(数字は動かさない)
-        private const float BalloonNumberX = 728f, BalloonNumberY = 180f; // 風船の数字
+        private const float BalloonNumberX = 728f, BalloonNumberY = 192f; // 風船の数字
 
         // 数字の画像は、連打が1文字90px、風船が1文字72px。間隔を別々に調整する。
         private const float RollNumberInterval = 90f;
@@ -1933,11 +1933,6 @@ namespace TakeTaikoSimulator.Scenes
 
             DrawTrainingReview(viewMs);
 
-            // 叩いている途中の風船(ふくらむ絵。音符の絵の上に描く)
-            // 風船を叩いている・割れたときのどんちゃん（レーンの上・風船の下。11/8 の録画で、風船がどんちゃんの口の前に重なっていた）
-            chara.DrawBalloon();
-            DrawBalloonAnime(gameMs);
-
             // 音合わせのガイド(音符より手前、左のパネルより後ろ)
             if (testView > 0) DrawGuides(chart, course, viewMs);
             // 段位：曲と曲のあいだの扉と、開いたときの曲名(音符の上・左のパネルの下)
@@ -1958,11 +1953,15 @@ namespace TakeTaikoSimulator.Scenes
             // 花火全体を、音符・パネルより手前へ一度だけ描く。
             effects.DrawHitEffects();
             effects.DrawPanel(); // ミニ太鼓とコンボ数
+            // 左パネルで風船中のキャラの左端が切れないようにする。
+            chara.DrawBalloon();
+            DrawBalloonAnime(gameMs);
             effects.DrawFlyingNotes();
             DebugLog.End(PerfSection.PlayEffects, t);
 
             t = DebugLog.Begin();
             DrawJudgeText();
+            effects.DrawMilestone();
             DrawRollPopup();
             DrawBalloonPopup(gameMs);
             DebugLog.End(PerfSection.PlayHud, t);
@@ -2102,8 +2101,9 @@ namespace TakeTaikoSimulator.Scenes
 
             float frameHeight = anime.Height / (float)BalloonAnimeFrames;
             Rectangle source = new Rectangle(0, frame * frameHeight, anime.Width, frameHeight);
-            // 風船の口(左はし)を音符と同じ位置に、上下は判定枠の真ん中にそろえる
-            Rectangle dest = new Rectangle(JudgeX - NoteHalf, NoteY - frameHeight / 2f, anime.Width, frameHeight);
+            // A-Styleの口元は判定枠の中心より右。先端の透明な余白も含む。
+            float balloonX = SkinManager.CurrentName == "A-Style" ? JudgeX + 35f : JudgeX - NoteHalf;
+            Rectangle dest = new Rectangle(balloonX, NoteY - frameHeight / 2f, anime.Width, frameHeight);
             Raylib.DrawTexturePro(anime, source, dest, Vector2.Zero, 0f, Color.White);
         }
 

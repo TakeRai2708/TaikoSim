@@ -112,7 +112,8 @@ namespace TakeTaikoSimulator.Scenes
         private const float BigRaysStart = 0.03f, BigRaysSeconds = 0.30f;
         private const float BigRaysScaleFrom = 0.85f, BigRaysScaleTo = 1.10f;
         // 光の線の濃さ：TaikøNauts は細く薄く見えたので、最大60%。だんだん濃くなって(前半)、だんだん消える(後半)
-        private const float BigRaysMaxAlpha = 0.8f;   // 11/25：60% だと TaikøNauts より暗かった
+        private const float BigRaysMaxAlpha = 0.60f;
+        private const float HitRingStrength = 0.80f; // 加算時に背景色の余地を残す
         // ミニ太鼓が光る時間（叩いてからの秒 → 濃さ）。11/26 TaikøNauts の録画（30fps）を1コマずつ見た：
         //   3コマ（0.1秒）まっ白 → 4コマ目 約0.5 → 5コマ目 約0.15 → 6コマ目で消える。コマとコマの間は直線でつないだ（30fps なので細かい形は推測）
         //   前は OpenTaiko と同じ「20ms × 8段（不透明度 = 段 × 73）」で、0.1秒から 0.06秒で消えていた（4・5コマ目が少し暗かった）
@@ -140,12 +141,13 @@ namespace TakeTaikoSimulator.Scenes
         // ===== 状態 =====
         private float redFlash = -1f, blueFlash = -1f, yellowFlash = -1f; // 光ってからの時間(-1 なら光っていない)
 
-        // 光の輪(同時にいくつも出る)
+        // 最新の輪と、残っている大音符の光線
         private struct Explosion
         {
             public float Time;  // 出てからの時間
             public bool Good;   // 良なら true、可なら false
             public bool Big;    // 大音符か
+            public bool RaysOnly;
         }
         private readonly List<Explosion> explosions = new();
 
@@ -158,6 +160,10 @@ namespace TakeTaikoSimulator.Scenes
 
         private int combo = 0;
         private float comboBumpTime = 99f;
+        private int scrollCombo;
+        private float scrollAge;
+        private const float ScrollDuration = 1.8f;
+        public int VisibleMilestone => scrollCombo;
         private float comboSparkleTime = 0f;
 
         private bool goGo = false;
@@ -175,9 +181,9 @@ namespace TakeTaikoSimulator.Scenes
         private const float ArrivalSeconds = 0.33f;
         private const float SoulRingYellowAt = 0.075f, SoulRingRedAt = 0.22f;
         private const float SoulRingFadeStart = 0.22f, SoulRingFadeEnd = 0.33f;
-        private const float SoulRingRadiusFrom = 0.775f, SoulRingRadiusTo = 1.09f;
+        private const float SoulRingRadiusFrom = 0.72f, SoulRingRadiusTo = 1.08f;
         private const float SoulFlushPeak = 0.17f, SoulFlushEnd = 0.32f;
-        private const float SoulDotScale = 0.775f;
+        // 粒自体も輪と同じ比率で拡大する。半径だけ変えると外側で隙間が開く。
         private struct FlyingNote
         {
             public float Age;
@@ -214,6 +220,8 @@ namespace TakeTaikoSimulator.Scenes
             Array.Clear(drumLight);
             combo = 0;
             comboBumpTime = 99f;
+            scrollCombo = 0;
+            scrollAge = 0;
             goGo = false;
             goGoTime = 0f;
             splashTime = -1f;
@@ -236,8 +244,16 @@ namespace TakeTaikoSimulator.Scenes
         // 音符を良・可で叩けた：光の輪・大音符の光の線・顔のマーク・レーンの黄色の光
         public void OnNoteHit(bool good, bool big)
         {
+            // 同じ位置の輪を加算し続けない。大音符の光線だけは次の小音符の間も残す。
+            if (big) explosions.Clear();
+            else if (explosions.Count > 0 && !explosions[^1].Big) explosions.RemoveAt(explosions.Count - 1);
+            if (explosions.Count > 0)
+            {
+                Explosion previous = explosions[0];
+                previous.RaysOnly = true;
+                explosions[0] = previous;
+            }
             explosions.Add(new Explosion { Time = 0f, Good = good, Big = big });
-            if (explosions.Count > 12) explosions.RemoveAt(0); // OpenTaiko も同時に12個まで
             faceTime = 0f;
             faceFrame = (big ? 2 : 0) + (good ? 0 : 1);
             yellowFlash = 0f;
@@ -281,7 +297,11 @@ namespace TakeTaikoSimulator.Scenes
             if (increased) comboBumpTime = 0f;
             combo = value;
             if (!carryOver && increased && (value == 50 || (value >= 100 && value % 100 == 0)))
+            {
+                scrollCombo = value;
+                scrollAge = 0;
                 ComboMilestone?.Invoke(value);
+            }
         }
 
         // ゴーゴー中か(毎フレーム)。始まった瞬間に火花を出す
@@ -329,6 +349,7 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             comboBumpTime += dt;
+            if (scrollCombo != 0 && (scrollAge += dt) >= ScrollDuration) scrollCombo = 0;
             comboSparkleTime = (comboSparkleTime + dt) % (ComboSparkleStep * ComboSparkleSteps);
             if (goGo) goGoTime += dt;
 
@@ -386,8 +407,11 @@ namespace TakeTaikoSimulator.Scenes
         private void AddArrival(FlyingNote note)
         {
             if (note.Age >= ArrivalSeconds) return;
-            if (arrivals.Count >= 128) arrivals.RemoveAt(0);
-            arrivals.Add(note);
+            // 手前と一つ前の輪まで。低FPSで複数同時に届いても新しい音符を手前に置く。
+            int at = arrivals.Count;
+            while (at > 0 && arrivals[at - 1].Age < note.Age) at--;
+            arrivals.Insert(at, note);
+            if (arrivals.Count > 2) arrivals.RemoveAt(0);
             SoulArrived?.Invoke();
         }
 
@@ -419,17 +443,18 @@ namespace TakeTaikoSimulator.Scenes
             Rlgl.SetBlendFactorsSeparate(Rlgl.SRC_ALPHA, Rlgl.ONE_MINUS_SRC_ALPHA,
                 Rlgl.ONE, Rlgl.ONE_MINUS_SRC_ALPHA, Rlgl.FUNC_ADD, Rlgl.FUNC_ADD);
             Raylib.BeginBlendMode(BlendMode.CustomSeparate);
-            foreach (FlyingNote note in arrivals)
+            for (int iNote = 0; iNote < arrivals.Count; iNote++)
             {
+                FlyingNote note = arrivals[iNote];
                 Vector2 center = new Vector2(SoulX, SoulY);
                 float ringProgress = Math.Clamp(note.Age / ArrivalSeconds, 0f, 1f);
                 float ringAlpha = 1f - Math.Clamp((note.Age - SoulRingFadeStart)
                     / (SoulRingFadeEnd - SoulRingFadeStart), 0f, 1f);
                 if (ringAlpha > 0f && SkinManager.GetSoulExplosionDot() is Texture2D dot)
                 {
-                    float radius = SkinManager.SoulExplosionRadius
-                        * (SoulRingRadiusFrom + (SoulRingRadiusTo - SoulRingRadiusFrom) * ringProgress);
-                    float rotation = (-22f + 64f * ringProgress) * MathF.PI / 180f;
+                    float scale = SoulRingRadiusFrom + (SoulRingRadiusTo - SoulRingRadiusFrom) * ringProgress;
+                    float radius = SkinManager.SoulExplosionRadius * scale;
+                    float rotation = (-27f + 82f * ringProgress) * MathF.PI / 180f;
                     // 色：白 → 黄色(青を減らす) → 赤(緑を減らす)
                     float blue = 1f - Math.Clamp(note.Age / SoulRingYellowAt, 0f, 1f);
                     float green = 1f - Math.Clamp((note.Age - SoulRingYellowAt) / (SoulRingRedAt - SoulRingYellowAt), 0f, 1f);
@@ -439,9 +464,11 @@ namespace TakeTaikoSimulator.Scenes
                     {
                         float angle = -MathF.PI / 2f + rotation + MathF.Tau * i / SkinManager.SoulExplosionDotCount;
                         Vector2 position = center + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * radius;
-                        DrawCentered(dot, source, position, SoulDotScale, tint);
+                        DrawCentered(dot, source, position, scale, tint);
                     }
                 }
+                // 前の音符の白い光が次の音符に透けて重ならないようにする。
+                if (iNote != arrivals.Count - 1) continue;
                 // 音符は真っ白になるまで描く(そのあとは白い光だけが消えていく)
                 if (note.Age < SoulFlushPeak) DrawMovingNote(note, center);
                 if (SkinManager.GetTexture(NoteFlushImage) is Texture2D flush)
@@ -513,14 +540,55 @@ namespace TakeTaikoSimulator.Scenes
         public void DrawHitEffects()
         {
             Raylib.BeginBlendMode(BlendMode.Additive);
-            foreach (Explosion e in explosions)
+            for (int i = 0; i < explosions.Count; i++)
             {
-                DrawExplosion(e);
+                DrawExplosion(explosions[i]);
             }
             Raylib.EndBlendMode();
         }
 
         // 左のパネルの上：ミニ太鼓とコンボ数
+        // 50、以降100ごとの巻物。スキンの左列が1P、縦に閉・開き途中・開の3段。
+        public void DrawMilestone()
+        {
+            if (scrollCombo == 0) return;
+            const string path = "Image/04.EnsoGame/Popup/Combo_";
+            float edge = MathF.Min(scrollAge, ScrollDuration - scrollAge);
+            float alpha = Math.Clamp((edge - 0.08f) / 0.08f, 0f, 1f);
+            Color tint = new Color(255, 255, 255, (int)(alpha * 255));
+            if (SkinManager.GetTexture(path + "Base.png") is not Texture2D paper ||
+                SkinManager.GetTexture(path + "Number.png") is not Texture2D digits ||
+                SkinManager.GetTexture(path + "Text.png") is not Texture2D label)
+            {
+                if (alpha <= 0) return;
+                string text = $"{scrollCombo} コンボ!";
+                float x = 670 - FontManager.Measure(text, 52).X / 2;
+                Raylib.DrawRectangle((int)x - 12, 78, (int)((670 - x) * 2) + 24, 80, new Color(30, 23, 20, (int)(alpha * 220)));
+                FontManager.Draw(text, x, 88, 52, tint);
+                return;
+            }
+            int row = edge < 0.067f ? 0 : edge < 0.133f ? 1 : 2;
+            float h = paper.Height / 3f;
+            Raylib.DrawTexturePro(paper, new Rectangle(0, row * h, paper.Width / 2f, h),
+                new Rectangle(432, 13, 540, 230), Vector2.Zero, 0, Color.White);
+            if (alpha <= 0) return;
+
+            // 数字の中心は固定。4桁以上は横幅だけ縮め、右の文字と重ねない。
+            Span<char> buffer = stackalloc char[10];
+            if (!scrollCombo.TryFormat(buffer, out int count)) return;
+            float step = MathF.Min(65f, 198f / count);
+            float width = MathF.Min(76f, step + 10f);
+            float cell = digits.Width / 10f;
+            for (int i = 0; i < count; i++)
+            {
+                float x = 618 + (i - (count - 1) * 0.5f) * step;
+                Raylib.DrawTexturePro(digits, new Rectangle((buffer[i] - '0') * cell, 0, cell, digits.Height / 2f),
+                    new Rectangle(MathF.Round(x - width / 2), 75, width, 90), Vector2.Zero, 0, tint);
+            }
+            Raylib.DrawTexturePro(label, new Rectangle(0, 0, label.Width, label.Height),
+                new Rectangle(720, 124, 117, 46), Vector2.Zero, 0, tint);
+        }
+
         public void DrawPanel()
         {
             DrawMiniTaiko();
@@ -611,7 +679,7 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawExplosion(Explosion e)
         {
             // 光の輪(縦に 良・可・大良・大可)
-            if (SkinManager.GetTexture(HitExplosionImage) is Texture2D texture)
+            if (!e.RaysOnly && SkinManager.GetTexture(HitExplosionImage) is Texture2D texture)
             {
                 int frames = ExplosionFrameCount();
                 int frame = (int)(e.Time / (e.Big ? BigExplosionFrameSeconds : ExplosionFrameSeconds));
@@ -621,7 +689,7 @@ namespace TakeTaikoSimulator.Scenes
                     int row = (e.Big ? 2 : 0) + (e.Good ? 0 : 1);
                     Rectangle source = new Rectangle(frame * size, row * size, size, size);
                     Rectangle dest = new Rectangle(judgeX - size / 2f, judgeY - size / 2f, size, size);
-                    Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Color.White);
+                    Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, HitRingStrength));
                 }
             }
 
