@@ -603,6 +603,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (course == null) return;
 
+            PrepareDisplayIndex(course);
             hittable = Enumerable.Range(0, course.Notes.Count)
                 .Where(i => IsHittable(course.Notes[i]))
                 .OrderBy(i => course.Notes[i].TimeMs)
@@ -2179,7 +2180,9 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (SkinManager.GetTexture(image) is not Texture2D digits) return -1;
 
-            string text = Math.Max(0, value).ToString();
+            Span<char> buffer = stackalloc char[10]; // 非負の int は最大10桁
+            Math.Max(0, value).TryFormat(buffer, out int length);
+            var text = buffer[..length];
             float digitWidth = digits.Width / 10f;
             float digitHeight = digits.Height;
             float step = numberInterval * scaleX;           // ポップアップ別の数字の間隔
@@ -2321,7 +2324,7 @@ namespace TakeTaikoSimulator.Scenes
 
             void Tick(double ms, Color color, float length)
             {
-                foreach (int sign in new[] { -1, 1 })
+                for (int sign = -1; sign <= 1; sign += 2)
                 {
                     float x = JudgeX + sign * (float)ms * pxPerMs;
                     SmoothShapes.Line(new Vector2(x, top), new Vector2(x, top + length), 2, color);
@@ -2352,15 +2355,18 @@ namespace TakeTaikoSimulator.Scenes
         // 小節線
         private void DrawBarLines(Course course, double viewMs)
         {
-            foreach (BarLine bar in course.BarLines)
+            for (int b = 0; b < barBlocks.Length; b++)
             {
-                if (!bar.Visible) continue;
-                if (!branches.IsActive(bar)) continue; // ほかの分岐の小節線
-
-                float x = GetX(bar.TimeMs, bar.Bpm, bar.Scroll, viewMs);
-                if (x < LaneX || x > Screen.Width) continue;
-
-                SmoothShapes.Line(new Vector2(x, BarTop), new Vector2(x, BarBottom), 3, new Color(255, 255, 255, 170));
+                if (Offscreen(barBlocks[b], viewMs, 0)) continue;
+                int end = Math.Min((b + 1) * DisplayBlockSize, course.BarLines.Count);
+                for (int i = b * DisplayBlockSize; i < end; i++)
+                {
+                    BarLine bar = course.BarLines[i];
+                    if (!bar.Visible || !branches.IsActive(bar)) continue;
+                    float x = GetX(bar.TimeMs, bar.Bpm, bar.Scroll, viewMs);
+                    if (x < LaneX || x > Screen.Width) continue;
+                    SmoothShapes.Line(new Vector2(x, BarTop), new Vector2(x, BarBottom), 3, new Color(255, 255, 255, 170));
+                }
             }
         }
 
@@ -2400,10 +2406,12 @@ namespace TakeTaikoSimulator.Scenes
             if (combo < 10) return;
             // 直前の小節線（分岐の外か、今の分岐のもの）
             BarLine? bar = null;
-            foreach (BarLine b in course.BarLines)
+            for (int i = LastBarIndex(viewMs); i >= 0; i--)
             {
-                if (b.TimeMs > viewMs) break;
-                if (branches.IsActive(b)) bar = b;
+                BarLine candidate = course.BarLines[i];
+                if (!branches.IsActive(candidate)) continue;
+                bar = candidate;
+                break;
             }
             double bpm = bar?.Bpm ?? chart?.Bpm ?? 120;
             if (bpm <= 0) return;
@@ -2420,23 +2428,29 @@ namespace TakeTaikoSimulator.Scenes
         {
             sePositions.Clear();
             // 後ろの音符から描いて、手前の音符が上に重なるようにする。
-            for (int i = course.Notes.Count - 1; i >= 0; i--)
+            for (int b = noteBlocks.Length - 1; b >= 0; b--)
             {
-                if (IsHidden(i)) continue;
-                Note note = course.Notes[i];
-                float x = GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
-                if (note.IsBalloon)
+                if (Offscreen(noteBlocks[b], viewMs, Math.Max(NoteHalf, SeWidth))) continue;
+                int start = b * DisplayBlockSize;
+                int end = Math.Min(start + DisplayBlockSize, course.Notes.Count);
+                for (int i = end - 1; i >= start; i--)
                 {
-                    if (viewMs >= note.EndTimeMs) continue;
-                    if (viewMs >= note.TimeMs) x = JudgeX;
-                }
-                float endX = note.IsRoll ? GetX(note.EndTimeMs, note.Bpm, note.Scroll, viewMs) : x;
-                if (!doron) DrawNote(note, x, endX);
+                    if (IsHidden(i)) continue;
+                    Note note = course.Notes[i];
+                    float x = GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
+                    if (note.IsBalloon)
+                    {
+                        if (viewMs >= note.EndTimeMs) continue;
+                        if (viewMs >= note.TimeMs) x = JudgeX;
+                    }
+                    float endX = note.IsRoll ? GetX(note.EndTimeMs, note.Bpm, note.Scroll, viewMs) : x;
+                    if (!doron) DrawNote(note, x, endX);
 
-                // 文字の幅は音符と異なる。ドロン中も文字は流れる。
-                if (x - SeWidth > Screen.Width || endX + SeWidth < 0) continue;
-                if (doron) DrawSeText(note, x, endX);
-                else sePositions.Add((i, x, endX));
+                    // 文字の幅は音符と異なる。ドロン中も文字は流れる。
+                    if (x - SeWidth > Screen.Width || endX + SeWidth < 0) continue;
+                    if (doron) DrawSeText(note, x, endX);
+                    else sePositions.Add((i, x, endX));
+                }
             }
             foreach (var (index, x, endX) in sePositions)
                 DrawSeText(course.Notes[index], x, endX);
@@ -2618,13 +2632,8 @@ namespace TakeTaikoSimulator.Scenes
         // 今のBPM(最後に通りすぎた小節線のBPM)
         private double GetCurrentBpm(Chart chart, Course course)
         {
-            double bpm = chart.Bpm;
-            foreach (BarLine bar in course.BarLines)
-            {
-                if (bar.TimeMs > nowMs) break;
-                bpm = bar.Bpm;
-            }
-            return bpm;
+            int index = LastBarIndex(nowMs);
+            return index < 0 ? chart.Bpm : course.BarLines[index].Bpm;
         }
 
         // ===== 計算 =====

@@ -30,8 +30,12 @@ namespace TakeTaikoSimulator.Graphics
         private static void PrepareCanvas(int width, int height)
         {
             width = Math.Max(1, width); height = Math.Max(1, height);
-            downscaled = Math.Min(width / (float)Width, height / (float)Height) < 1f;
-            if (downscaled) { width = Width; height = Height; }
+            bool shrink = width < Width || height < Height;
+            if (shrink) { width = Width; height = Height; }
+            // 1080p 等倍と縮小は同じサイズの描画先を使うが、フィルターが異なる。
+            if (canvas.Id != 0 && canvas.Texture.Width == width && canvas.Texture.Height == height && shrink == downscaled)
+                return;
+            downscaled = shrink;
             if (canvas.Texture.Width != width || canvas.Texture.Height != height)
             {
                 if (canvas.Id != 0) Raylib.UnloadRenderTexture(canvas);

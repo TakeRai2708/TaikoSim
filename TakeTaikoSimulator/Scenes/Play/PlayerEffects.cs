@@ -677,11 +677,19 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // ----- コンボ数(ミニ太鼓の中) -----
+        private int cachedCombo = -1;
+        private string cachedComboText = "";
+
         private void DrawCombo()
         {
             if (combo < MinShownCombo) return;
 
-            string digits = combo.ToString();
+            if (cachedCombo != combo)
+            {
+                cachedComboText = combo.ToString();
+                cachedCombo = combo;
+            }
+            string digits = cachedComboText;
             int count = digits.Length;
 
             // 色：50 まで白、100 まで銀、それ以上は金(OpenTaiko は 50・100・300 で画像が変わる)
