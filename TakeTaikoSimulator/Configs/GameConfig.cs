@@ -45,10 +45,9 @@ namespace TakeTaikoSimulator.Configs
         //   −6 にすると ADAMAS で平均 −1.5ms・良 97.9% になった。TaikøNauts で遊び慣れた叩き方に合う
         //   保存した設定がある人はその値のまま（変わるのは、新しく入れた人と、まだ保存していない人だけ）
         public const int DefaultAudioOffsetMs = -9;
-        public int AudioOffsetMs { get; set; } = DefaultAudioOffsetMs;
-        // 12/20：音オフセットを一度だけ初期値（-9）に戻したか（たけらい「これ適応したら今設定してる値初期化して」）
-        //   戻すのは共通の設定の値だけ。音声プリセットに保存された値はそのまま
-        public bool AudioOffsetResetMigrated { get; set; } = false;
+        // 12/20 たけらい「コードで常に -9」：音オフセットは -9 で固定。設定画面からは変えられない
+        //   Config.json・プリセットに前の値が残っていても読み捨てる（書くときは -9）
+        public int AudioOffsetMs { get => DefaultAudioOffsetMs; set { } }
 
         // 譜面オフセット(ミリ秒)：音符の見た目(表示位置)だけずらす。判定は変わらない
         // マイナスで早く、プラスで遅く
@@ -186,7 +185,6 @@ namespace TakeTaikoSimulator.Configs
             AutoBadPercent = Math.Clamp(AutoBadPercent, AutoPercentMin, AutoPercentMax);
 
             // オフセットは -150〜150ms
-            AudioOffsetMs = Math.Clamp(AudioOffsetMs, OffsetMin, OffsetMax);
             ChartOffsetMs = Math.Clamp(ChartOffsetMs, OffsetMin, OffsetMax);
 
             // 一覧に無い解像度なら1280×720に戻す

@@ -169,10 +169,13 @@ TakeTaikoSimulator.Scenes.LocalSession.WithOptions(1, () =>
 Check(sharedConfig.HiSpeed == sharedSpeed && TakeTaikoSimulator.Scenes.LocalSession.OptionsContext == null, "画面更新後は共通設定へ戻す");
 try { TakeTaikoSimulator.Scenes.LocalSession.WithOptions(0, () => throw new InvalidOperationException()); } catch (InvalidOperationException) { }
 Check(sharedConfig.HiSpeed == sharedSpeed && TakeTaikoSimulator.Scenes.LocalSession.OptionsContext == null && TakeTaikoSimulator.Scenes.LocalSession.InputOverride == null, "例外が起きても共通設定と入力を復元");
-int sharedOffset = sharedConfig.AudioOffsetMs;
+int sharedOffset = sharedConfig.ChartOffsetMs;
+sharedConfig.ChartOffsetMs = 37;
+TakeTaikoSimulator.Scenes.LocalSession.WithOptions(1, () => Check(TakeTaikoSimulator.Configs.ConfigManager.Game.ChartOffsetMs == 37, "エントリー後の共通オフセット変更も反映"));
+sharedConfig.ChartOffsetMs = sharedOffset;
+// 12/20：音オフセットは -9 で固定（書いても変わらない）
 sharedConfig.AudioOffsetMs = 37;
-TakeTaikoSimulator.Scenes.LocalSession.WithOptions(1, () => Check(TakeTaikoSimulator.Configs.ConfigManager.Game.AudioOffsetMs == 37, "エントリー後の共通オフセット変更も反映"));
-sharedConfig.AudioOffsetMs = sharedOffset;
+Check(sharedConfig.AudioOffsetMs == -9, "音オフセットは -9 で固定");
 var oldKeys = System.Text.Json.JsonSerializer.Deserialize("""
 {"DrumKeys":{"LeftKa":[68],"LeftDon":[70],"RightDon":[74],"RightKa":[75]}}
 """, KeyCheckContext.Default.KeyConfig)!;
