@@ -73,6 +73,15 @@ namespace TakeTaikoSimulator.Configs
                 Game.GraphicsOpenGLMigrated = true;
             }
 
+            // 12/20：音オフセットを一度だけ初期値に戻す（GameConfig.AudioOffsetResetMigrated。初期値を -6 → -9 にしたため）
+            if (!Game.AudioOffsetResetMigrated)
+            {
+                if (Game.AudioOffsetMs != GameConfig.DefaultAudioOffsetMs)
+                    Console.WriteLine($"[Config] 音オフセットを {Game.AudioOffsetMs} ms から {GameConfig.DefaultAudioOffsetMs} ms に戻しました（一度だけ。設定でまた変えられます）");
+                Game.AudioOffsetMs = GameConfig.DefaultAudioOffsetMs;
+                Game.AudioOffsetResetMigrated = true;
+            }
+
             // 直した値や、新しく増えた項目をファイルに反映
             SaveAll();
         }
