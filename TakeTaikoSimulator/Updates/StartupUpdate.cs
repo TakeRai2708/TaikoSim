@@ -140,7 +140,7 @@ internal static class StartupUpdate
             if (setup || worker || ownsStage)
                 SafeNotice(setup ? "インストールできませんでした" : "更新できませんでした",
                     ex is RollbackFailedExceptionMarker ? "一部のファイルを元に戻せませんでした。temp 内のバックアップを保持しました。" :
-                    ex is InvalidDataException ? ex.Message : "配布先への接続、空き容量、書き込み権限を確認してください。");
+                    ex is InvalidDataException ? ex.Message + (setup ? "" : RepairHint) : "配布先への接続、空き容量、書き込み権限を確認してください。");
             else
                 Console.WriteLine("[更新] 更新情報を確認できませんでした。");
             return !setup && !worker;
@@ -306,31 +306,56 @@ internal static class StartupUpdate
             }
 
             UpdatePackage.RejectLinks(drive, Path.GetRelativePath(drive, location).Replace('\\', '/'));
+            bool repaired = false;
             using (var installLock = Acquire(location, TimeSpan.Zero))
             {
-                if (installLock is null || (Directory.Exists(location) && Directory.EnumerateFileSystemEntries(location).Any()))
+                bool hasFiles = Directory.Exists(location) && Directory.EnumerateFileSystemEntries(location).Any();
+                string existingGame = Path.Combine(location, UpdatePackage.GameExe);
+                // 12/21 たけらい「setupで修復みたいなのを追加して押したら直すようにする」：
+                //   もう TakeTaiko が入っているフォルダーなら、プログラムだけを最新にする（自動更新と同じ入れかえ。曲・記録・設定はさわらない）
+                //   チェックするのはこの Setup（新しい版）なので、古い版の自動更新が受け取れないファイル（EOS の DLL）も入れられる
+                if (hasFiles && File.Exists(existingGame))
+                {
+                    if (installLock is null)
+                    {
+                        SafeNotice("TakeTaiko を閉じてください", $"この TakeTaiko は起動中です。ゲームを閉じてから、もう一度選んでください。\n\n{location}");
+                        continue;
+                    }
+                    string current;
+                    try { current = "v" + Short(UpdatePackage.ReadVersion(existingGame)); }
+                    catch (Exception ex) when (ExpectedError(ex)) { current = "（分からない）"; }
+                    if (!UpdateDialog.Ask("すでに TakeTaiko が入っています", location,
+                            $"修復を選ぶと、ゲームのプログラムだけを最新（v{Short(release.Version)}）にします。\n曲・記録・設定はそのまま残ります。\n\n今の版：{current}",
+                            "修復する", "別の場所を選ぶ", UpdateWindow.IconInfo))
+                        continue;
+                    Repair(feed, release, location, installedSettings);
+                    repaired = true;
+                }
+                else if (installLock is null || hasFiles)
                 {
                     SafeNotice("保存先を選び直してください", $"この TakeTaiko フォルダーにはすでにファイルがあります。「参照…」で作成場所を選んでください。\n\n{location}");
                     continue;
                 }
-
-                string stage = CreateStage(location);
-                bool keepStage = false;
-                try
+                else
                 {
-                    Download(feed, release, stage, install: true);
-                    File.WriteAllBytes(Path.Combine(stage, "expanded", UpdatePackage.FeedFile), installedSettings);
-                    ApplyWithMarker(location, stage, install: true);
-                }
-                catch (RollbackFailedExceptionMarker)
-                {
-                    keepStage = true;
-                    throw;
-                }
-                finally
-                {
-                    if (!keepStage)
-                        RemoveStage(stage);
+                    string stage = CreateStage(location);
+                    bool keepStage = false;
+                    try
+                    {
+                        Download(feed, release, stage, install: true);
+                        File.WriteAllBytes(Path.Combine(stage, "expanded", UpdatePackage.FeedFile), installedSettings);
+                        ApplyWithMarker(location, stage, install: true);
+                    }
+                    catch (RollbackFailedExceptionMarker)
+                    {
+                        keepStage = true;
+                        throw;
+                    }
+                    finally
+                    {
+                        if (!keepStage)
+                            RemoveStage(stage);
+                    }
                 }
             }
 
@@ -346,7 +371,7 @@ internal static class StartupUpdate
                 }
             }
             UpdateDialog.InstallerStep = 2;
-            if (UpdateDialog.Ask("インストールが完了しました", location, launchPrompt, "起動する", "閉じる", UpdateWindow.IconDone))
+            if (UpdateDialog.Ask(repaired ? "修復が完了しました" : "インストールが完了しました", location, launchPrompt, "起動する", "閉じる", UpdateWindow.IconDone))
             {
                 try { using var started = StartProcess(game, location); }
                 catch (Exception ex) when (ExpectedError(ex))
@@ -355,6 +380,40 @@ internal static class StartupUpdate
                 }
             }
             return;
+        }
+    }
+
+    // 12/21 たけらい「必要なファイルが見つかりません、setup.exeを起動して修復してください見たいなあんない」：
+    //   自動更新が ZIP の中身で止まったとき（この版が知らないファイルが入っている版に飛んだときなど）、Setup の修復を案内する
+    //   1.0.23 以前のゲームにはこの案内は無い（そちらはリリースノートに書く）
+    private const string RepairHint =
+        "\n\nGitHub のリリースから TakeTaikoSetup.exe をダウンロードして起動し、今の TakeTaiko のフォルダーを選んで［修復する］を押してください。曲・記録・設定はそのまま残ります。";
+
+    // 入っている TakeTaiko を、自動更新と同じやり方（install: false）で最新にする
+    //   入れかえるのは exe・DLL・フォントなどだけ。音色（HitSounds）はさわらない
+    //   Simple スキンはここでは入れかえない（起動したときに OfferSimpleSkin が版を見て聞く）
+    //   update-feed.json が無くなっていたら、この Setup の設定を置いておく
+    private static void Repair(UpdateFeed feed, GameRelease release, string location, byte[] installedSettings)
+    {
+        string stage = CreateStage(location);
+        bool keepStage = false;
+        try
+        {
+            Download(feed, release, stage, install: false);
+            ApplyWithMarker(location, stage, install: false);
+            string feedPath = Path.Combine(location, UpdatePackage.FeedFile);
+            if (!File.Exists(feedPath))
+                File.WriteAllBytes(feedPath, installedSettings);
+        }
+        catch (RollbackFailedExceptionMarker)
+        {
+            keepStage = true;
+            throw;
+        }
+        finally
+        {
+            if (!keepStage)
+                RemoveStage(stage);
         }
     }
 
