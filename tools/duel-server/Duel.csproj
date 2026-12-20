@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <!-- 12/16：ルームの処理はゲームと同じものを使う（EOS のときはホストの PC で同じ処理を動かすため） -->
+  <ItemGroup>
+    <Compile Include="../../TakeTaikoSimulator/Online/RoomCore.cs" Link="Shared/RoomCore.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/MatchStats.cs" Link="Shared/MatchStats.cs" />
+  </ItemGroup>
+</Project>

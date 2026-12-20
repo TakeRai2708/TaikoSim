@@ -13,15 +13,23 @@
 
 ## 現在の引き継ぎ
 
+> 12/20 の統合（`claude/dancer-entry-ready`）で、`codex/dancer-entry` 側の PDCA-20261217-01〜05 が master 側（オンライン）と同じ ID だったので、`dancer-entry` 側に「D」を付けた（例：PDCA-20261217-01D。中身は変えていない）。
+
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
 | HOLD-20261210-01 | 60打/秒制限で入力が溜まり続ける（4キー同時打ちの連打で最大691ms遅れ・連打後に40打処理。AI-REVIEW の Claude Code 評価） | **保留：たけらいの「やる」待ち** | 案 (a)「枠が埋まっていたら捨てる」（模擬で遅れ0ms・連打後0打。連打数は1振り1打になり今より減る）。AI は会話の終わりに「進めますか」と聞くこと |
-| PDCA-20261217-05 | 踊り子の登場から通常動作への切り替え | 合成スキン PASS | 実際のスキンでの症状は未確認 |
-| PDCA-20261217-04 | どんちゃん60fpsとコンボ到達の検出 | 自動確認 PASS・動画待ち | 座標、コンボ表示の位置・デザイン、Windows確認 |
-| PDCA-20261217-03 | 画面外の描画計算・小節検索・数字・キャンバスの軽量化 | 自動確認 PASS | Windows実機で計測 |
-| PDCA-20261217-02 | 演奏中の音符と文字の表示計算を共通化 | 画素比較 PASS・Windows 未確認 | 実機でフレーム時間を比較 |
-| PDCA-20261217-01 | HOLD-20261210-02 を引き継ぎ、Electron 43.10.0 の3本に更新 | ビルド・静的照合 PASS、Windows 実機確認待ち | 通常PCと友達のPCで各描画方式を確認 |
-| PDCA-20261209-01 | 描画方式 DirectX 11 でキーが効かない・起動中に応答なし（友達のPC）→ 初期値を OpenGL・キーの見張り・起動時間のログ | コード変更のみ／ビルド・Windows未確認 | Windows でビルドし、友達のPCで DirectX 11 に戻して自動で OpenGL になるか確かめる |
+| PDCA-20261217-05D | 踊り子の登場から通常動作への切り替え | 合成スキン PASS | 実際のスキンでの症状は未確認 |
+| PDCA-20261217-04D | どんちゃん60fpsとコンボ到達の検出 | 自動確認 PASS・動画待ち | 座標、コンボ表示の位置・デザイン、Windows確認 |
+| PDCA-20261217-03D | 画面外の描画計算・小節検索・数字・キャンバスの軽量化 | 自動確認 PASS | Windows実機で計測 |
+| PDCA-20261217-02D | 演奏中の音符と文字の表示計算を共通化 | 画素比較 PASS・Windows 未確認 | 実機でフレーム時間を比較 |
+| PDCA-20261217-01D | HOLD-20261210-02 を引き継ぎ、Electron 43.10.0 の3本に更新 | ビルド・静的照合 PASS、Windows 実機確認待ち | 通常PCと友達のPCで各描画方式を確認 |
+| PDCA-20261209-01 | 描画方式 DirectX 11 でキーが効かない・起動中に応答なし（友達のPC）→ 初期値を OpenGL・キーの見張り・起動時間のログ | ビルド PASS（12/16 以降、Linux の .NET 10）／Windows 実機確認待ち | 友達の PC で DirectX 11 に戻して、自動で OpenGL になるか・[入力] のログを確かめる |
+| PDCA-20261218-01 | 1.0.24（EOS なし・更新の中間版）のリリース | 発行・ZIP・起動 PASS／署名と公開は鍵のある別PCで | 別PCで latest.json に署名して公開。みんなが更新したら EOS 入りの 1.0.25 |
+| PDCA-20261217-04 | ルームの見た目の作り直し・難易度はいつもの選択画面 | ビルド・テスト PASS／実機の太鼓・PC 2台は未確認 | 太鼓で難易度 → 準備OK を操作し、見た目と PC 2台を確認 |
+| PDCA-20261217-03 | ルームの流れを自動に（曲決定 → ロード → 難易度 → 準備OK → 演奏） | ビルド・テスト PASS／PC 2台は未確認 | PC 2台（両方この版）で、持っていない曲の配布から演奏まで |
+| PDCA-20261217-02 | `work` への統合・本物の EOS SDK でのビルド・ルームの直し | ビルド・テスト PASS／ログインと PC 2台は未確認 | eos.txt を設定して PC 2台でルーム・配布・みんなで演奏 |
+| PDCA-20261217-01 | みんなで演奏に AUTO（上級者・中級者・初級者・初心者） | ビルド・テスト PASS／Windows 実機未確認 | Windows で AUTO を入れて遊び、強さの体感を確かめる |
+| PDCA-20261216-01 | オンラインのレビューの直し・相手のゲージ表示（C）・ルームのみんなで演奏（A）・EOS でサーバーなし（B、作りかけ） | ビルド・通信テスト PASS／Windows 実機・EOS 未確認 | Windows で画面と演奏を確認。EOS は tools/eos/ROOMS-ON-EOS.md の手順で |
 | PDCA-20261130-01 | PDCA開発ルールの導入 | 完了 | 次回の開発依頼からPDCAを適用 |
 | REVIEW-20261130-01 | 初回AI相互レビュー | Claude回答待ち | [AI-REVIEW.md](AI-REVIEW.md) に独立評価・反論・次のPlanを記録 |
 | PDCA-20261201-01 | 演奏オプションの太鼓入力と音色 | 模擬入力・発音確認済み | Windowsで同時押しと実際の発音を確認 |
@@ -881,6 +889,7 @@
 | 検証項目・コマンド | 変更前 | 変更後 | 結果 | 証拠・環境 |
 | --- | --- | --- | --- | --- |
 | `tools/build-check` でのビルド | 未実行 | 未実行 | NOT RUN | この環境から .NET SDK を取得できない（builds.dotnet.microsoft.com への接続がプロキシで拒否） |
+| （12/16 追記）ゲーム本体の dotnet build（Ubuntu の .NET 10.0.115、`-p:EnableWindowsTargeting=true`） | — | エラー0 | PASS | 12/20 に `claude/dancer-entry-ready`（master とまとめたもの）でも PASS |
 | Windows でのビルド・AOT publish | 未実行 | 未実行 | NOT RUN | Windows が要る |
 | 友達の PC：DirectX 11 に戻して、キーが効かないとき自動で OpenGL になるか | — | 未実行 | NOT RUN | 実機が要る |
 | ユーザーの PC：OpenGL で今までどおり動くか・`[起動]` の行が出るか | — | 未実行 | NOT RUN | 実機が要る |
@@ -890,7 +899,7 @@
 - 次の Plan：(1) Windows でビルドが通るか確かめる。(2) 友達の PC で DirectX 11 に戻して遊び、`[入力]` と `[起動]` の行を見る。`キーがゲームのウィンドウ以外に送られています` が出れば、そのクラス名から横取りしているものが分かる。(3) Discord・NVIDIA App のオーバーレイをオフにして DirectX 11 でキーが効くか試す。
 - 統合・配布状況：`claude/fix-directx-keys-and-freeze` に push のみ。master への統合・リリースは未承認。
 
-### PDCA-20261217-01 — ANGLE と Vulkan Loader の更新
+### PDCA-20261217-01D — ANGLE と Vulkan Loader の更新
 - 日時 (JST)：2026-12-17 / Codex / P1 / 実機確認待ち
 - master f542a0d、指定基点 claude/fix-directx-keys-and-freeze (8176260) → codex/angle-electron-43
 - 関連：PDCA-20261209-01、HOLD-20261210-02
@@ -919,7 +928,7 @@
 **A**
 - [実機確認手順](tools/angle-build/README.md) で各方式を再起動して結果と起動時間を記録する。症状の解消は未判定。再発時は OpenGL に戻して比較する。
 
-### PDCA-20261217-02 — 音符と文字の表示計算を共通化
+### PDCA-20261217-02D — 音符と文字の表示計算を共通化
 - 2026-12-17 JST / Codex / P2 / 実機確認待ち。master f542a0d、基点 af901a5 → codex/note-draw。
 - 対象は Scenes/Play/PlayScene.cs。ANGLE 更新とは別ブランチ。
 
@@ -935,9 +944,9 @@
 
 **A** 実機で同じ曲の PlayNotes のフレーム時間と表示を確認する。入力・判定・音声・描画設定に変更なし。
 
-### PDCA-20261217-03 — 演奏時の描画準備を軽量化
+### PDCA-20261217-03D — 演奏時の描画準備を軽量化
 - 2026-12-17 JST / Codex / P2 / 実機確認待ち。master f542a0d、基点 c428f56、codex/note-draw。
-- 対象は PlayScene、PlayEffects、Screen。PDCA-20261217-02 の続き。
+- 対象は PlayScene、PlayEffects、Screen。PDCA-20261217-02D の続き。
 
 **P** 表示・入力・判定を維持して画面外の計算、小節検索、毎フレームの割り当て、GPUへの同じ設定の送信を減らす。
 
@@ -952,7 +961,7 @@
 
 **A** 実機では同じ譜面で PlayNotes とフレーム時間を比較し、特訓の巻き戻しや段位の曲切り替え時の表示を確認する。
 
-### PDCA-20261217-04 — どんちゃんのコマ選択とコンボ到達の検出
+### PDCA-20261217-04D — どんちゃんのコマ選択とコンボ到達の検出
 - 2026-12-17 JST / Codex / P2 / 動画・実機確認待ち。master f542a0d、基点 a4d7446、codex/chara-60fps。
 - Graphics の CharaCache・CharaFrames・CharaStream・MenuChara と演奏の PlayChara・PlayEffects・PlayScene。
 
@@ -967,7 +976,7 @@
 
 **A** 動画を受け取ったら座標と演出を合わせる。実機ではキャラの読み遅れと初回キャッシュ生成時間も確認する。
 
-### PDCA-20261217-05 — 踊り子の最初の着地で通常動作の途中へ飛ぶ
+### PDCA-20261217-05D — 踊り子の最初の着地で通常動作の途中へ飛ぶ
 - 2026-12-17 JST / Codex / P2 / 実機確認待ち。master f542a0d、基点 e94dc25、codex/dancer-entry。Graphics/PlayDancers.cs。
 - **P** 最初の3体が一度下がって急に戻るとの報告。スキン不明。登場中にも通常動作の時計が進んでおり、1小節で登場し4小節で踊る場合に通常動作の約1/4から始まっていた。
 - **D** 最初に通常動作へ移ったときに共通時計を開始する。以後の参加で時計はリセットしない。デバッグ記録が有効なら組名と個体番号を記録する。
@@ -997,3 +1006,191 @@
 - D 判定輪は最新1枚で強度80%、大音符の線は最大60%。魂は外周2世代、中央は最新のみ。粒も輪に合わせ拡大し回転角を調整。強度は調整値。
 - C Debugビルド0エラー、既存警告3。5985件＋一時テスト603件PASS。300回の模擬打撃で最新の判定輪は1枚、魂の到着通知300回。
 - A 実画面のまぶしさは未検証。高密度譜面とゴーゴーで比較する。
+### PDCA-20261216-01 — オンライン：レビューの直し・相手の表示・みんなで演奏・EOS の準備
+- 日時 (JST)：2026-12-16
+- 担当 AI：Claude Code
+- 状態：実機確認待ち（EOS は作りかけ）
+- 優先度：P1（オンラインの不具合）／P2（新機能）
+- 基点 / 作業ブランチ：`work`（`317ff7a`）／ `claude/online-room-play`
+- 対象：`Online/`（RoomCore・RoomClient・RoomMatch・PacketTransport・MatchStats・OnlineMatch・EosPacketChannel・EosLogin・RoomPanel・SharedSong・OnlineSettings）、`Scenes/Play/`（OnlineDuel・PlayScene・RivalPanel）、`Scenes/Result/ResultScene.cs`、`Scenes/ModeSelect/OnlineScene.cs`、`tools/duel-server`・`duel-check`・`room-check`・`eos`・`installer`
+
+**P**
+- たけらい：オンラインのコードレビュー（1）と、続きの機能 A（ルームの全員で同時演奏・難易度は各自）・B（EOS でサーバーなし。できるところまで）・C（相手のゲージ・コンボ表示）。直すもの：1・2・3・4・6・7。
+- レビューで見つけたこと：対戦の通信が1回失敗で中止／対戦中の Esc で即退出（相手も中止）／EOS は未使用なのに同梱すると旧版の更新が止まる／EOS の Shutdown 後は再初期化できない（記憶。未確認）／配り直し直後の受信で誤った文／EOS なしの版で開発者向けの文。
+
+**D**
+- 直し1：対戦（`OnlineDuel`）とみんなで演奏（`RoomMatch`）の通信は、最後に成功してから6秒まではやり直す。
+- 直し2：対戦中の Esc は2秒以内にもう一度押したら退出（開始前はすぐ戻る）。
+- 直し3：`New-ReleasePackage.ps1` は `-IncludeEos` のときだけ EOS の DLL を入れる（EOS 入りの発行フォルダーだけ渡すと止まる）。
+- 直し4・6・7：EOS が止まったら「再起動してください」、配り直し直後は正しい理由、EOS なしの版は EOS の文を出さない。
+- C：`/duel/v2`（成績6つ：点数・ゲージ・コンボ・良・可・不可）。`/duel/v1` は古い版のために残す。右下に `RivalPanel`。
+- A：RoomCore に match / ready / go / report / drop。status の4行目に演奏の様子。各自が難易度を選び、ホストのスタートで6秒後に開始。8秒連絡が無い人・抜けた人は「切断」。演奏・結果のあとは同じルームの画面に戻る（`OnlineScene` の away）。
+- B：ルームの処理を `RoomCore` に切り離して、中継サーバーとゲームで共有。通信の窓口 `IRoomTransport`（HTTP・RoomCore を直接・パケット）と `IRoomConnector`（中継サーバー／EOS）。パケットの分け方と、ホストの PC での `RoomHostService`。EOS の P2P（`EosPacketChannel`）は `-p:EnableEosRooms=true` のときだけ入る作りかけ。
+- README：1対1対戦が `/duel/v2` を使うので、Caddyfile を `/duel/*` にする（前のままだとつながらない）。
+
+**C**
+| 検証項目 | 結果 | 環境 |
+| --- | --- | --- |
+| ゲーム本体の dotnet build（`-p:EnableWindowsTargeting=true`） | PASS / エラー0・警告は元からの3つ | Linux・.NET 10.0.115（Ubuntu のパッケージ） |
+| `tools/duel-check`（v2 の成績・v1 の互換・やり直し・勝敗・切断・引き分け） | PASS | 同上・ローカルの duel-server |
+| `tools/room-check`（ルーム全部とみんなで演奏を、中継サーバー／RoomCore 直接／パケットの3通りで。パケットの分け方・3MB の配布・ホスト不在） | PASS | 同上 |
+| EOS の部分を Claude の想定した型でコンパイル | PASS（本物の SDK では未確認） | 同上 |
+| Windows 実機の画面・演奏・音 | NOT RUN | Windows が要る |
+| EOS の本物の SDK でのコンパイル・PC 2台での P2P | NOT RUN | SDK と PC 2台が要る |
+
+**A**
+- 次：Windows で、対戦（Esc 2回・右下の表示）とルームのみんなで演奏（難易度の選択・スタート・順位・同じルームに戻る）を確かめる。中継サーバーを更新したら Caddyfile を `/duel/*` に。
+- EOS：`tools/eos/ROOMS-ON-EOS.md` の手順。コンパイルエラーは Claude に貼る。
+- 統合・配布：`claude/online-room-play` に push のみ。master への統合・リリースは未承認。
+
+### PDCA-20261217-01 — みんなで演奏に AUTO（上手さ4段階）
+- 日時 (JST)：2026-12-17
+- 担当 AI：Claude Code
+- 状態：実機確認待ち
+- 優先度：P2（新機能）
+- 作業ブランチ：`claude/online-room-play`
+- 対象：`Online/MatchBot.cs`（新）・`Online/BotRunner.cs`（新）・`Online/RoomCore.cs`・`Online/RoomClient.cs`・`Online/RoomPanel.cs`・`tools/room-check`・`tools/bot-check`（新）
+
+**P**
+- たけらい：AUTO を作りたい。上級者・中級者・初級者・初心者。使う場所は「ルームのみんなで演奏」。数字は段階ごとの範囲からランダムでよい。わざと遅れたり色を間違えたりしない。連打は人間の限度まで。
+
+**D**
+- RoomCore に bot（ホストだけ。AUTO を参加者として入れる）と botreport（ホストだけ。AUTO の成績を送る）。参加者は AUTO を含めて8人まで。
+- MatchBot.Plan：譜面の音符を順に見て、段階の範囲から選んだ割合で良・可・不可を決める（前後1秒の密度で不可・可が増える）。点数・ゲージは PlayStats（本物と同じ計算）。連打・風船は AUTO の速さ（最大16打/秒）、風船は打数まで。上手な AUTO ほど上の分岐を通る。
+- BotRunner：ホストの PC で、演奏画面の時計（開始の3秒後に譜面の 0 ms）に合わせて成績を送る。
+- RoomPanel：準備中にホストだけ「AUTO を入れる」4段階のボタン。難易度はホストと同じ。スタートで送り始め、ルームを出たら止める。EOS のときは「1対1対戦」のボタンを出さず、ルームで対戦するよう案内。
+
+**C**
+| 検証項目 | 結果 |
+| --- | --- |
+| dotnet build（ゲーム本体） | PASS / エラー0 |
+| `tools/room-check`：AUTO はホストだけ・8人まで・時刻どおりの点数・順位・送らない AUTO は8秒で切断（中継サーバー／RoomCore 直接／パケットの3通り） | PASS |
+| `tools/bot-check`：段階ごとに200回。良・不可の割合が範囲内、どの音符も1回だけ判定（色の間違いなし）、不可でコンボが切れる、連打は16打/秒以下、上手な順に点数が高い、風船は打数まで | PASS（上級者 良93.6%・不可1.1%・平均963,106点 … 初心者 良36.6%・不可29.5%・平均534,519点） |
+| Windows 実機で AUTO と遊ぶ | NOT RUN |
+
+**A**
+- 遊んでみて強さが合わなければ、`BotSkill` の範囲を直す。
+
+### PDCA-20261217-02 — work への統合と、本物の EOS SDK でのビルド
+- 日時 (JST)：2026-12-17
+- 担当 AI：Claude Code
+- 状態：実機確認待ち（EOS のログイン・PC 2台）
+- 優先度：P1
+- 作業ブランチ：`work`（`claude/online-room-play` `4797521` を統合）
+- 対象：`Online/`（EosLogin・EosPacketChannel・OnlineSettings・PacketTransport・RoomPanel）、`Scenes/ModeSelect/ModeSelectScene.cs`、`TakeTaikoSimulator.csproj`、`tools/room-check`・`eos`
+
+**P**
+- たけらい：EOS の組み込みの続き。`work` をレビューして、使えるものを入れ、だめなところを直す。`work` に push してよい。
+- レビューで見つけたこと：オンラインを開いたときはログイン前なので「未設定」になり、ログインしても直らない／ログインの期限の更新が無い／配布で送信の列がいっぱいになると全員への返事が止まる／配布は60秒で失敗し、90秒でルームから外される／いなくなった人への配布が残る／モード選択の説明が1行で長い。
+
+**D**
+- 上の6つを直した。EOS のルームを正式に有効にした（`EnableEosRooms` は廃止）。中継サーバーの設定が無ければ EOS を使う。
+
+**C**
+| 検証項目 | 結果 |
+| --- | --- |
+| dotnet build（EOS SDK 1.20.1.3 あり・なし） | PASS / エラー0・警告は元からの3つ |
+| 本物の EOS の DLL の呼び出し（ダミーの設定値・ログインなし。ふつう／Native AOT） | PASS |
+| EOS 入りの Native AOT 発行 | PASS（SDK の中の IL3050 が6件） |
+| `tools/room-check`（遅い回線での配布を追加）・`duel-check`・`bot-check` | PASS |
+| EOS のログイン・期限の更新・PC 2台での P2P と配布の速さ | NOT RUN（製品の設定と PC 2台が要る） |
+| 画面の見た目（ログイン待ちの文・モード選択の説明） | NOT RUN |
+
+**A**
+- 次：`tools/eos/ROOMS-ON-EOS.md` の手順で PC 2台の確認。通ったら EOS の Lobby で公開ルームの一覧。
+- `master` への統合・リリースは未承認。
+
+### PDCA-20261217-03 — ルームの流れ：曲決定 → ロード → 難易度 → 準備OK → 演奏
+- 日時 (JST)：2026-12-17
+- 担当 AI：Claude Code
+- 状態：実機確認待ち（PC 2台）
+- 優先度：P1
+- 作業ブランチ：`work`（`07c1058` から）
+- 対象：`Online/`（RoomCore・RoomClient・RoomMatch・RoomPanel）、`Scenes/ModeSelect/OnlineScene.cs`、`tools/room-check`
+
+**P**
+- たけらい：AUTO を入れて遊べた（EOS のログインと、1人での演奏は動いた）。ホストが曲を選んだら全員ロード画面、持っていない人には配布、そのあと難易度を選び、準備の画面でドンで準備OK、みんなができたら演奏画面へ。
+
+**D**
+- RoomCore に ok（準備OK・取り消し）。ルームの全員が準備OKなら自動で始まる。status の5行目から参加者（名前・難易度・準備OKか）。準備中に抜けた人は数えない。
+- 手動の「選択曲を配布」「受信して保存」「みんなで演奏」「スタート」をやめて自動に。ホストには「待たずに始める」「同じ曲でもう一度」。
+- AUTO は人の席を使わない（前は AUTO で8人になると、ルームにいる人が参加できなかった）。
+- 様子の確認の途中で押した操作が消えない・画面が「通信中…」にならないようにした。
+- 演奏が終わった人は、ホストが次の曲を決めても順位の表示が消えない。
+
+**C**
+| 検証項目 | 結果 |
+| --- | --- |
+| dotnet build（EOS あり・なし） | PASS / エラー0 |
+| `tools/room-check`（準備OK・取り消し・選び直し・抜けた人を追加）・`duel-check` | PASS |
+| 本物の RoomPanel をゲスト役で動かす（PC の中）：持っていない曲の自動受信 → 難易度 → 準備OK → 全員OKで演奏開始。各画面の画像も確認 | PASS |
+| PC 2台・EOS での配布と演奏 | NOT RUN |
+
+**A**
+- 次：PC 2台（両方この版にする。前の版とは準備OKのやりとりが違う）で確認。
+
+### PDCA-20261217-04：ルームの見た目と難易度選択
+
+- 状態：実機確認待ち
+- 優先度：P1
+- 作業ブランチ：`work`（`7f42ae6` から）
+- 対象：`Online/RoomPanel.cs`・`RoomCore.cs`、`Scenes/ModeSelect/OnlineScene.cs`、`Scenes/SongSelect/SongSelectScene.cs`、`Scenes/Play/DuelBanner.cs`、`UI/Gui.cs`
+
+**P**
+- たけらい：「ちょっとuiダサい笑。あと難易度もあの画面使ってほしい。」
+
+**D**
+- 難易度は SongSelectScene の難易度の板をそのまま使う（曲の一覧は出さない）。決定・戻るでルームに戻る。ホストが別の準備を始めたら、自動で戻って開き直す。
+- 難易度の画面から戻ったときは勝手に開き直さず、「ドンで難易度を選ぶ」を出す。
+- ルームでは設定を開けない（開いている間、ルームの通信が止まるため）。演奏オプションは使える。
+- 見た目を Gui の色・UiTheme・SmoothShapes にそろえた（紺の固定色をやめた）。背景はスキンのモード選択の絵。参加者は難易度の色と準備OKが分かるカード。
+- 参加者の行に AUTO かどうかを足した（「選んでいる途中の人」を数えるため）。
+
+**C**
+| 検証項目 | 結果 |
+| --- | --- |
+| dotnet build（EOS あり・なし） | PASS / エラー0 |
+| `room-check`・`duel-check`・`bot-check` | PASS |
+| 本物の OnlineScene と SongSelectScene をゲスト役で動かす（PC の中、Simple・A-Style）：自動受信 → 難易度 → 戻る・開き直す・ホストのやり直し → 準備OK → 全員OKで演奏の読み込み。画像も確認 | PASS |
+| 太鼓・キーボードの実機操作、ホスト側の通し、PC 2台 | NOT RUN |
+
+**A**
+- 次：PC 2台とも、この版にそろえて確認（参加者の行の形が変わった）。
+
+**追記（たけらい「曲名の背景はbox.defからとってきたやつ」）**
+- ルームの曲名の背景を、選曲画面と同じ板にした（box.def の #BOXTYPE → #GENRE → 色。`SongSelectScene.GenreBar`）。自分の box.def を見る。
+- ホストだけが色を指定しているジャンルは、参加者の側では灰色（box.def の色は配っていない）。
+- Simple・A-Style で、アニメと、色だけ指定したジャンルの画像を確認。
+
+**追記（たけらい「80%にして、右上のタイマーとかは消して」）**
+- ルームのパネルを不透明度 80% に（70・80・90% の画像を比べて決定）。
+- A-Style の Background.png に描き込まれているタイマーなどを避けて、絵の下側だけを約1.26倍に広げて使う（スキンの絵は変えていない）。
+
+**追記（たけらい「段位道場だったらもちろんCで通常だったらAかな」）**
+- ルームの背景を、屋台からスキンのキャラ設定の絵（10.PlayerCustomize/Background.png）に変更。切り出しは不要になったのでやめた。
+- ルームで段位道場を遊べるようにするときは、段位の背景（06.DanSelect/Background/Bg_in.png）を使う（今のルームに段位は無い）。
+
+**追記（たけらい「曲名の上下の余白を合わせて中央ぞろえ」「ジャンル名はボックスの上」）**
+- ジャンル名を板の上に出し、曲名は字の見えている部分を基準に板の中央へ。長い曲名が使える幅は 1220px。
+
+## PDCA-20261218-01：1.0.24 のリリース（EOS なし）
+
+**P**
+- たけらい「今の状態でマスターにプッシュして、リリース出したい」。v1.0.23 の更新機能は EOS の DLL を受け取らないので、「2回に分ける」を選んでもらった：まず EOS なしの 1.0.24（この版から EOS の DLL を受け取れる）、みんなが更新したら EOS 入りの 1.0.25。
+- 署名の秘密鍵と update-feed.json はほかの PC にある。
+
+**D**
+- `master` = `work`（b51603c）。`-p:EnableEosSdk=false -p:Version=1.0.24`、Native AOT で発行し、New-ReleasePackage.ps1（PowerShell 7。dotnet tool で入れた）で ZIP とインストーラーを作った。
+- 更新の確認先は、v1.0.23 の exe に入っている設定（公開鍵・TakeRai2708/TaikoSim・公開）を取り出して同じものを入れた。その鍵で v1.0.23 の latest.json の署名が通るのを確認（RSA 3072）。
+- GitHub に v1.0.24 の下書き（ZIP とインストーラー）を作る。latest.json は別 PC で署名して足し、公開する。
+
+**C**
+| 検証項目 | 結果 |
+| --- | --- |
+| dotnet build（EOS あり・なし）、`room-check`・`duel-check`・`bot-check` | PASS |
+| Native AOT 発行・ZIP（239ファイル、EOS・設定ファイルなし）・exe の版 1.0.24.0・確認先の埋め込み | PASS |
+| ZIP を展開して起動（12秒落ちない） | PASS |
+| v1.0.23 からの自動更新、インストーラーでの新規インストール | NOT RUN |
+
+**A**
+- 1.0.24 ではオンラインは「接続先が未設定」と出て遊べない（EOS なしで中継サーバーもないため）。遊べるのは EOS 入りの 1.0.25 から。

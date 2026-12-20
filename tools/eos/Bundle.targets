@@ -1,0 +1,47 @@
+<Project>
+  <!-- Explicit opt-in: only the game client's public distribution configuration belongs here. -->
+  <PropertyGroup>
+    <EosClientFile Condition="'$(EosClientFile)' == ''">$(LOCALAPPDATA)/TakeTaiko/eos.txt</EosClientFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BundleEos)' == 'true'">
+    <EmbeddedResource Include="$(EosClientFile)" LogicalName="TakeTaiko.EosClient" WithCulture="false" />
+  </ItemGroup>
+  <UsingTask TaskName="ValidateTakeTaikoClient" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <FileName ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Collections.Generic" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+          "ProductId", "SandboxId", "DeploymentId", "ClientId", "ClientSecret", "RelayUrl", "RoomBackend"
+        };
+        foreach (string line in System.IO.File.ReadLines(FileName)) {
+          if (string.IsNullOrWhiteSpace(line)) continue;
+          int i = line.IndexOf('=');
+          if (i < 1 || !keys.Remove(line.Substring(0, i).Trim()) || string.IsNullOrWhiteSpace(line.Substring(i+1))) {
+            Log.LogError("eos.txt に未対応、重複、または空の設定があります。");
+            return false;
+          }
+          if (line.Substring(0, i).Trim().Equals("RelayUrl", StringComparison.OrdinalIgnoreCase)) {
+            Uri uri;
+            if (!Uri.TryCreate(line.Substring(i+1).Trim(), UriKind.Absolute, out uri) ||
+                uri.Scheme != "https" || uri.IsLoopback || uri.UserInfo != "" || uri.PathAndQuery != "/" || uri.Fragment != "") {
+              Log.LogError("RelayUrl は認証情報やパスを含まない公開 HTTPS URL にしてください。");
+              return false;
+            }
+          }
+        }
+        keys.Remove("RelayUrl");
+        keys.Remove("RoomBackend");
+        if (keys.Count != 0) Log.LogError("eos.txt の必須項目が不足しています。");
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="ValidateEosBundle" BeforeTargets="PrepareForBuild" Condition="'$(BundleEos)' == 'true'">
+    <Error Condition="'$(EnableEosSdk)' != 'true'" Text="EOS 同梱には External/EOS の SDK が必要です。" />
+    <Error Condition="!Exists('$(EosClientFile)')" Text="ゲーム用の eos.txt が見つかりません。" />
+    <ValidateTakeTaikoClient FileName="$(EosClientFile)" />
+  </Target>
+</Project>

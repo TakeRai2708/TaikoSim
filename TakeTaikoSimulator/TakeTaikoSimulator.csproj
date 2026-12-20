@@ -107,4 +107,17 @@
 		</None>
 	</ItemGroup>
 
+	<PropertyGroup>
+		<EosRoot Condition="'$(EosRoot)' == ''">$(MSBuildThisFileDirectory)../External/EOS</EosRoot>
+		<EnableEosSdk Condition="'$(EnableEosSdk)' == '' and (Exists('$(EosRoot)/Source') or Exists('$(EosRoot)/Bin'))">true</EnableEosSdk>
+		<DefineConstants Condition="'$(EnableEosSdk)' == 'true'">$(DefineConstants);TAKE_EOS</DefineConstants>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(EnableEosSdk)' == 'true'">
+		<ProjectReference Include="../tools/eos/EosSdk.csproj" />
+	</ItemGroup>
+	<Target Name="CheckEosPlatform" BeforeTargets="PrepareForBuild" Condition="'$(EnableEosSdk)' == 'true'">
+		<Error Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'win-x64'"
+		       Text="EOS SDK の配布対象は win-x64 です。" />
+	</Target>
+	<Import Project="../tools/eos/Bundle.targets" />
 </Project>
