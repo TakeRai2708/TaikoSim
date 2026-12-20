@@ -96,6 +96,10 @@ namespace TakeTaikoSimulator.Graphics
         /// コマを描く。(x, y) は元の絵（820×599）の左上、scale は画面での倍率（Config.json の値）。
         /// まだ読めていなければ、前に出したコマを出す。何も出せなければ false。
         /// </summary>
+        /// <summary>そのアニメの絵の中身がある範囲（元の絵 820×599 の中。動き全体で一番広い範囲）。まだ読めなければ null（12/20）</summary>
+        public Rectangle? ContentArea(string anim) => GetClip(anim)?.Meta is { TrimWidth: > 0, TrimHeight: > 0 } m
+            ? new Rectangle(m.TrimX, m.TrimY, m.TrimWidth, m.TrimHeight) : null;
+
         public int SourceWidth(string anim)
         {
             int width = GetClip(anim)?.Meta.SourceWidth ?? 0;

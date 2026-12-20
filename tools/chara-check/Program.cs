@@ -1,3 +1,4 @@
+using Raylib_cs;
 // 本体の Release ビルド後、dotnet run -c Release --project tools/chara-check
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.Scenes;
@@ -62,6 +63,15 @@ Check(At(6).Text > 0f && At(6).Text < 0.3f && At(11).Text == 1f, "6〜11コマ�
 Check(At(106 - 15).Text == 1f && At(106 - 12).Text > 0f && At(106 - 11).Text == 0f, "終わりの15〜11コマ前：数字が消える");
 Check(At(106 - 5).Row == 2 && At(106 - 4).Row == 0, "終わりの4コマ前：閉じる");
 Check(At(106 - 1).Paper is > 0f and < 0.5f && At(106).Paper == 0f, "最後：透明になって消える");
+// 12/20：「どちらの太鼓で」のどんちゃん。収まるキャラはそのまま、下寄りのキャラは上へ、大きすぎるキャラは小さく
+Check(EntryScene.SideCharaPlace(null) == (554f, 76f, 1.02f), "中身が分からないときは今までどおり");
+Check(EntryScene.SideCharaPlace(new Rectangle(100, 100, 400, 300)) == (554f, 76f, 1.02f), "収まるキャラは動かさない");
+var low = EntryScene.SideCharaPlace(new Rectangle(200, 283, 430, 280));   // スクショのキャラ：下の端が y≈650（名札に隠れる）
+Check(low.X == 554f && low.Scale == 1.02f && MathF.Abs(low.Y + (283 + 280) * 1.02f - 590f) < 0.01f
+    && low.Y + 283 * 1.02f >= 185f, "下寄りのキャラは名札の上まで上げる");
+var big = EntryScene.SideCharaPlace(new Rectangle(0, 50, 820, 549));
+Check(big.Scale < 1.02f && MathF.Abs(big.Y + 50 * big.Scale - 185f) < 0.01f && MathF.Abs(big.Y + 599 * big.Scale - 590f) < 0.01f
+    && MathF.Abs(big.X + 410 * big.Scale - (554f + 410 * 1.02f)) < 0.01f, "大きすぎるキャラは真ん中を保って小さく");
 effects.SetCombo(10100);
 effects.Reset();
 effects.SetCombo(1000, carryOver: true);

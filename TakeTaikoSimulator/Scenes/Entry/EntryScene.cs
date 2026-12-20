@@ -50,6 +50,31 @@ public sealed class EntryScene : Scene
     // 絵が無いスキン（Simple）の箱：3つを重ならないように同じ幅で並べる（11/26 たけらい「ボックスが重なってる」）
     private static Rectangle PlainSideBox(int index) => new(500 + index * 320, SideY + 20, 280, SideHeight - 40);
 
+    // 「どちらの太鼓で」のどんちゃんの置き方（12/20 たけらいのスクショ「ほかのどんちゃんだとここが」：体が名札に隠れた）
+    //   位置と倍率は、ふつうのどんちゃんの録画に合わせた決め打ち（左上 (554,76)・1.02倍）。
+    //   でもキャラの絵は、元の絵（820×599）の中で描かれる場所がキャラごとに違うので、下寄りの絵だと名札（上端 y 578）に体が隠れる。
+    //   → 決め打ちの置き方で、絵の中身（キャッシュを作るときに調べた、動き全体で一番広い範囲）の下の端が SideCharaBottom を
+    //     こえるキャラだけ、上にずらす。ずらすと板の内側の上（SideCharaTop）より上に出るほど大きければ、真ん中を保って小さくする
+    public const float SideCharaX = 554f, SideCharaY = 76f, SideCharaScale = 1.02f;
+    public const float SideCharaBottom = 590f;   // 名札の上の端（578）に少しかかるところまで
+    public const float SideCharaTop = 185f;      // 黄色い板の内側の上
+
+    public static (float X, float Y, float Scale) SideCharaPlace(Rectangle? content)
+    {
+        if (content is not Rectangle c || c.Width <= 0 || c.Height <= 0) return (SideCharaX, SideCharaY, SideCharaScale);
+        float x = SideCharaX, y = SideCharaY, scale = SideCharaScale;
+        if (y + (c.Y + c.Height) * scale <= SideCharaBottom) return (x, y, scale);
+        float room = SideCharaBottom - SideCharaTop;
+        if (c.Height * scale > room)
+        {
+            float centerX = x + (c.X + c.Width / 2f) * scale;
+            scale = room / c.Height;
+            x = centerX - (c.X + c.Width / 2f) * scale;
+        }
+        y = SideCharaBottom - (c.Y + c.Height) * scale;
+        return (x, y, scale);
+    }
+
     private readonly PlayerJoin join = new();
     private readonly MenuChara chara = new();   // ③ のどんちゃん（選曲と同じくり返しの動き）
     private readonly bool selectData;
@@ -487,7 +512,8 @@ public sealed class EntryScene : Scene
             {
                 // 11/13 たけらい「どんちゃん小っちゃ」：2026-11-13_09-37-49.mp4（16秒）で、止まっているときの黒いふちが
                 //   x 780〜1126 だった。0.55倍 → 1.02倍、左上 (735,225) → (554,76)
-                chara.Draw(554f, 76f, 1.02f);
+                var (charaX, charaY, charaScale) = SideCharaPlace(chara.ContentArea());
+                chara.Draw(charaX, charaY, charaScale);
                 NamePlate.Draw(profile, sideKeySet, 800f, 578f, 0.95f);
             }
             // 下の操作の表示（えらぶ・決定）。本家のスクショで、白い台が x 778〜1142・y 865〜950（データ選択より 44px 下）

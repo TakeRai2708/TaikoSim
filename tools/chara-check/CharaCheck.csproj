@@ -10,6 +10,8 @@
     <Reference Include="TakeTaiko">
       <HintPath>../../TaikoSim/bin/Release/net10.0-windows/TakeTaiko.dll</HintPath>
     </Reference>
+    <!-- 12/20：EntryScene.SideCharaPlace のテストで Rectangle を使う -->
+    <Reference Include="Raylib-cs"><HintPath>../../TaikoSim/bin/Release/net10.0-windows/Raylib-cs.dll</HintPath></Reference>
     <Compile Include="../../TakeTaikoSimulator/Graphics/CharaFrames.cs" Link="CharaFrames.cs" />
   </ItemGroup>
 </Project>

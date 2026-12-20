@@ -140,6 +140,9 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         /// <summary>(x, y) は元の絵（820×599）の左上、scale は倍率（Config.json の値）</summary>
+        /// <summary>今のアニメの絵の中身がある範囲（元の絵の中）。まだ無ければ null（12/20）</summary>
+        public Rectangle? ContentArea() => stream != null && anim.Length > 0 ? stream.ContentArea(anim) : null;
+
         public void Draw(float x, float y, float scale, bool flip = false)
         {
             if (generation != CharaBaker.Generation) Load();
