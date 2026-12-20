@@ -1986,12 +1986,13 @@ namespace TakeTaikoSimulator.Scenes
             // 左パネルで風船中のキャラの左端が切れないようにする。
             chara.DrawBalloon();
             DrawBalloonAnime(gameMs);
+            // コンボの巻物は、飛んでいく音符より後ろ（12/20：TaikøNauts の録画では、音符が巻物の手前を通る）
+            effects.DrawMilestone();
             effects.DrawFlyingNotes();
             DebugLog.End(PerfSection.PlayEffects, t);
 
             t = DebugLog.Begin();
             DrawJudgeText();
-            effects.DrawMilestone();
             DrawRollPopup();
             DrawBalloonPopup(gameMs);
             DebugLog.End(PerfSection.PlayHud, t);

@@ -53,6 +53,15 @@ foreach (int n in new[] { 50, 100, 200, 900, 1000, 1100, 1200, 10000 })
     effects.Update(0.21f);
     Check(effects.VisibleMilestone == 0, "終了");
 }
+// 12/20：巻物の見え方を TaikøNauts の録画（60fps）のコマに合わせた。f は出てからのコマ、left は残りのコマ（全部で106）
+(int Row, float Paper, float Text) At(int f) => PlayEffects.MilestoneLook(f / 60f);
+Check(At(0) is (0, 0.5f, 0f), "0コマ目：閉じた巻物が半分の濃さ");
+Check(At(1) is (0, 1f, 0f), "1コマ目：閉じた巻物");
+Check(At(2).Row == 2 && At(2).Text == 0f, "2コマ目：開く（数字はまだ）");
+Check(At(6).Text > 0f && At(6).Text < 0.3f && At(11).Text == 1f, "6〜11コマ：数字が現れる");
+Check(At(106 - 15).Text == 1f && At(106 - 12).Text > 0f && At(106 - 11).Text == 0f, "終わりの15〜11コマ前：数字が消える");
+Check(At(106 - 5).Row == 2 && At(106 - 4).Row == 0, "終わりの4コマ前：閉じる");
+Check(At(106 - 1).Paper is > 0f and < 0.5f && At(106).Paper == 0f, "最後：透明になって消える");
 effects.SetCombo(10100);
 effects.Reset();
 effects.SetCombo(1000, carryOver: true);

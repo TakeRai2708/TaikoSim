@@ -162,7 +162,8 @@ namespace TakeTaikoSimulator.Scenes
         private float comboBumpTime = 99f;
         private int scrollCombo;
         private float scrollAge;
-        private const float ScrollDuration = 1.8f;
+        // 12/20 たけらいの TaikøNauts の録画（2026-12-20 16-23-31、60fps）を1コマずつ数えた：出てから消えるまで 106コマ
+        private const float ScrollDuration = 106f / 60f;
         public int VisibleMilestone => scrollCombo;
         private float comboSparkleTime = 0f;
 
@@ -547,14 +548,31 @@ namespace TakeTaikoSimulator.Scenes
             Raylib.EndBlendMode();
         }
 
+        // 巻物の見え方（出てからの秒 → 絵の段・巻物の濃さ・数字と文字の濃さ）
+        //   12/20 たけらいの TaikøNauts の録画（60fps）を1コマずつ数えた。出たときを0コマ目、全部で106コマ：
+        //     0〜1コマ   閉じた巻物が透明から現れる（2コマ）
+        //     2コマ〜    一気に開く（「開きかけ」の段は録画では見えなかったので使わない）
+        //     6〜11コマ  数字と「コンボ!」が現れる
+        //     終わりの15〜11コマ前  数字と文字が消える。そのあと空の巻物
+        //     終わりの4コマ前〜     閉じた巻物になり、透明になって消える
+        //   段：0 = 閉じた巻物、2 = 開いた巻物（Combo_Base.png の縦3段のうち）
+        public static (int Row, float PaperAlpha, float TextAlpha) MilestoneLook(float age)
+        {
+            float frame = age * 60f, left = (ScrollDuration - age) * 60f;
+            if (frame < 0 || left <= 0) return (0, 0f, 0f);
+            bool closed = frame < 2f || left <= 4f;
+            float paper = Math.Clamp(MathF.Min((frame + 1f) / 2f, left / 4f), 0f, 1f);
+            float text = Math.Clamp(MathF.Min((frame - 5f) / 6f, (left - 11f) / 4f), 0f, 1f);
+            return (closed ? 0 : 2, paper, closed ? 0f : text);
+        }
+
         // 左のパネルの上：ミニ太鼓とコンボ数
         // 50、以降100ごとの巻物。スキンの左列が1P、縦に閉・開き途中・開の3段。
         public void DrawMilestone()
         {
             if (scrollCombo == 0) return;
             const string path = "Image/04.EnsoGame/Popup/Combo_";
-            float edge = MathF.Min(scrollAge, ScrollDuration - scrollAge);
-            float alpha = Math.Clamp((edge - 0.08f) / 0.08f, 0f, 1f);
+            var (row, paperAlpha, alpha) = MilestoneLook(scrollAge);
             Color tint = new Color(255, 255, 255, (int)(alpha * 255));
             if (SkinManager.GetTexture(path + "Base.png") is not Texture2D paper ||
                 SkinManager.GetTexture(path + "Number.png") is not Texture2D digits ||
@@ -567,10 +585,9 @@ namespace TakeTaikoSimulator.Scenes
                 FontManager.Draw(text, x, 88, 52, tint);
                 return;
             }
-            int row = edge < 0.067f ? 0 : edge < 0.133f ? 1 : 2;
             float h = paper.Height / 3f;
             Raylib.DrawTexturePro(paper, new Rectangle(0, row * h, paper.Width / 2f, h),
-                new Rectangle(432, 13, 540, 230), Vector2.Zero, 0, Color.White);
+                new Rectangle(432, 13, 540, 230), Vector2.Zero, 0, Raylib.ColorAlpha(Color.White, paperAlpha));
             if (alpha <= 0) return;
 
             // 数字の中心は固定。4桁以上は横幅だけ縮め、右の文字と重ねない。
