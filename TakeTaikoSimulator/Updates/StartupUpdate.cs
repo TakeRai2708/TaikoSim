@@ -140,7 +140,7 @@ internal static class StartupUpdate
             if (setup || worker || ownsStage)
                 SafeNotice(setup ? "インストールできませんでした" : "更新できませんでした",
                     ex is RollbackFailedExceptionMarker ? "一部のファイルを元に戻せませんでした。temp 内のバックアップを保持しました。" :
-                    ex is InvalidDataException ? ex.Message : "配布先への接続、空き容量、書き込み権限を確認してください。");
+                    ex is InvalidDataException ? ex.Message + (setup ? "" : RepairHint) : "配布先への接続、空き容量、書き込み権限を確認してください。");
             else
                 Console.WriteLine("[更新] 更新情報を確認できませんでした。");
             return !setup && !worker;
@@ -382,6 +382,12 @@ internal static class StartupUpdate
             return;
         }
     }
+
+    // 12/21 たけらい「必要なファイルが見つかりません、setup.exeを起動して修復してください見たいなあんない」：
+    //   自動更新が ZIP の中身で止まったとき（この版が知らないファイルが入っている版に飛んだときなど）、Setup の修復を案内する
+    //   1.0.23 以前のゲームにはこの案内は無い（そちらはリリースノートに書く）
+    private const string RepairHint =
+        "\n\nGitHub のリリースから TakeTaikoSetup.exe をダウンロードして起動し、今の TakeTaiko のフォルダーを選んで［修復する］を押してください。曲・記録・設定はそのまま残ります。";
 
     // 入っている TakeTaiko を、自動更新と同じやり方（install: false）で最新にする
     //   入れかえるのは exe・DLL・フォントなどだけ。音色（HitSounds）はさわらない
