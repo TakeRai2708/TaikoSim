@@ -308,6 +308,8 @@ namespace TakeTaikoSimulator.Scenes
             float x = balloonPlace ? config.EnsoGameBalloonX[0] : config.EnsoGameX[0];
             float y = balloonPlace ? config.EnsoGameBalloonY[0] : config.EnsoGameY[0];
             float scale = balloonPlace ? config.EnsoGameBalloonScale : config.EnsoGameNormalScale;
+            // A-Style は風船の絵を右へ動かしている（PlayScene.DrawBalloonAnime）。キャラの口もそこへ合わせる（12/20 スクショで測った）
+            if (balloonPlace && SkinManager.CurrentName == "A-Style") { x += 82f; y += 10f; }
             stream.Draw(anime, frame, x, y, scale, Color.White);
         }
     }
