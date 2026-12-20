@@ -167,7 +167,7 @@ public sealed class TimingCalibrationScene : Scene
         Gui.Reset();
     }
 
-    // 測ったずれ（そのもの）から、設定に入れる値（土台 -9 からの調整分）にする（12/20）
+    // 測ったずれ（そのもの）から、設定に入れる値（土台 BaseAudioOffsetMs からの調整分）にする（12/20）
     private static int Recommended(double median) =>
         Math.Clamp((int)Math.Round(median) - GameConfig.BaseAudioOffsetMs, GameConfig.OffsetMin, GameConfig.OffsetMax);
 

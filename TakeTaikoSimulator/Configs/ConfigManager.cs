@@ -73,7 +73,7 @@ namespace TakeTaikoSimulator.Configs
                 Game.GraphicsOpenGLMigrated = true;
             }
 
-            // 12/20：音オフセットを「土台 -9 からの調整分」に変えたので、前の値を一度だけ 0 にする（GameConfig.AudioOffsetRelativeMigrated）
+            // 12/20：音オフセットを「土台からの調整分」に変えたので、前の値を一度だけ 0 にする（GameConfig.AudioOffsetRelativeMigrated）
             if (!Game.AudioOffsetRelativeMigrated)
             {
                 if (Game.AudioOffsetMs != GameConfig.DefaultAudioOffsetMs)
