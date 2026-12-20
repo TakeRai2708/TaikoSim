@@ -17,6 +17,7 @@
 
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
+| PDCA-20261220-01 | `codex/dancer-entry` を master に入れる準備（`claude/dancer-entry-ready`）：master の取り込み・帯と巻物の重なり・テストの流し方 | ビルド・流せるテスト全部 PASS／Windows 実機確認待ち | Windows で各描画方式・見た目・初回起動を確かめてから master へ（たけらいの OK 待ち） |
 | HOLD-20261210-01 | 60打/秒制限で入力が溜まり続ける（4キー同時打ちの連打で最大691ms遅れ・連打後に40打処理。AI-REVIEW の Claude Code 評価） | **保留：たけらいの「やる」待ち** | 案 (a)「枠が埋まっていたら捨てる」（模擬で遅れ0ms・連打後0打。連打数は1振り1打になり今より減る）。AI は会話の終わりに「進めますか」と聞くこと |
 | PDCA-20261217-05D | 踊り子の登場から通常動作への切り替え | 合成スキン PASS | 実際のスキンでの症状は未確認 |
 | PDCA-20261217-04D | どんちゃん60fpsとコンボ到達の検出 | 自動確認 PASS・動画待ち | 座標、コンボ表示の位置・デザイン、Windows確認 |
@@ -1194,3 +1195,35 @@
 
 **A**
 - 1.0.24 ではオンラインは「接続先が未設定」と出て遊べない（EOS なしで中継サーバーもないため）。遊べるのは EOS 入りの 1.0.25 から。
+
+### PDCA-20261220-01 — codex/dancer-entry を master に入れる準備
+- 日時 (JST)：2026-12-20
+- 担当 AI：Claude Code
+- 状態：実機確認待ち（master への統合は未承認）
+- 優先度：P2
+- 基点 / 作業ブランチ：`codex/dancer-entry`（`e6f2875`）＋ master（`b93cb39`）／ `claude/dancer-entry-ready`
+
+**P**
+- たけらい：`codex/dancer-entry` をもう少し詰めて master に入れたい。「もう少しよくなるように考えて直して」。
+- 調べたこと：master とまとめるとコードはぶつからず、記録の文書2つ（PDCA-LOG・KNOWN-ISSUES）だけがぶつかる。PDCA の ID が両側で重複（PDCA-20261217-01〜04）。
+  まとめたときにだけ出る問題：オンラインの状態の帯（上の真ん中・y 14〜68）が、`dancer-entry` で増えたコンボの巻物（x 432〜972・y 13〜243）と重なる（もとから連打の扇子とも重なりうる位置だった）。
+
+**D**
+- master を取り込み、記録の文書は両方の内容を残した。`dancer-entry` 側の重複した ID に D を付けた（中身は変えていない）。古くなった PDCA-20261209-01 の状態を直した。
+- `DuelBanner` に上端の位置を渡せるようにし、演奏画面ではレーンの下（`DuelBanner.PlayTop` = y 548）に出す。選曲・結果の画面は今までどおり上。
+- `tools/CHECKS.md`（新）：テストごとの準備（Release ビルド・Mesa の EGL・中継サーバー）と、今は流せないテストとその理由。
+- 見送ったもの：風船の位置の A-Style だけの決め打ち（+35px）。A-Style の絵がこの環境に無く、録画に合わせた値を確かめずに変えると位置が狂うおそれがあるため。
+
+**C**
+| 検証項目 | 結果 |
+| --- | --- |
+| ゲーム本体の dotnet build（Debug・Release） | PASS / エラー0・警告は元からの3つ |
+| `bot-check`・`search-input-check`・`selection-skip-check` | PASS |
+| `chara-check`（5985）・`display-index-check`（12168）・`dancer-check`（329、Mesa EGL） | PASS |
+| `duel-check`・`room-check`（19項目） | PASS |
+| `dan-check` | FAIL（master でも同じビルドエラー。元からの問題。別の作業として提案） |
+| Windows 実機：DirectX 11・Vulkan（ANGLE 43.10.0）・OpenGL、コンボの巻物・風船・魂の光・どんちゃん60fps・踊り子、オンラインの帯の位置 | NOT RUN |
+
+**A**
+- Windows で確かめてから master へ。更新後の最初の起動で、どんちゃんのキャッシュが作り直しになる（KNOWN-ISSUES）。
+

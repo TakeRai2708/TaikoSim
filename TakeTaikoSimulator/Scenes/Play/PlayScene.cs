@@ -2052,8 +2052,9 @@ namespace TakeTaikoSimulator.Scenes
             if (online != null)
             {
                 bool armed = Environment.TickCount64 <= escArmedUntil;
+                // レーンの下に出す（上だとコンボの巻物・連打の扇子と重なる。DuelBanner.PlayTop）
                 DuelBanner.Draw(armed ? "もう一度 Esc で退出（対戦から抜けます）"
-                    : online.Status + (online.Started ? "" : "　Esc 戻る"));
+                    : online.Status + (online.Started ? "" : "　Esc 戻る"), DuelBanner.PlayTop);
                 RivalPanel.Draw(online.Rivals);
             }
             DrawPause();   // 一時停止のメニュー・再開のカウント（いちばん上に）
