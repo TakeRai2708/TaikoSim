@@ -741,11 +741,16 @@ namespace TakeTaikoSimulator.Scenes
             for (int part = 0; part < 4; part++)
             {
                 if (drumLight[part] <= 0f) continue;
-                float alpha = MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]);
+                float alpha = MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]) * MiniTaikoLightMax;
                 if (alpha <= 0f) continue;
                 DrawMiniTaikoFrame(texture, frameOf[part], frameHeight, alpha);
             }
         }
+
+        // 光のいちばん濃いところ（12/21 たけらい「A-styleは80でrは１００かな」：サンプルで見くらべて決めた）
+        //   A-Style の MiniTaiko.png の光は不透明（255）で、下の太鼓の点々が見えない → 8割にして少し透けさせる
+        //   R-Style は絵がもともと約9割（230）なので、そのまま。ほかのスキンもそのまま
+        private static float MiniTaikoLightMax => SkinManager.CurrentName == "A-Style" ? 0.8f : 1f;
 
         // 叩いてからの秒 → 濃さ（MiniTaikoCurve を直線でつなぐ）
         private static float MiniTaikoAlpha(float t)
