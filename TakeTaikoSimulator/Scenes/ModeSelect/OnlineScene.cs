@@ -40,7 +40,8 @@ internal sealed class OnlineScene : Scene
             active = new RoomMatch(client, match, () => this);
             away = true;
             MenuSounds.Don();
-            SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active }, title, "");
+            // title は「ジャンル　曲名」。読み込み画面には曲名だけを出す（12/21）
+            SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active }, title.Split('　', 2)[^1], "");
             return;
         }
         // 曲の準備ができた：いつもの難易度の画面へ

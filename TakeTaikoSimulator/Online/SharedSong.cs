@@ -56,9 +56,13 @@ internal static class SharedSong
         int length = reader.ReadInt32();
         if (length is <= 0 or > ChartLimit || genre.Length is 0 or > 64 || genre.Any(char.IsControl)) throw new InvalidDataException();
         byte[] chart = reader.ReadBytes(length);
-        string title = ChartText.Decode(chart).Split('\n')
-            .FirstOrDefault(line => line.TrimStart().StartsWith("TITLE:", StringComparison.OrdinalIgnoreCase))
-            ?.TrimStart()[6..].Trim() ?? "無題";
+        // 12/21 たけらい「オンラインなんだけど曲名がフォルダのローマ字表記になってる」：
+        //   TITLE: だけを見ていたので、TITLEJA:（日本語の曲名）がある譜面ではローマ字の方が出ていた。選曲画面と同じく TITLEJA: を優先する（TjaParser）
+        string[] lines = ChartText.Decode(chart).Split('\n');
+        string? Tag(string key) => lines
+            .Select(line => line.TrimStart())
+            .FirstOrDefault(line => line.StartsWith(key, StringComparison.OrdinalIgnoreCase))?[key.Length..].Trim();
+        string title = Tag("TITLEJA:") is { Length: > 0 } ja ? ja : Tag("TITLE:") is { Length: > 0 } plain ? plain : "無題";
         if (title.Length > 64) title = title[..64];
         var audio = data.AsSpan((int)reader.BaseStream.Position);
         return [chart.Length.ToString(), Hash(chart), Convert.ToHexString(SHA256.HashData(audio)), $"{genre}　{title}"];
