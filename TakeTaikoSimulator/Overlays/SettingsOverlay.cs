@@ -1200,6 +1200,41 @@ namespace TakeTaikoSimulator.Overlays
             if (!skinPreview.Draw(previewBox))
                 Gui.DrawCentered("画像を読み込めませんでした", previewBox, 22, ErrorColor);
             cursorY += 122;
+
+            // ----- キャラの位置（12/21 たけらい「どんちゃんはどんちゃん、ほかのキャラはキャラでその座標適応して、だめだったら元に戻す」） -----
+            //   今使っているスキンのキャラの Config.json の位置と大きさを、おすすめの値にする／元に戻す（Graphics/CharaPositionPreset.cs）
+            if (!SkinManager.SystemSkin && SkinManager.CurrentPath != null)
+            {
+                Gui.Label("キャラの位置", LabelX, ToScreenY(cursorY) + 4, 26);
+                cursorY += 40;
+                float half = (RightEdge - LabelX - 10) / 2f;
+                float rowY = ToScreenY(cursorY);
+                if (Gui.Button(new Rectangle(LabelX, rowY, half, 40), "おすすめの位置にする")) RunCharaPositionPreset(apply: true);
+                if (Gui.Button(new Rectangle(LabelX + half + 10, rowY, half, 40), "元に戻す")) RunCharaPositionPreset(apply: false);
+                cursorY += 52;
+                NoteRow("どんちゃん・かつちゃんと、ほかのキャラで別の値になります。前の値は Config.json.bak に残ります");
+            }
+        }
+
+        private void RunCharaPositionPreset(bool apply)
+        {
+            string? path = SkinManager.SystemSkin ? null : SkinManager.CurrentPath;
+            if (path == null) return;
+            try
+            {
+                int count = apply ? CharaPositionPreset.Apply(path) : CharaPositionPreset.Restore(path);
+                if (count == 0)
+                {
+                    ShowMessage(apply ? "キャラが見つかりませんでした" : "戻せる前の値（Config.json.bak）がありません", ErrorColor);
+                    return;
+                }
+                CharaBaker.Start(path, SkinManager.CurrentName);   // 位置と大きさを読み直して、キャラの絵を焼き直す
+                ShowMessage(apply ? $"{count} 人のキャラをおすすめの位置にしました" : $"{count} 人のキャラを元の位置に戻しました", SuccessColor);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                ShowMessage($"キャラの位置を変えられませんでした：{ex.Message}", ErrorColor);
+            }
         }
 
         // ===== 行の部品 =====

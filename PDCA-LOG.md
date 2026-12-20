@@ -1317,3 +1317,27 @@
 | 新しく入れた人 → 設定 0・判定 −9／Config.json に判定の値は書かない | PASS |
 | `record-check` | FAIL（`LocalSession.Don` が無いビルドエラー。今回の変更の前から） |
 | Windows 実機で叩く確認 | NOT RUN |
+
+### PDCA-20261221-02 — キャラの位置を「おすすめにする／元に戻す」ボタン
+- 日時 (JST)：2026-12-21
+- 担当 AI：Claude Code
+- 状態：実機確認待ち
+- 基点 / 作業ブランチ：master（`1ba5c82`）／ `claude/chara-position-preset`
+
+**P**
+- たけらい「TakeTaiko の推奨どんちゃん座標をどっかに張り付けたほうがいい」「json変えたい」「今の値」「どんちゃんはどんちゃん、ほかのキャラはキャラでその座標適応して、だめだったら元に戻すで戻せるようにしよう」。
+- 着せ替え以外のキャラの位置と大きさは、スキンの `Image/99.Common/Chara/<キャラ>/Config.json` から読んでいる。たけらいの A-Style では、どんちゃん・かつちゃんと、ほかのキャラ（黒達人・とら・カービィなど）で値が2種類。
+
+**D**
+- `Graphics/CharaPositionPreset.cs`：12/21 のたけらいの A-Style の値を2種類（どんちゃん・かつちゃん／ほかのキャラ）コードに持つ。
+  ［おすすめの位置にする］で、今のスキンの全キャラの Config.json の位置と大きさ（ensoGame・ensoGameBalloon・songSelect・entry・result・danSelect の X・Y・倍率）だけを書きかえる。
+  前の Config.json は Config.json.bak に残す（もうあれば最初のものを残す）。［元に戻す］は .bak を戻して消す。
+- 設定の「スキン」のプレビューの下にボタン2つ。押したら CharaBaker を始め直して読み直す。
+- 「どちらの太鼓で」の決め打ち（554,76・1.02倍）はそのまま。
+
+**C**
+
+| 検証項目 | 結果 |
+| --- | --- |
+| ビルド | NOT RUN（この環境に dotnet が入れられない） |
+| Windows：おすすめにする → 各画面の位置、元に戻す → 前の値 | NOT RUN |
