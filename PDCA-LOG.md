@@ -1318,6 +1318,7 @@
 | `record-check` | FAIL（`LocalSession.Don` が無いビルドエラー。今回の変更の前から） |
 | Windows 実機で叩く確認 | NOT RUN |
 
+<<<<<<< HEAD
 ### PDCA-20261221-01 — Setup に「修復」を足す（入っている TakeTaiko を最新にする）
 - 日時 (JST)：2026-12-21
 - 担当 AI：Claude Code
@@ -1333,14 +1334,36 @@
 - 修復は自動更新と同じ入れかえ（`install: false`）。exe・DLL・フォント・遊び方.pdf だけ。HitSounds はさわらない。Simple スキンは起動したときの OfferSimpleSkin に任せる。失敗したら元に戻す。update-feed.json が無ければ Setup の設定を置く。
 - ゲームが起動中なら「TakeTaiko を閉じてください」で止める。TakeTaiko.exe が無いフォルダーは今までどおり断る。
 - チェックするのは Setup（新しい版）の一覧なので、1.0.23 からでも EOS 入りの版にできる。
+=======
+### PDCA-20261221-02 — キャラの位置を「おすすめにする／元に戻す」ボタン
+- 日時 (JST)：2026-12-21
+- 担当 AI：Claude Code
+- 状態：実機確認待ち
+- 基点 / 作業ブランチ：master（`1ba5c82`）／ `claude/chara-position-preset`
+
+**P**
+- たけらい「TakeTaiko の推奨どんちゃん座標をどっかに張り付けたほうがいい」「json変えたい」「今の値」「どんちゃんはどんちゃん、ほかのキャラはキャラでその座標適応して、だめだったら元に戻すで戻せるようにしよう」。
+- 着せ替え以外のキャラの位置と大きさは、スキンの `Image/99.Common/Chara/<キャラ>/Config.json` から読んでいる。たけらいの A-Style では、どんちゃん・かつちゃんと、ほかのキャラ（黒達人・とら・カービィなど）で値が2種類。
+
+**D**
+- `Graphics/CharaPositionPreset.cs`：12/21 のたけらいの A-Style の値を2種類（どんちゃん・かつちゃん／ほかのキャラ）コードに持つ。
+  ［おすすめの位置にする］で、今のスキンの全キャラの Config.json の位置と大きさ（ensoGame・ensoGameBalloon・songSelect・entry・result・danSelect の X・Y・倍率）だけを書きかえる。
+  前の Config.json は Config.json.bak に残す（もうあれば最初のものを残す）。［元に戻す］は .bak を戻して消す。
+- 設定の「スキン」のプレビューの下にボタン2つ。押したら CharaBaker を始め直して読み直す。
+- 「どちらの太鼓で」の決め打ち（554,76・1.02倍）はそのまま。
+>>>>>>> origin/claude/chara-position-preset
 
 **C**
 
 | 検証項目 | 結果 |
 | --- | --- |
 | ビルド | NOT RUN（この環境に dotnet が入れられない） |
+<<<<<<< HEAD
 | Windows：古い版を入れたフォルダーで Setup → 修復 → 起動・データが残る | NOT RUN |
 | Windows：起動中に修復 → 止まる | NOT RUN |
 
 **A**
 - 修復は 1.0.25 の Setup から使える。1.0.25 を出すときのリリースノートに「1.0.23 のままの人は TakeTaikoSetup.exe で修復」と書く。
+=======
+| Windows：おすすめにする → 各画面の位置、元に戻す → 前の値 | NOT RUN |
+>>>>>>> origin/claude/chara-position-preset
