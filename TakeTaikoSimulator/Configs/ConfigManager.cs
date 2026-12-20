@@ -73,6 +73,16 @@ namespace TakeTaikoSimulator.Configs
                 Game.GraphicsOpenGLMigrated = true;
             }
 
+            // 12/20：音オフセットを「土台 -9 からの調整分」に変えたので、前の値を一度だけ 0 にする（GameConfig.AudioOffsetRelativeMigrated）
+            if (!Game.AudioOffsetRelativeMigrated)
+            {
+                if (Game.AudioOffsetMs != GameConfig.DefaultAudioOffsetMs)
+                    Console.WriteLine($"[Config] 音オフセットを {Game.AudioOffsetMs} ms から ±0 ms（土台 {GameConfig.BaseAudioOffsetMs} ms のまま）にしました（一度だけ。設定でまた変えられます）");
+                Game.AudioOffsetMs = GameConfig.DefaultAudioOffsetMs;
+                foreach (AudioPreset p in Presets.Audio) p.AudioOffsetMs = GameConfig.DefaultAudioOffsetMs;
+                Game.AudioOffsetRelativeMigrated = true;
+            }
+
             // 直した値や、新しく増えた項目をファイルに反映
             SaveAll();
         }

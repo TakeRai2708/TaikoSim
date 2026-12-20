@@ -43,11 +43,17 @@ namespace TakeTaikoSimulator.Configs
         // マイナスで早く、プラスで遅く
         //   初期値は −6（12/5 たけらい「これをデフォでいい」）：TakeAudio・BASS とも、0 だと叩いたズレの平均が −5〜−8ms（早い）で、
         //   −6 にすると ADAMAS で平均 −1.5ms・良 97.9% になった。TaikøNauts で遊び慣れた叩き方に合う
-        //   12/20 から -9 で固定（下の AudioOffsetMs）。保存した設定に前の値があっても使わない
-        public const int DefaultAudioOffsetMs = -9;
-        // 12/20 たけらい「コードで常に -9」：音オフセットは -9 で固定。設定画面からは変えられない
-        //   Config.json・プリセットに前の値が残っていても読み捨てる（書くときは -9）
-        public int AudioOffsetMs { get => DefaultAudioOffsetMs; set { } }
+        //   12/20 たけらい「コードで -9 にして、そこから設定で変える。設定の表示は ±0 から」：
+        //     土台の -9 はコード（BaseAudioOffsetMs）。設定の AudioOffsetMs は、そこからの調整分（初期値 0）
+        //     判定に使うのは EffectiveAudioOffsetMs（= -9 + 設定）
+        public const int BaseAudioOffsetMs = -9;
+        public const int DefaultAudioOffsetMs = 0;
+        public int AudioOffsetMs { get; set; } = DefaultAudioOffsetMs;
+        [System.Text.Json.Serialization.JsonIgnore]
+        public int EffectiveAudioOffsetMs => BaseAudioOffsetMs + AudioOffsetMs;
+        // 12/20：設定の音オフセットを「土台からの調整分」に変えたとき、前の値（ずらす量そのもの）を一度だけ 0 にしたか
+        //   そのままだと、たとえば前の -6 が -9 + -6 = -15 になってしまうため。音声プリセットの値も 0 にする
+        public bool AudioOffsetRelativeMigrated { get; set; } = false;
 
         // 譜面オフセット(ミリ秒)：音符の見た目(表示位置)だけずらす。判定は変わらない
         // マイナスで早く、プラスで遅く
@@ -185,6 +191,7 @@ namespace TakeTaikoSimulator.Configs
             AutoBadPercent = Math.Clamp(AutoBadPercent, AutoPercentMin, AutoPercentMax);
 
             // オフセットは -150〜150ms
+            AudioOffsetMs = Math.Clamp(AudioOffsetMs, OffsetMin, OffsetMax);
             ChartOffsetMs = Math.Clamp(ChartOffsetMs, OffsetMin, OffsetMax);
 
             // 一覧に無い解像度なら1280×720に戻す

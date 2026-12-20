@@ -244,10 +244,10 @@ namespace TakeTaikoSimulator.Scenes
         //     前は BASS の効果音の遅れ（AudioManager.HitSoundLagMs ＝ バッファ＋2.5ms。バッファ 40ms だと 42.5ms）を判定だけに入れていたので、
         //     音符が判定枠のまんなかに来た瞬間に叩くと 42.5ms 遅い扱いになっていた（叩いた音を曲に合わせると、ちょうど合う作りだった）。
         //   OpenTaiko・TaikøNauts は曲の時計だけで判定して、叩いた音の遅れは補正しない（WASAPI 共有 30〜50ms でも違和感なく叩ける）ので、それに合わせた。
-        private static double AudioOffsetMs => ConfigManager.Game.AudioOffsetMs;
+        private static double AudioOffsetMs => ConfigManager.Game.EffectiveAudioOffsetMs;
 
         // 見た目(音符・小節線・ゴーゴー)に使う「音オフセット」。判定と同じ
-        private static double ViewAudioOffsetMs => ConfigManager.Game.AudioOffsetMs;
+        private static double ViewAudioOffsetMs => ConfigManager.Game.EffectiveAudioOffsetMs;
         private bool showDiagnostics; // F8：入力診断を出すか(記録は「デバッグ記録」が ON のときも行う)
         private const int InputLogCount = 8;
 
