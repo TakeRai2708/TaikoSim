@@ -486,7 +486,9 @@ namespace TakeTaikoSimulator.Scenes
                 SmoothShapes.Rounded(new Rectangle(pill.X + 6f, pill.Y + 6f, pill.Width - 12f, pill.Height - 12f), 1f, 12,
                     Fade(new Color(244, 244, 244, 255), t));
             }
-            Outlined(title, new Rectangle(PopupArea.X + 90f, PopupArea.Y + 22f, PopupArea.Width - 180f, 66f), 34f,
+            // 12/21 たけらい「文字の座標おかしい」：A-Style の Popup.png は白いところが y31〜88（まんなか 59.5）。
+            //   前は字のまんなかが y54 くらい（上のすき間 4px・下 15px）だったので、5px 下げてまんなかにそろえる
+            Outlined(title, new Rectangle(PopupArea.X + 90f, PopupArea.Y + 27f, PopupArea.Width - 180f, 66f), 34f,
                 Fade(Color.White, t), Fade(ink, t));
 
             // 左右の矢印（カテゴリが2つ以上のときだけ。ゆっくり明るくなったり暗くなったり）

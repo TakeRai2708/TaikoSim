@@ -177,7 +177,7 @@ namespace TakeTaikoSimulator.Scenes
             DrawConditions(course);
         }
 
-        // 課題曲の帯：玉（1st/2nd/3rd）と白い札は画像に入っている。札に難易度のマークと「★レベル」、右に曲名
+        // 課題曲の帯：玉（1st/2nd/3rd）と白い札と札の ★ は画像に入っている。札に難易度のマークとレベルの数字、右に曲名
         //   本家：マークは (529, 245)、★は (567, 309) がまんなかの黒い字、曲名は x635 から・まんなか y283 の白い字に黒い縁
         private static void DrawSongs(DanCourse course)
         {
@@ -190,7 +190,9 @@ namespace TakeTaikoSimulator.Scenes
 
                 int symbol = Math.Clamp((int)song.Course, 0, 4);
                 MenuSkin.Part(CourseSymbol, new Rectangle(symbol * 78f, 0, 78f, 52f), new Rectangle(529f, 245f + dy, 78f, 52f), Color.White);
-                Outlined($"★{song.Level}", new Rectangle(527f, 294f + dy, 80f, 30f), 28f, Ink, Color.White);
+                // 12/21 たけらい「★重なってる…スキンで描画あるときはそっち優先して」：A-Style の SongBar.png には札の ★ が入っている
+                //   （帯の中で x130〜153・y65〜88 → 画面 x542〜565・y296〜319）。うちは数字だけを ★ の右（札の右はし x616 まで）に出す
+                Outlined($"{song.Level}", new Rectangle(566f, 293f + dy, 48f, 30f), 28f, Ink, Color.White);
 
                 string name = song.IsHidden ? "???" : song.Title.Length > 0 ? song.Title : song.RelativePath;
                 float size = 44f;
