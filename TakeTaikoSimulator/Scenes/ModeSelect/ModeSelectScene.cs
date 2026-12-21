@@ -686,12 +686,22 @@ namespace TakeTaikoSimulator.Scenes
             //   SDF は 48px で持っている字を 80px 以上に引き伸ばしていて、画数の多い字(訓・替)の角が丸くぼやけていた
             FontManager.DrawSkinMainOutlined(title, x, y, size, colorOutline, Color.Black, outer);
             FontManager.DrawSkinMainOutlined(title, x, y, size, colorOutline, colorOutline, inner);
-            Rectangle sharpInk = FontManager.MeasureSkinMainInkSharp(title, size);
-            Rectangle sdfInk = FontManager.MeasureSkinMainInk(title, size);
             // くっきりした字と SDF の字は、作り方の違いで少しずれるので、見える字の真ん中どうしを合わせる
-            float sx = x + (sdfInk.X + sdfInk.Width / 2f) - (sharpInk.X + sharpInk.Width / 2f);
-            float sy = y + (sdfInk.Y + sdfInk.Height / 2f) - (sharpInk.Y + sharpInk.Height / 2f);
-            FontManager.DrawSkinMainSharp(title, sx, sy, size, text);
+            //   12/21 たけらい「（フィードバックとクレジットで）白のところが違う…クとか比べたら」：
+            //   前は文字列まるごとの真ん中で合わせていたので、長い名前（フィードバック）は字の送り幅の差が積もって、
+            //   はしの字（ク）の白が縁から左上にずれていた → 1文字ずつ、SDF の字の位置に合わせて置く
+            var chars = System.Globalization.StringInfo.GetTextElementEnumerator(title);
+            while (chars.MoveNext())
+            {
+                string ch = chars.GetTextElement();
+                Rectangle sdfInk = FontManager.MeasureSkinMainInk(ch, size);
+                Rectangle sharpInk = FontManager.MeasureSkinMainInkSharp(ch, size);
+                if (sdfInk.Width <= 0f || sharpInk.Width <= 0f) continue;   // 空白など
+                float left = x + FontManager.MeasureSkinMain(title[..chars.ElementIndex], size).X;
+                float sx = left + (sdfInk.X + sdfInk.Width / 2f) - (sharpInk.X + sharpInk.Width / 2f);
+                float sy = y + (sdfInk.Y + sdfInk.Height / 2f) - (sharpInk.Y + sharpInk.Height / 2f);
+                FontManager.DrawSkinMainSharp(ch, sx, sy, size, text);
+            }
         }
 
         // 980×160 の板とタイトル。開いたときは土台だけ伸ばし、タイトルは原寸で上に置く
