@@ -191,10 +191,13 @@ public sealed class PlayerJoin
         if (Game.IsSettingsOpen) return Result.None;
         if (communication >= 0)
         {
-            communication += dt;
-            if (!successVoice && communication >= 2.4f)
-            { successVoice = true; MenuVoice.Play("Sound/Entry/DataLoadSuccess.ogg"); }
-            if (communication < CommunicationEnd) return Result.None;
+            if (!SceneManager.SkipTransitions)
+            {
+                communication += dt;
+                if (!successVoice && communication >= 2.4f)
+                { successVoice = true; MenuVoice.Play("Sound/Entry/DataLoadSuccess.ogg"); }
+                if (communication < CommunicationEnd) return Result.None;
+            }
             // ここで初めて参加したことにする
             LocalSession.Join(side, keySet, Slot);
             Active = false;

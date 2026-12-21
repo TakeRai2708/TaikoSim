@@ -11,7 +11,7 @@ namespace TakeTaikoSimulator.Scenes
     //
     // TaikøNauts の動画（11/5 の六段 2026-11-05_09-32-24.mp4 の 17.8〜23.6秒）を 1/60 秒ずつ測った値：
     //   ① 段位選択が 0.47秒で暗くなる → 0.6秒 真っ黒
-    //   ② 道場の絵が 0.47秒で明るくなる → 3.2秒 見せる → 0.53秒で暗くなる
+    //   ② 道場の絵が 0.47秒で明るくなる → 2秒 見せる → 0.53秒で暗くなる（TaikøNauts は 3.2秒。12/21「オフだったら３～５秒ぐらいで」で全体約4.6秒に）
     //   ③ そのまま演奏画面が 0.5秒で明るくなる（扉は閉まったまま。ここから DanShutter が動く）
     //   ・絵（Background.png は 1920×1300）は、明るくなり始めてから 1秒に 73.5px ずつ上へ流れて、220px（下のはし）で止まる
     //   ・右上に段位のプレート（danPlatePath）。画像そのままの大きさ（190×371）で左上 (1620, 140)
@@ -21,7 +21,7 @@ namespace TakeTaikoSimulator.Scenes
         private const string BackgroundImage = "Image/07.DanLoading/Background.png";
 
         private const float FadeOutSeconds = 0.47f, BlackSeconds = 0.6f, InSeconds = 0.47f;
-        private const float ShowSeconds = 3.2f, OutSeconds = 0.53f, GameFadeInSeconds = 0.5f;
+        private const float ShowSeconds = 2f, OutSeconds = 0.53f, GameFadeInSeconds = 0.5f;
         private const float ScrollSpeed = 73.5f, ScrollMax = 220f;
         // 11/8 たけらい「段プレートが小さい」：前は 150×320 の箱に合わせていて、本家の 0.79 倍になっていた。
         //   本家（10/31 の動画 59 秒）は Dan_Plate.png（190×371）をそのままの大きさで、左上 (1620, 140) に出していた

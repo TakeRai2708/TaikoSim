@@ -5,7 +5,7 @@ namespace TakeTaikoSimulator.Audio
 {
     // 選曲画面のプレビュー(選んでいる曲を DEMOSTART の位置から流す)
     //   ・カーソルが止まったら、裏で先に読み込んでおく(大きい曲でも画面が止まらないように)
-    //   ・流し始めるのは「流して」と言われたとき(TaikøNauts と同じく、曲の板が開いたとき)
+    //   ・通常は板が開いたとき、即プレビューでは音源の準備ができた時点で流す
     //   ・最初から普通の大きさで流す(TaikøNauts と同じくフェードなし)。曲の最後まで行ったら頭から繰り返す
     public sealed class SongPreview : IDisposable
     {
@@ -17,7 +17,7 @@ namespace TakeTaikoSimulator.Audio
         private string? attempted;     // 最後に読み込みを始めた曲(読めなかったときに、何度も読み直さないため)
         private float wait;
 
-        private Task<(Song? Song, double StartMs)>? loading;
+        private Task<(Song? Song, double StartSeconds)>? loading;
         private string? loadingTja;
         private int loadingAudio;
 
@@ -40,7 +40,7 @@ namespace TakeTaikoSimulator.Audio
             {
                 wanted = tja;
                 attempted = null;
-                wait = LoadWaitSeconds;
+                wait = ConfigManager.Game.EnabledFast?.InstantPreview == true ? 0f : LoadWaitSeconds;
                 StopCurrent();
             }
             playWanted = play && tja != null;
@@ -64,31 +64,13 @@ namespace TakeTaikoSimulator.Audio
                 wait = 0;
             }
 
-            // 読み込んである曲を、流す・止める
-            if (song != null)
-            {
-                if (playWanted && !playing)
-                {
-                    song.SetVolume(Volume);
-                    song.SetLoop(true);
-                    song.Play(songStartMs);
-                    playing = true;
-                }
-                else if (!playWanted && playing)
-                {
-                    song.Stop();
-                    playing = false;
-                }
-                else if (playing) song.SetVolume(Volume);
-            }
-
             // 裏で読み込み中
             if (loading != null)
             {
                 if (!loading.IsCompleted) return;
                 Song? loaded = null;
-                double startMs = 0;
-                if (loading.IsCompletedSuccessfully) (loaded, startMs) = loading.Result;
+                double startSeconds = 0;
+                if (loading.IsCompletedSuccessfully) (loaded, startSeconds) = loading.Result;
                 loading = null;
                 bool stillWanted = string.Equals(loadingTja, wanted, StringComparison.OrdinalIgnoreCase)
                     && loadingAudio == AudioManager.Generation;
@@ -100,9 +82,26 @@ namespace TakeTaikoSimulator.Audio
                 }
                 song = loaded;
                 songAudio = loadingAudio;
-                songStartMs = startMs;
+                songStartMs = PreviewStartMs(startSeconds, loaded.LengthMs);
                 playing = false;
-                return; // 次のフレームで、流してよければ流す
+            }
+
+            // 読み込んである曲を、流す・止める
+            if (song != null)
+            {
+                if (playWanted && !playing)
+                {
+                    song.SetVolume(Volume);
+                    song.SetLoop(true);
+                    playing = song.TryPlay(songStartMs, out _);
+                    if (!playing) StopCurrent();
+                }
+                else if (!playWanted && playing)
+                {
+                    song.Stop();
+                    playing = false;
+                }
+                else if (playing) song.SetVolume(Volume);
             }
 
             if (wanted == null || song != null || string.Equals(wanted, attempted, StringComparison.OrdinalIgnoreCase)) return;
@@ -118,8 +117,15 @@ namespace TakeTaikoSimulator.Audio
                 var info = TjaParser.ReadPreview(tja);
                 if (info == null) return ((Song?)null, 0.0);
                 Song? loaded = Song.Load(info.Value.WavePath, out _);
-                return (loaded, info.Value.DemoStartSec * 1000.0);
+                return (loaded, info.Value.DemoStartSec);
             });
+        }
+
+        // DEMOSTART は音源先頭からの秒数。譜面の OFFSET は足さない。
+        internal static double PreviewStartMs(double seconds, double lengthMs)
+        {
+            double ms = seconds * 1000.0;
+            return ms >= 0 && ms < lengthMs ? ms : 0;
         }
 
         private static float Volume => (float)ConfigManager.Sound.GetFinalVolume(ConfigManager.Sound.MusicVolume);

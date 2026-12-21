@@ -95,6 +95,11 @@ namespace TakeTaikoSimulator.Scenes
             }
             FontManager.PreloadSkinMain(dan.Course.Songs.Select(s => s.Title).Append("???").Append(dan.Course.Title).ToArray());
             BuildSoundEvents();
+            if (SceneManager.SkipTransitions)
+            {
+                SkipSounds();
+                age = FullyShownAt;
+            }
             string? skin = SkinManager.CurrentPath;
             if (skin != null && aStyle != null)
             {

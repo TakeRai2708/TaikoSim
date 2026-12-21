@@ -39,7 +39,11 @@ public static class LocalSession
         Profiles[to] = Profiles[from];
         KeySets[to] = KeySets[from]; KeySets[from] = 1 - KeySets[to];
         Options[to] = Options[from]; Options[from] = ConfigManager.Copy(ConfigManager.Game);
-        if (Controller == from) Controller = to;
+        if (Controller == from)
+        {
+            Controller = to;
+            ConfigManager.Game.LastSide = to;
+        }
     }
     public static int[] Players => Enumerable.Range(0, 2).Where(p => Joined[p]).ToArray();
 
@@ -73,6 +77,9 @@ public static class LocalSession
         {
             // メニューを動かす人：今の設定そのものを、その人の値にする
             PlayerSettings.Activate(slot);
+            ConfigManager.Game.LastProfile = slot;
+            ConfigManager.Game.LastSide = side;
+            ConfigManager.Game.LastKeySet = keySet;
             Options[side] = ConfigManager.Copy(ConfigManager.Game);
         }
         else
@@ -106,10 +113,20 @@ public static class LocalSession
         var oldInput = InputOverride;
         OptionsContext = Options[player];
         InputOverride = player;
-        try { action(); }
+        bool completed = false;
+        try
+        {
+            action();
+            completed = true;
+        }
         finally
         {
             // メニューを動かす人の分は、変えた値をそのまま今の設定に残す（その人のデータに保存されるので、古い値に戻さない）
-            WriteOptions(current, player == Controller ? ReadOptions(Options[player]) : previous); OptionsContext = oldOptions; InputOverride = oldInput; }
+            // 入れ子の間は呼び出し元のプレイヤーに、例外時は実行前の設定に戻す。
+            bool keep = completed && oldOptions == null && player == Controller;
+            WriteOptions(current, keep ? ReadOptions(Options[player]) : previous);
+            OptionsContext = oldOptions;
+            InputOverride = oldInput;
+        }
     }
 }

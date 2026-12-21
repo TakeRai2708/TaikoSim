@@ -13,7 +13,8 @@ namespace TakeTaikoSimulator.Graphics
     //   読む側（SkinManager・PlayDancers）は、用意できた画像があれば GPU に送るだけにする。
     internal static class ImagePrefetch
     {
-        private static readonly ConcurrentDictionary<string, Image> ready = new(StringComparer.OrdinalIgnoreCase);
+        private readonly record struct Prepared(Image Image, string? ContentKey);
+        private static readonly ConcurrentDictionary<string, Prepared> ready = new(StringComparer.OrdinalIgnoreCase);
 
         // 用意しておく。同じ画像が何回あってもよい。終わるまで待つ（メインのスレッドから呼ぶ）
         public static void Prefetch(IEnumerable<string> fullPaths)
@@ -24,24 +25,40 @@ namespace TakeTaikoSimulator.Graphics
             var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) };
             Parallel.ForEach(list, options, path =>
             {
-                if (Decode(path) is Image image && !ready.TryAdd(path, image)) Raylib.UnloadImage(image);
+                if (Decode(path, out string? key) is Image image && !ready.TryAdd(path, new Prepared(image, key)))
+                    Raylib.UnloadImage(image);
             });
         }
 
         // 用意してあれば取り出す（取り出した画像の片付けは、取り出した側で）
-        public static bool TryTake(string fullPath, out Image image) => ready.TryRemove(Normalize(fullPath), out image);
+        public static bool TryTake(string fullPath, out Image image) => TryTake(fullPath, out image, out _);
+
+        public static bool TryTake(string fullPath, out Image image, out string? key)
+        {
+            bool found = ready.TryRemove(Normalize(fullPath), out Prepared prepared);
+            image = prepared.Image;
+            key = prepared.ContentKey;
+            return found;
+        }
+
+        // 同じ絵を使う踊り子のフレームをまとめる。先読み時のデータを使い、描画側で PNG を読み直さない。
+        internal static string ContentKey(byte[] bytes) =>
+            bytes.Length + ":" + Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(bytes));
 
         // 使わなかった画像を捨てる
         public static void Clear()
         {
             foreach (string key in ready.Keys)
-                if (ready.TryRemove(key, out Image image)) Raylib.UnloadImage(image);
+                if (ready.TryRemove(key, out Prepared prepared)) Raylib.UnloadImage(prepared.Image);
         }
 
         // 画像ファイルを1枚ほどく（どのスレッドからでもよい。GPU は使わない）。読めなければ null
         //   踊り子の画像は、透明な所の色を埋めておく（SkinManager と同じ決まり）
-        public static Image? Decode(string fullPath)
+        public static Image? Decode(string fullPath) => Decode(fullPath, out _);
+
+        private static Image? Decode(string fullPath, out string? key)
         {
+            key = null;
             try
             {
                 byte[] data = File.ReadAllBytes(fullPath);
@@ -51,7 +68,11 @@ namespace TakeTaikoSimulator.Graphics
                     Raylib.UnloadImage(image);
                     return null;
                 }
-                if (NeedsBleed(fullPath)) AlphaBleed.Apply(ref image);
+                if (NeedsBleed(fullPath))
+                {
+                    key = ContentKey(data);
+                    AlphaBleed.Apply(ref image);
+                }
                 return image;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

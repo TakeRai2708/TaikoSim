@@ -26,7 +26,7 @@ try
     Rlgl.GlInit(1920, 1080); initialized = true;
     Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
     typeof(SkinManager).GetProperty(nameof(SkinManager.CurrentPath))!.SetValue(null, skin.FullName);
-    var folder = skin.CreateSubdirectory("Test/0");
+    var folder = skin.CreateSubdirectory("Dancer/Test/0");
     File.WriteAllText(Path.Combine(folder.FullName, "Config.json"), """
         {
           "inMotionMeasureCount":1, "loopMotionMeasureCount":4, "outMotionMeasureCount":1,
@@ -45,7 +45,7 @@ try
     Save("In", 0, 10);
     Save("In", 1, 20);
     for (int i = 0; i < 4; i++) Save("Loop", i, 20 + i * 10);
-    var plan = new PlayDancers.Plan("Test", [0,0,0,0,0], [0,0,0,40,80]);
+    var plan = new PlayDancers.Plan("Dancer/Test", [0,0,0,0,0], [0,0,0,40,80]);
     var dancers = new PlayDancers();
     target = Raylib.LoadRenderTexture(80, 16);
     void CheckFrame(string label, params int[] expected)
@@ -94,6 +94,13 @@ try
         }
     }
     CheckMotion();
+
+    // 先読み後にディスクの絵を変えても、用意済みの画像だけで同じ動きを描ける。
+    var prefetch = typeof(PlayDancers).Assembly.GetType("TakeTaikoSimulator.Graphics.ImagePrefetch")!;
+    prefetch.GetMethod("Prefetch")!.Invoke(null, [PlayDancers.ImagePaths(plan)]);
+    Save("In", 0, 99);
+    CheckMotion();
+    Save("In", 0, 10);
 
     // aup2 では配置基準が左上。PNG と同じ位置・色で各コマを描く。
     void AddClip(string motion, int count)

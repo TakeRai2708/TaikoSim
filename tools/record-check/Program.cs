@@ -1,3 +1,4 @@
+using TakeTaikoSimulator.Scenes;
 using TakeTaikoSimulator.Charts;
 
 int passed = 0;
@@ -143,17 +144,21 @@ Console.WriteLine($"PASS: {passed} best-record checks");
 
 // 画面やネイティブ音声なしで、参加・キー移行・設定の分離を確認する。
 var sharedConfig = TakeTaikoSimulator.Configs.ConfigManager.Game;
-TakeTaikoSimulator.Scenes.LocalSession.Reset();
-Check(!TakeTaikoSimulator.Scenes.LocalSession.Don(0) && TakeTaikoSimulator.Scenes.LocalSession.Count == 1, "1Pの初ドンは参加だけ");
-Check(TakeTaikoSimulator.Scenes.LocalSession.Don(0) && TakeTaikoSimulator.Scenes.LocalSession.Count == 1, "参加済みのドンで1人確定");
-TakeTaikoSimulator.Scenes.LocalSession.Reset();
-Check(!TakeTaikoSimulator.Scenes.LocalSession.Don(1) && TakeTaikoSimulator.Scenes.LocalSession.Controller == 1, "2P側だけでも参加して操作できる");
-Check(!TakeTaikoSimulator.Scenes.LocalSession.Don(0) && TakeTaikoSimulator.Scenes.LocalSession.Count == 2, "反対側の初ドンでは人数確定しない");
-Check(TakeTaikoSimulator.Scenes.LocalSession.Don(1) && TakeTaikoSimulator.Scenes.LocalSession.Don(0), "2人参加後はどちらでも人数確定");
-TakeTaikoSimulator.Scenes.LocalSession.Reset();
-Check(!TakeTaikoSimulator.Scenes.LocalSession.Don(0) & !TakeTaikoSimulator.Scenes.LocalSession.Don(1), "同時初参加で即確定しない");
+LocalSession.Reset();
+LocalSession.Join(0, 0, 1);
+Check(LocalSession.Count == 1 && sharedConfig.LastProfile == 1, "前回のプレイヤーを保存");
+LocalSession.MoveSide(0, 1);
+Check(LocalSession.Controller == 1 && sharedConfig.LastSide == 1 && sharedConfig.LastKeySet == 0, "移動先とキーの組を保存");
+LocalSession.Join(0, 1, 2);
+Check(LocalSession.Count == 2 && sharedConfig.LastProfile == 1 && sharedConfig.LastSide == 1, "途中参加で前回のプレイヤーを上書きしない");
+LocalSession.Reset();
+LocalSession.Join(sharedConfig.LastSide, sharedConfig.LastKeySet, sharedConfig.LastProfile);
+Check(LocalSession.Controller == 1 && LocalSession.Profiles[1] == 1 && LocalSession.KeySets[1] == 0, "爆速起動時の参加状態");
+LocalSession.Reset();
+LocalSession.Join(0, 0);
+LocalSession.Join(1, 1);
 bool invalidSide = false;
-try { TakeTaikoSimulator.Scenes.LocalSession.Don(2); } catch (ArgumentOutOfRangeException) { invalidSide = true; }
+try { LocalSession.Join(2, 0); } catch (ArgumentOutOfRangeException) { invalidSide = true; }
 Check(invalidSide && TakeTaikoSimulator.Scenes.LocalSession.Count == 2, "不正な側を参加させない");
 var localOptions = TakeTaikoSimulator.Scenes.LocalSession.Options;
 Check(!ReferenceEquals(localOptions[0], localOptions[1]) && !ReferenceEquals(localOptions[0], sharedConfig), "両側のオプションを共有しない");
@@ -178,7 +183,7 @@ var oldKeys = System.Text.Json.JsonSerializer.Deserialize("""
 """, KeyCheckContext.Default.KeyConfig)!;
 oldKeys.Fix();
 Check(!oldKeys.NeedsSetup() && oldKeys.DrumKeys.Count == 8, "旧1P設定を保ちセットアップを強制しない");
-Check(oldKeys.DrumKeys[TakeTaikoSimulator.Configs.DrumPart.P2LeftKa].Single() == Raylib_cs.KeyboardKey.C, "旧ファイルにも未定義の2P初期値を補完");
+Check(oldKeys.DrumKeys[TakeTaikoSimulator.Configs.DrumPart.P2LeftKa].Count == 0, "旧ファイルの未定義の2Pキーは空のまま");
 Check(!oldKeys.TryAddDrumKey(TakeTaikoSimulator.Configs.DrumPart.P2LeftDon, Raylib_cs.KeyboardKey.F, out _), "両側で同じキーの登録を拒否");
 Check(oldKeys.TryReplaceDrumKey(TakeTaikoSimulator.Configs.DrumPart.P2LeftDon, Raylib_cs.KeyboardKey.B, out _), "2P独立キーを登録できる");
 string keyJson = System.Text.Json.JsonSerializer.Serialize(oldKeys, KeyCheckContext.Default.KeyConfig);
@@ -186,10 +191,7 @@ var restored = System.Text.Json.JsonSerializer.Deserialize(keyJson, KeyCheckCont
 restored.Fix();
 Check(restored.DrumKeys[TakeTaikoSimulator.Configs.DrumPart.P2LeftDon].Single() == Raylib_cs.KeyboardKey.B, "2PキーをJSONで往復保存できる");
 var defaults = new TakeTaikoSimulator.Configs.KeyConfig();
-Check(defaults.DrumKeys[TakeTaikoSimulator.Configs.DrumPart.P2LeftDon].Single() == Raylib_cs.KeyboardKey.V
-    && defaults.DrumKeys[TakeTaikoSimulator.Configs.DrumPart.P2RightDon].Single() == Raylib_cs.KeyboardKey.N
-    && defaults.DrumKeys[TakeTaikoSimulator.Configs.DrumPart.P2LeftKa].Single() == Raylib_cs.KeyboardKey.C
-    && defaults.DrumKeys[TakeTaikoSimulator.Configs.DrumPart.P2RightKa].Single() == Raylib_cs.KeyboardKey.M, "2P初期値はC V N M");
+Check(defaults.DrumKeys.Values.All(keys => keys.Count == 0), "登録前の1P・2Pキーは空");
 Check(!oldKeys.TryReplaceDrumKey(TakeTaikoSimulator.Configs.DrumPart.P2LeftDon, Raylib_cs.KeyboardKey.F, out _)
     && oldKeys.DrumKeys[TakeTaikoSimulator.Configs.DrumPart.P2LeftDon].Single() == Raylib_cs.KeyboardKey.B, "衝突で変更を拒否しても元のキーを残す");
 Check(TakeTaikoSimulator.Configs.ConfigManager.Copy(oldKeys).DrumKeys[TakeTaikoSimulator.Configs.DrumPart.P2LeftDon].Single() == Raylib_cs.KeyboardKey.B, "本番AOT用JSONでも2Pキーを往復できる");

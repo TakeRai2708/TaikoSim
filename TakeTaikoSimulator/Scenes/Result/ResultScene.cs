@@ -102,8 +102,11 @@ namespace TakeTaikoSimulator.Scenes
 
         internal Online.IOnlineMatch? Online { get; init; }
 
-        public ResultScene(PlayResultData data, bool returnToSelect)
+        private readonly string retryPath;
+
+        public ResultScene(PlayResultData data, bool returnToSelect, string retryPath)
         {
+            this.retryPath = retryPath;
             this.data = data;
             this.returnToSelect = returnToSelect;
             scoreText = data.Stats.Score.ToString(CultureInfo.InvariantCulture);
@@ -123,6 +126,11 @@ namespace TakeTaikoSimulator.Scenes
             FontManager.PrepareSkinMainText(data.Title);
             LoadSkin();
             LoadSounds();
+            if (SceneManager.SkipTransitions)
+            {
+                elapsed = BalloonTime + AcceptAfterBalloon;
+                scorePlayed = rankPlayed = crownPlayed = bestPlayed = balloonPlayed = true;
+            }
         }
 
         public override void Exit()
@@ -231,12 +239,21 @@ namespace TakeTaikoSimulator.Scenes
                 return;
             }
 
+            FastOptions? fast = ConfigManager.Game.EnabledFast;
+            // オンラインの結果からは、ひとりでやりなおさない（みんなと同じ流れで戻る）
+            if (Online == null && fast?.Retry == true && Raylib.IsKeyPressed(fast.RetryKey)
+                && fast.Conflict(ConfigManager.Key, fast.RetryKey, false) == null && File.Exists(retryPath))
+            {
+                bgm?.Stop();
+                SceneManager.ToPlayWithLoading(new PlayScene(retryPath, data.Course, returnToSelect), data.Title, "");
+                return;
+            }
             float acceptAt = BalloonTime + AcceptAfterBalloon;
             if (elapsed < acceptAt) return;
             bool pressed = InputManager.IsDonPressed()
                 || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
             if (pressed) StartExit(true);
-            else if (elapsed >= acceptAt + AutoReturnSeconds) StartExit(false);
+            else if (elapsed >= acceptAt + (fast?.AutoReturn == true ? fast.ReturnTenths / 10f : AutoReturnSeconds)) StartExit(false);
         }
 
         // Esc(戻る)でも戻る
@@ -250,6 +267,7 @@ namespace TakeTaikoSimulator.Scenes
             if (exitElapsed >= 0f) return;
             exitElapsed = 0f;
             if (byInput) donSound?.Play(SeVolume);
+            if (SceneManager.SkipTransitions) GoBack();
         }
 
         private void GoBack()

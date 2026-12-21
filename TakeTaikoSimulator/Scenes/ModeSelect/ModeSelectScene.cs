@@ -115,7 +115,7 @@ namespace TakeTaikoSimulator.Scenes
 
         public ModeSelectScene(bool intro = false)
         {
-            introTime = intro ? 0f : -1f;
+            introTime = intro && !SceneManager.SkipTransitions ? 0f : -1f;
         }
 
         public override void Enter()
@@ -312,6 +312,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private void StartDecide(Item item)
         {
+            if (SceneManager.SkipTransitions) { Open(item); return; }
             hideDecidedList = false;
             deciding = item;
             list.StartDecide();

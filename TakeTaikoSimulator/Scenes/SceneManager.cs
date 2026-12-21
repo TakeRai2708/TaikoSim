@@ -12,6 +12,8 @@ namespace TakeTaikoSimulator.Scenes
     //   ・明るくしている間は、次の画面はもう動いている
     public static class SceneManager
     {
+        public static bool SkipTransitions => Configs.ConfigManager.Game.EnabledFast?.SkipTransitions == true;
+
         // 今の画面
         public static Scene? Current { get; private set; }
 
@@ -44,9 +46,18 @@ namespace TakeTaikoSimulator.Scenes
         // そのほか(クレジット・セットアップ・演奏をやめたとき)：0.3秒で暗く → 0.3秒で明るく
         public static void Simple(Scene scene) => ChangeScene(scene, 0.3f, 0f, 0.3f);
         // 選曲 → 演奏：黒くせずに、曲の読み込み画面(虹色の幕)をはさむ。動きは SongLoading にまとめた
-        public static void ToPlayWithLoading(Scene scene, string title, string subtitle, float? wait = null) => SongLoading.Start(scene, title, subtitle, wait);
+        public static void ToPlayWithLoading(Scene scene, string title, string subtitle, float? wait = null)
+        {
+            if (scene is PlayScene { IsDan: false } or LocalPlayScene) PlayBackground.BeginPrepare();
+            if (SkipTransitions) ChangeScene(scene);
+            else SongLoading.Start(scene, title, subtitle, wait);
+        }
         // 段位選択 → 段位の演奏：道場の絵の読み込み画面をはさむ（DanLoading）
-        public static void ToDanPlay(Scene scene, Charts.DanCourse course) => DanLoading.Start(scene, course);
+        public static void ToDanPlay(Scene scene, Charts.DanCourse course)
+        {
+            if (SkipTransitions) ChangeScene(scene);
+            else DanLoading.Start(scene, course);
+        }
 
         // 暗くしている途中・真っ黒の間(今の画面を操作させない)
         //   曲の読み込み画面の、幕が開き始めるまでも同じ
@@ -60,7 +71,7 @@ namespace TakeTaikoSimulator.Scenes
         public static void FromBoot(Scene scene, float fadeIn)
         {
             ChangeScene(scene, 0f, 0f, fadeIn);
-            bootIntro = true;
+            bootIntro = !SkipTransitions;
         }
 
         // 画面を切り替える予約をする
@@ -69,6 +80,7 @@ namespace TakeTaikoSimulator.Scenes
         //   fadeIn ：次の画面をだんだん明るくする秒数(0 ならいきなり)
         public static void ChangeScene(Scene scene, float fadeOut = 0f, float hold = 0f, float fadeIn = 0f)
         {
+            if (SkipTransitions) fadeOut = hold = fadeIn = 0f;
             fadeOutSeconds = Math.Max(0f, fadeOut);
             holdSeconds = Math.Max(0f, hold);
             fadeInSeconds = Math.Max(0f, fadeIn);
