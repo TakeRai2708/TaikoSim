@@ -210,7 +210,7 @@ public sealed class EntryScene : Scene
     {
         exitOpen = true;
         exitCursor = 1;
-        exitAge = 0f;
+        exitAge = SceneManager.SkipTransitions ? ExitOpenSeconds : 0f;
         MenuSounds.Ka();
     }
 
@@ -236,7 +236,7 @@ public sealed class EntryScene : Scene
     {
         step = Step.Side;
         sideCursor = 1;
-        sideAge = 0f;
+        sideAge = SceneManager.SkipTransitions ? SideOpenSeconds : 0f;
         sideDecide = -1f;
         chara.Load();
         chara.SetIdle("songselect_loop", c => c.SongSelectLoopTime);
@@ -275,7 +275,7 @@ public sealed class EntryScene : Scene
     {
         if (sideDecide >= 0f || sideAge < SideOpenSeconds) return;
         sideCursor = index;
-        sideDecide = 0f;
+        sideDecide = SceneManager.SkipTransitions ? SideDecideSeconds : 0f;
         if (index == 1) MenuSounds.Cancel();
         else MenuSounds.Don();
     }

@@ -156,6 +156,7 @@ namespace TakeTaikoSimulator.Scenes
         private void BeginReturn(Action swap)
         {
             if (returnTime >= 0f) return;
+            if (SceneManager.SkipTransitions) { swap(); return; }
             returnTime = 0f;
             returnSwap = swap;
         }
@@ -324,7 +325,7 @@ namespace TakeTaikoSimulator.Scenes
             UpdateTnBackground(0f);
             if (bgShown >= 0) SkinManager.GetTexture(Tn + $"Background/{bgShown}.png");   // 黒幕の間に読んでおく
             MenuSkin.Preload(MenuSkin.SongFolder, MenuSkin.BarImages.Concat(MenuSkin.SongImages).Concat(MenuSkin.TnSongImages).Concat(SongRecordPanel.Images));
-            SongLoading.Preload(); // 曲の読み込み画面の画像(決めた瞬間に止まらないように)
+            if (!SceneManager.SkipTransitions) SongLoading.Preload(); // 曲の読み込み画面の画像(決めた瞬間に止まらないように)
             smallControlGuide?.Unload();
             smallControlGuide = null;
             largeControlGuide?.Unload();
@@ -754,10 +755,18 @@ namespace TakeTaikoSimulator.Scenes
             //   ジャンルは、点滅のあと白い枠で少し待ってから、めくれる動きに入る(FlipStart)
             if (list.Deciding)
             {
-                if (list.DecideTime < (flipOpen != null ? FlipStart : BarList.BlinkEnd)) return;
+                if (!SceneManager.SkipTransitions && list.DecideTime < (flipOpen != null ? FlipStart : BarList.BlinkEnd)) return;
                 list.EndDecide();
                 if (flipOpen != null)
                 {
+                    if (SceneManager.SkipTransitions)
+                    {
+                        flipOpen();
+                        flipOpen = null;
+                        flipFromBack = false;
+                        list.OpenNow();
+                        return;
+                    }
                     flipTime = 0f;
                     flipOpened = false;
                     return;
@@ -1141,13 +1150,17 @@ namespace TakeTaikoSimulator.Scenes
             diffType = BarType(item);
             diffItem = item;
             diffOpen = true;
-            diffTime = 0f;
+            diffTime = SceneManager.SkipTransitions ? MarkerAt + MarkerFade : 0f;
             diffDecideTime = -1f;
             markerBounce = 1f;
             uraCount = 0;
             if (selectPrompt) { MenuVoice.StopLoop(); selectPrompt = false; }
-            MenuVoice.PlayAfter(DecideSongVoice, DecideSongVoiceDelay);
-            list.StartDecide(); // 枠の点滅(まだ開いていなかったら、すぐ開く)
+            if (SceneManager.SkipTransitions) list.OpenNow();
+            else
+            {
+                MenuVoice.PlayAfter(DecideSongVoice, DecideSongVoiceDelay);
+                list.StartDecide();
+            }
             bool hasOni = HasCourse(CourseType.Oni), hasUra = HasCourse(CourseType.Edit);
             // おにが無くて裏だけある曲は、最初から裏(OpenTaiko と同じ)
             ura = hasUra && (!hasOni || lastCourse == CourseType.Edit);
@@ -1174,7 +1187,8 @@ namespace TakeTaikoSimulator.Scenes
             diffOpen = false;
             diffSong = null;
             list.EndDecide();
-            list.CollapseAfterDifficulty();
+            if (SceneManager.SkipTransitions) list.OpenNow();
+            else list.CollapseAfterDifficulty();
         }
 
         private void UpdateDifficulty()
@@ -1240,7 +1254,7 @@ namespace TakeTaikoSimulator.Scenes
             uraCount = 0;
             MenuSounds.UraFlip();
             // スキンに Oni_Transition.png があればアニメ(カードの中身は、くるっと回るときに切り替える)。無ければすぐ切り替え
-            if (SkinManager.GetTexture(UraTransitionPath) != null) { uraFlipTime = 0f; uraSwapped = false; }
+            if (!SceneManager.SkipTransitions && SkinManager.GetTexture(UraTransitionPath) != null) { uraFlipTime = 0f; uraSwapped = false; }
             else ura = !ura;
         }
 
@@ -1323,20 +1337,19 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             MenuSounds.Don();
-            MenuVoice.Play(DecideDifficultyVoice);
+            if (!SceneManager.SkipTransitions) MenuVoice.Play(DecideDifficultyVoice);
             diffDecideTime = 0f;
             lastCourse = type;
             courseChosenThisRun = true;
             lastSongKey = diffSong.Key;
             SongHistory.AddPlayed(diffSong.Key, diffSong.WriteTime);
             preview.Dispose();
-            // どんちゃんがジャンプして止まる → 2.53秒後に幕（11/8 たけらい「選択したら動いて、そのあとに移行アニメーション」。TaikøNauts の録画どおり）
-            //   どんちゃんがいないスキン（シンプルなど）は、今までどおり 0.4秒で幕
+            // ジャンプの長さだけ待ち、止め絵のための固定待ちは入れない。
             float? wait = null;
-            if (chara.Config is CharaConfig cc && chara.HasAnim(CharaBaker.SongStartAnim))
+            if (!SceneManager.SkipTransitions && chara.Config is CharaConfig cc && chara.HasAnim(CharaBaker.SongStartAnim))
             {
                 chara.PlayHold(CharaBaker.SongStartAnim, cc.SongSelectSongStartTime, cc.SongSelectSongStartJumpIndex);
-                wait = SongLoading.WaitWithCharaSeconds;
+                wait = Math.Clamp(cc.SongSelectSongStartTime / 1000f, 0.4f, 2.53f);
             }
             // 曲の読み込み画面(虹色の幕)をはさんで演奏へ。読み込みは幕が閉じてから
             Scene target = training ? new TrainingScene(diffSong.TjaPath, type)

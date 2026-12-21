@@ -8,14 +8,14 @@ namespace TakeTaikoSimulator.Scenes
     // 難易度を決めてから演奏が始まるまでの「曲の読み込み画面」(スキンの Image/03.SongLoading/)
     //
     // TaikøNauts の動画(10/29 の A.mp4。82.4〜87.9秒)を 1/60 秒ずつ測った値：
-    //   ① 決めてから 0.4秒は選曲画面のまま(押しても反応しない)
+    //   ① 決めてから 少なくとも0.4秒は選曲画面のまま(押しても反応しない)
     //   ② 虹色の幕(Background_Fade.png を左右半分に分けたもの)が、両側から 0.48秒で閉じる(一定の速さ)
     //   ③ 閉じたら Background.png にかわる。そこから
     //        ・ヒントとキラキラ(Background_Light.png)…… 0.15秒で出てくる
     //        ・ドンとカツ(Chara.png の左半分・右半分)…… 外側の上から飛びこんでくる(0.3秒。横は一定の速さ、縦は落ちるように速くなる。0.25秒で見えきる)
     //        ・曲名の板(Plate.png)…… 0.02秒後から 0.28秒で、真ん中から横に広がる(一定の速さ。広がるのといっしょに濃くなる)
     //        ・曲名とサブタイトル …… 板が広がりきった瞬間に、いきなり出る
-    //   ④ ここで曲を読み込む(読み込みが早く終わっても、幕が閉じてから 3.83秒は見せる)
+    //   ④ ここで曲を読み込む(読み込みが早く終わっても、幕が閉じてから 1秒は見せる)
     //   ⑤ 消える(0.29秒)
     //        ・曲名 …… 板がつぶれ始めると同時に消える
     //        ・曲名の板 …… 0.03秒後から 0.09秒で、上下につぶれて消える
@@ -31,11 +31,6 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== TaikøNauts の動画を測った秒数 =====
         private const float WaitSeconds = 0.40f;        // 決めてから幕が動き出すまで（どんちゃんがいないとき）
-        // どんちゃんがいるとき：決めてから幕が動き出すまで
-        //   11/8 測りなおし：TaikøNauts は「決める → どんちゃんがジャンプして止まる → 2.53秒後に幕」（2026-11-08 00-39-05.mp4 の 141.53→144.07 秒。
-        //   10/29 の動画でも 80.27→83.03 秒で 2.76秒。こっちは途中でシステムメニューを触っていた）。
-        //   前の 0.40秒は、決めた瞬間ではなく、そのあとの別の動きから測っていた
-        public const float WaitWithCharaSeconds = 2.53f;
         private static float waitSeconds = WaitSeconds;
         private const float CurtainSeconds = 0.48f;     // 幕が閉じる・開く時間(一定の速さ)
         private const float LightInSeconds = 0.15f;     // ヒントとキラキラが出てくる時間
@@ -45,7 +40,7 @@ namespace TakeTaikoSimulator.Scenes
         private const float CharaInY = 125f;            //   はじめは上へ 125px
         private const float PlateInDelay = 0.02f;       // 板が広がり始めるまで
         private const float PlateInSeconds = 0.28f;     // 板が広がりきるまで(このとき曲名が出る)
-        private const float ShowSeconds = 3.83f;        // 幕が閉じてから消え始めるまで(いちばん短いとき)
+        private const float ShowSeconds = 1f;        // 幕が閉じてから消え始めるまで(いちばん短いとき)
         private const float AfterLoadSeconds = 0.3f;    // 読み込みが長かったときも、読み終わってからこれだけは見せる
         private const float OutSeconds = 0.29f;         // 消える時間(このあと幕が開く)
         private const float PlateOutDelay = 0.03f, PlateOutSeconds = 0.09f;
@@ -86,8 +81,6 @@ namespace TakeTaikoSimulator.Scenes
             requested = false;
             timer = shownTime = afterLoad = 0f;
             phase = Phase.Wait;
-            // 演奏画面の背景・踊り子を先に決めて、画像をほどく所までを裏で始める（幕が閉じてからの準備を短くする）
-            if (scene is PlayScene) PlayBackground.BeginPrepare();
             Preload();
             FontManager.PreloadSkinMain(new[] { title, subtitle }); // 曲名の字を先に作っておく(出た瞬間に止まらないように)
         }

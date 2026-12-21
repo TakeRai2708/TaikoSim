@@ -67,11 +67,18 @@ namespace TakeTaikoSimulator.Input
             return Raylib.IsKeyPressed(key);
         }
 
-        // 戻るキー(Esc)が押された瞬間か
-        public static bool IsBackPressed()
+        private static readonly EscapeHold escape = new();
+        private static EscapeAction escapeAction;
+
+        internal static bool UpdateEscape(bool allowHold)
         {
-            return Raylib.IsKeyPressed(KeyConfig.BackKey);
+            escapeAction = escape.Update(ConfigManager.Game.DopagakiMode && allowHold,
+                Raylib.IsWindowFocused(), Raylib.IsKeyPressed(KeyConfig.BackKey),
+                Raylib.IsKeyDown(KeyConfig.BackKey), Raylib.GetTime());
+            return escapeAction == EscapeAction.Quit;
         }
+
+        public static bool IsBackPressed() => escapeAction == EscapeAction.Back;
 
         // マウスの位置(1920×1080の座標)
         public static Vector2 MousePosition => Screen.GetMousePosition();

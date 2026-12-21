@@ -106,6 +106,7 @@ namespace TakeTaikoSimulator
             SceneManager.ChangeScene(new LoadingScene());
 
             // ウィンドウの×が押されるか、ShouldExit が true になるまで繰り返す
+            bool enteredPlay = false;
             while (!Raylib.WindowShouldClose() && !ShouldExit)
             {
                 DebugLog.BeginFrame();
@@ -121,8 +122,13 @@ namespace TakeTaikoSimulator
                 }
                 Screen.ApplyIfRequested(); // 設定でウィンドウの大きさなどが変わっていたら反映
                 SceneManager.Update(dt);   // 画面の切り替えの、暗くする・明るくする
+                Scene? previous = SceneManager.Current;
                 SceneManager.ApplyChange();
-                Update(dt);
+                // 幕を省いた場合も、前フレームの読み込み時間で演奏開始位置が飛ばないようにする。
+                bool firstFrame = SceneManager.SkipTransitions && previous != SceneManager.Current
+                    && SceneManager.Current is PlayScene or LocalPlayScene or TrainingScene;
+                Update(enteredPlay || firstFrame ? 0f : dt);
+                enteredPlay = firstFrame;
                 MenuBgm.Update(SceneManager.Current, dt);
                 WindowsIme.EndFrame(); // このフレームで文字の入力を頼まれていなければ IME を切る
                 Draw();
@@ -220,6 +226,11 @@ namespace TakeTaikoSimulator
             // スクリーンショットはどこでも反応する(設定パネル中・演奏中も)
             // ただしキー入力待ちのとき(設定パネル・セットアップ画面)は、登録の方を優先するので無視
             bool waitingKey = settings.IsWaitingKey || (SceneManager.Current?.IsWaitingKey ?? false);
+            if (InputManager.UpdateEscape(!waitingKey && !Gui.IsEditing && !settings.ShowingFastHelp))
+            {
+                ShouldExit = true;
+                return;
+            }
             if (!waitingKey && InputManager.IsSystemPressed(SystemAction.Screenshot))
             {
                 Screen.RequestScreenshot();

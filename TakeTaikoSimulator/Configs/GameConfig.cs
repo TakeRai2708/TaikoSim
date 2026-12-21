@@ -143,6 +143,9 @@ namespace TakeTaikoSimulator.Configs
         // 実際に使っている音声エンジンを画面の右上に出すか
         public bool ShowAudioEngineOverlay { get; set; } = false;
 
+        // 画面切り替えの演出を省き、Esc 長押しで終了する
+        public bool DopagakiMode { get; set; }
+
         // FPSを表示するか
         public bool ShowFps { get; set; } = true;
 

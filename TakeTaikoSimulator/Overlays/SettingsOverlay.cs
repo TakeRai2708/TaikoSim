@@ -95,6 +95,7 @@ namespace TakeTaikoSimulator.Overlays
         private SkinConfig? draftSkin, savedSkin;
         private List<string> visibleSkinNames = new();
         private bool unsavedOpen;
+        internal bool ShowingFastHelp { get; private set; }
         private bool restartOpen;   // 描画方式を変えて適用したあとの「再起動しますか？」
         private GameConfig ActiveGame => fullScreen ? draftGame! : ConfigManager.Game;
         // 右の中身のパネル（グラデーションの基準の四角。上に重ねる帯もこの四角の続きの色でぬる）
@@ -185,7 +186,8 @@ namespace TakeTaikoSimulator.Overlays
         {
             this.fullScreen = fullScreen;
             IsOpen = true;
-            animTime = 0f;
+            animTime = ConfigManager.Game.DopagakiMode ? OpenSeconds : 0f;
+            ShowingFastHelp = false;
             closing = false;
             switchTime = 99f;
             indicatorY = -1f;
@@ -216,7 +218,7 @@ namespace TakeTaikoSimulator.Overlays
         {
             if (closing) return;
             closing = true;
-            animTime = 0f;
+            animTime = ConfigManager.Game.DopagakiMode ? CloseSeconds : 0f;
             Gui.Reset();
         }
 
@@ -326,6 +328,20 @@ namespace TakeTaikoSimulator.Overlays
         }
 
         // 描画方式を変えたあとの「再起動しますか？」（11/22 たけらい）
+        private void DrawFastHelp()
+        {
+            Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, new Color(0, 0, 0, 175));
+            Rectangle box = new(530, 340, 860, 400);
+            UiTheme.FillPanel(box, 20);
+            SmoothShapes.Border(box, 20, 1.5f, Gui.BorderColor);
+            FontManager.Draw("ドパガキ仕様", box.X + 50, box.Y + 42, 38, Gui.TextColor);
+            FontManager.Draw("画面切り替えの演出を飛ばします。", box.X + 50, box.Y + 118, 28, Gui.TextColor);
+            FontManager.Draw("Esc を短く押すと、いつもどおり戻ります。", box.X + 50, box.Y + 168, 28, Gui.TextColor);
+            FontManager.Draw("Esc を3秒間押し続けると、ゲームを終了します。", box.X + 50, box.Y + 218, 28, Gui.TextColor);
+            if (Gui.PrimaryButton(new Rectangle(box.X + 280, box.Y + 295, 300, 65), "OK"))
+                ShowingFastHelp = false;
+        }
+
         private void DrawRestartDialog()
         {
             Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, new Color(0, 0, 0, 175));
@@ -370,6 +386,13 @@ namespace TakeTaikoSimulator.Overlays
                 return;
             }
             if (IsAnimating) return; // すべりこんでいる間は、何も受け付けない
+
+            if (ShowingFastHelp)
+            {
+                if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+                    ShowingFastHelp = false;
+                return;
+            }
 
             blinkTimer += dt;
             if (messageTimer > 0f) messageTimer -= dt;
@@ -465,13 +488,14 @@ namespace TakeTaikoSimulator.Overlays
 
         public void Draw()
         {
+            bool helpWasOpen = ShowingFastHelp;
             bool animating = IsAnimating;
             if (animating) Gui.SetMouseInputEnabled(false); // すべっている間はマウスにも反応しない
             Gui.BeginFrame();
 
             Rectangle content = new Rectangle(SidebarWidth + 18, HeaderHeight + 16,
                 CurrentWidth - SidebarWidth - 42, Screen.Height - HeaderHeight - HintHeight - 32);
-            if (!confirmOpen && !unsavedOpen && !restartOpen && resetStep == 0 && !animating) UpdateScroll(content);
+            if (!ShowingFastHelp && !confirmOpen && !unsavedOpen && !restartOpen && resetStep == 0 && !animating) UpdateScroll(content);
 
             // 後ろを暗くする(開き具合に合わせて)。全画面は開ききったら後ろが見えないので、動いている間だけ
             float open = OpenAmount();
@@ -490,7 +514,7 @@ namespace TakeTaikoSimulator.Overlays
 
             // はみ出しを切る範囲は、横にずらした分も足す(切る範囲は Translatef の影響を受けないので)
             Screen.BeginScissorMode((int)(content.X + slideX), (int)content.Y, (int)content.Width, (int)content.Height);
-            Gui.SetClip(confirmOpen || unsavedOpen || restartOpen || resetStep != 0 ? NoClickArea : content);
+            Gui.SetClip(ShowingFastHelp || confirmOpen || unsavedOpen || restartOpen || resetStep != 0 ? NoClickArea : content);
 
             // カテゴリを変えた直後：中身を 8px 下から戻す(ToScreenY が switchShift を足す。#057)
             float swEase = Math.Clamp((switchTime - SwitchDelay) / SwitchSeconds, 0f, 1f);   // #057：中身は等速でじわっと
@@ -535,16 +559,20 @@ namespace TakeTaikoSimulator.Overlays
             Screen.EndScissorMode();
             DrawScrollbar(content);
 
-            if (confirmOpen || unsavedOpen || restartOpen || resetStep != 0 || presetNaming >= 0) Gui.SetClip(NoClickArea);
+            if (ShowingFastHelp || confirmOpen || unsavedOpen || restartOpen || resetStep != 0 || presetNaming >= 0) Gui.SetClip(NoClickArea);
             DrawHeader();
             DrawSidebar();
             DrawHint();
             Gui.ResetClip();
-            if (!confirmOpen && !unsavedOpen && !restartOpen && resetStep == 0) DrawTips();
+            if (!ShowingFastHelp && !confirmOpen && !unsavedOpen && !restartOpen && resetStep == 0) DrawTips();
 
             DrawMessage();
 
-            if (resetStep != 0) DrawResetDialog();
+            if (ShowingFastHelp)
+            {
+                if (helpWasOpen) DrawFastHelp(); // ON を押したクリックで OK が押されないようにする
+            }
+            else if (resetStep != 0) DrawResetDialog();
             else if (confirmOpen) DrawConfirmDialog();
             else if (unsavedOpen) DrawUnsavedDialog();
             else if (restartOpen) DrawRestartDialog();
@@ -607,6 +635,9 @@ namespace TakeTaikoSimulator.Overlays
 
             GameConfig game = ActiveGame;
             game.ShowFps = CheckboxRow("FPS表示", game.ShowFps);
+            bool fast = CheckboxRow("ドパガキ仕様", game.DopagakiMode);
+            if (fast && !game.DopagakiMode) ShowingFastHelp = true;
+            game.DopagakiMode = fast;
             SubHeader("記録表示");
             game.RecordGroup = (RecordGroup)DropdownRow("recordGroup", "王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup);
             NoteRow("表示する獲得数の難易度です。曲ごとの記録は難易度別に保存します。");
@@ -1768,7 +1799,8 @@ namespace TakeTaikoSimulator.Overlays
         private void DrawHint()
         {
             string hint;
-            if (resetStep != 0) hint = "Esc：やめる";
+            if (ShowingFastHelp) hint = "Enter：OK";
+            else if (resetStep != 0) hint = "Esc：やめる";
             else if (confirmOpen) hint = "Esc：設定に戻る";
             else if (unsavedOpen) hint = "Esc：確認を閉じる";
             else if (restartOpen) hint = "Esc：あとで";
@@ -1853,6 +1885,7 @@ namespace TakeTaikoSimulator.Overlays
         // ファイルがドロップされたとき(Game から呼ばれる)
         public void OnFilesDropped(string[] paths)
         {
+            if (ShowingFastHelp) return;
             string? folder = paths.FirstOrDefault(Directory.Exists);
             if (folder == null)
             {
@@ -2152,7 +2185,7 @@ namespace TakeTaikoSimulator.Overlays
                 if (Gui.Clicked(area) && fullScreen && category != selectedCategory)
                 {
                     switchDir = (int)category > (int)selectedCategory ? 1f : -1f;
-                    switchTime = 0f;
+                    switchTime = ActiveGame.DopagakiMode ? 99f : 0f;
                     selectedCategory = category;
                     scroll = scrollTarget = contentHeight = 0f;
                     scrollDragging = false;

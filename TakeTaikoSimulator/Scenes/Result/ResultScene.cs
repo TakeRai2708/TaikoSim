@@ -121,6 +121,11 @@ namespace TakeTaikoSimulator.Scenes
             FontManager.PrepareSkinMainText(data.Title);
             LoadSkin();
             LoadSounds();
+            if (SceneManager.SkipTransitions)
+            {
+                elapsed = BalloonTime + AcceptAfterBalloon;
+                scorePlayed = rankPlayed = crownPlayed = bestPlayed = balloonPlayed = true;
+            }
         }
 
         public override void Exit()
@@ -248,6 +253,7 @@ namespace TakeTaikoSimulator.Scenes
             if (exitElapsed >= 0f) return;
             exitElapsed = 0f;
             if (byInput) donSound?.Play(SeVolume);
+            if (SceneManager.SkipTransitions) GoBack();
         }
 
         private void GoBack()

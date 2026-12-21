@@ -275,6 +275,7 @@ namespace TakeTaikoSimulator.Scenes
                     break;
 
                 case Step.Done:
+                    if (SceneManager.SkipTransitions && SongList.ErrorCount == 0) { GoNext(); return; }
                     if (shownProgress < 0.995f) return;   // 100% を見せてから
                     doneTimer += dt;
                     float wait = SongList.ErrorCount > 0 ? ErrorWait : DoneWait;
@@ -296,9 +297,12 @@ namespace TakeTaikoSimulator.Scenes
             step = Step.Leave;
 
             // この画面が透けて消えて、下から次の画面が出てくる（幕は SceneManager.DrawFade が描き続ける。黒は挟まない）
-            liftSkin = SkinLine();
-            TakeSnapshot();
-            liftTime = 0f;
+            if (!SceneManager.SkipTransitions)
+            {
+                liftSkin = SkinLine();
+                TakeSnapshot();
+                liftTime = 0f;
+            }
             Scene next = ConfigManager.Key.NeedsSetup() ? new SetupScene() : new EntryScene();
             SceneManager.FromBoot(next, 0f);
         }
