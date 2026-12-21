@@ -12,7 +12,7 @@ namespace TakeTaikoSimulator.Scenes
     //   ・明るくしている間は、次の画面はもう動いている
     public static class SceneManager
     {
-        public static bool SkipTransitions => Configs.ConfigManager.Game.DopagakiMode;
+        public static bool SkipTransitions => Configs.ConfigManager.Game.EnabledFast?.SkipTransitions == true;
 
         // 今の画面
         public static Scene? Current { get; private set; }

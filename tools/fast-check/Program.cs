@@ -1,5 +1,8 @@
 // 本体の Release ビルド後に dotnet run --project tools/fast-check -c Release
 using TakeTaikoSimulator.Configs;
+using TakeTaikoSimulator.Charts;
+using TakeTaikoSimulator.Audio;
+using Raylib_cs;
 using TakeTaikoSimulator.Input;
 using TakeTaikoSimulator.Scenes;
 
@@ -29,6 +32,68 @@ Check(hold.Update(true, true, false, true, 21) == EscapeAction.None &&
 Check(!SceneManager.SkipTransitions, "初期値 OFF");
 ConfigManager.Game.DopagakiMode = true;
 Check(ConfigManager.Copy(ConfigManager.Game).DopagakiMode, "設定の JSON 往復");
+var game = ConfigManager.Game;
+var f = game.Fast;
+Check(f.Retry && f.InstantPreview && f.HoldQuit && f.SkipTransitions &&
+      !f.SameCourse && !f.AutoReturn && !f.MuteGuidance && !f.QuickBoot, "詳細設定の初期値");
+var keys = new KeyConfig();
+Check(f.Conflict(keys, KeyboardKey.F2, false) == null && f.Conflict(keys, KeyboardKey.Escape, true) == null,
+    "画面別の F2 と Esc");
+Check(f.Conflict(keys, KeyboardKey.F1, false) != null && f.Conflict(keys, KeyboardKey.F2, true) != null &&
+      f.Conflict(keys, KeyboardKey.Enter, true) != null, "予約と重複");
+keys.DrumKeys[DrumPart.LeftDon].Add(KeyboardKey.D);
+Check(f.Conflict(keys, KeyboardKey.D, true) != null, "打鍵の重複");
+f.SkipTransitions = false;
+f.QuitKey = KeyboardKey.G;
+f.HoldTenths = 15;
+f.RetryKey = KeyboardKey.H;
+f.ReturnTenths = 45;
+Check(!SceneManager.SkipTransitions && game.EnabledFast?.InstantPreview == true, "個別に切り替え");
+game.DopagakiMode = false;
+var saved = ConfigManager.Copy(game);
+Check(saved.EnabledFast == null, "親 OFF");
+saved.DopagakiMode = true;
+Check(saved.EnabledFast is { QuitKey: KeyboardKey.G, HoldTenths: 15, RetryKey: KeyboardKey.H, ReturnTenths: 45, SkipTransitions: false },
+    "再度 ON にしてキーと時間を復元");
+hold.Update(true, true, true, true, 30, 1.5);
+Check(hold.Update(true, true, false, true, 31.49, 1.5) == EscapeAction.None &&
+      hold.Update(true, true, false, true, 31.5, 1.5) == EscapeAction.Quit, "長押し時間の変更");
+game.Fast = new();
+game.DopagakiMode = true;
+
+var folder = Directory.CreateTempSubdirectory("taiko-preview-");
+try
+{
+    string path = Path.Combine(folder.FullName, "preview.tja");
+    System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+    void Preview(string header, double expected, int encoding = 65001)
+    {
+        File.WriteAllText(path, $"TITLE:確認用\r\nWAVE:音源.ogg\r\n{header}\r\n#START\r\nDEMOSTART:999\r\n#END",
+            System.Text.Encoding.GetEncoding(encoding));
+        var info = TjaParser.ReadPreview(path);
+        Check(info?.WavePath == Path.Combine(folder.FullName, "音源.ogg") && info?.DemoStartSec == expected,
+            $"TJA {encoding} {header} → {expected} 秒");
+    }
+    Preview("DEMOSTART:42.5", 42.5);
+    Preview(" demostart : 12.345 // サビ", 12.345, 932);
+    Preview("OFFSET:-2.5\nDEMOSTART:3.75", 3.75);
+    Preview("", 0);
+    Preview("DEMOSTART:-3", 0);
+    Preview("DEMOSTART:abc", 0);
+    var startMs = typeof(SongPreview).GetMethod("PreviewStartMs", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+        .CreateDelegate<Func<double, double, double>>();
+    Check(startMs(42.5, 60000) == 42500 && startMs(60, 60000) == 0 && startMs(70, 60000) == 0 &&
+          startMs(double.NaN, 60000) == 0, "再生位置のミリ秒換算と範囲外の先頭再生");
+    var wait = typeof(SongPreview).GetField("wait", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+    using var preview = new SongPreview();
+    preview.Request(path, true);
+    Check((float)wait.GetValue(preview)! == 0, "即プレビューの読み込み待ちなし");
+    game.Fast.InstantPreview = false;
+    preview.Request(path + ".other", true);
+    Check((float)wait.GetValue(preview)! == 0.1f, "通常のプレビュー待ち");
+}
+finally { folder.Delete(true); }
+
 var first = new Probe();
 SceneManager.Simple(first);
 Check(!SceneManager.IsBlocking && first.Entries == 0, "フェード省略、フレーム境界まで予約");

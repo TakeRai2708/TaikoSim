@@ -1011,7 +1011,7 @@ namespace TakeTaikoSimulator.Scenes
                 data.RecordUpdate = SongHistory.SaveRecord(SongHistory.KeyFor(path), course.Type,
                     clear, stats.Score, stats.ScoreRank + 1);
             }
-            SceneManager.ChangeScene(new ResultScene(data, returnToSelect));
+            SceneManager.ChangeScene(new ResultScene(data, returnToSelect, path));
         }
 
         // 段位道場：今の曲の成績を DanPlay に入れる(条件パネルが今の数を出せるように、毎フレーム)

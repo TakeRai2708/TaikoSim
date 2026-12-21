@@ -344,8 +344,9 @@ namespace TakeTaikoSimulator.UI
         // スライダー＋数値ボックス
         // bar：ドラッグする部分、box：数字の部分(クリックで直接入力)
         // クリックすると選択中になり、←→で±1、Shift＋←→で±10
-        public static int Slider(string id, Rectangle bar, Rectangle box, int value, int min, int max)
+        public static int Slider(string id, Rectangle bar, Rectangle box, int value, int min, int max, bool tenths = false)
         {
+            string Format(int v) => tenths ? (v / 10m).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : v.ToString();
             // ----- 選択(クリックで選択、ほかの場所をクリックで解除) -----
             if (Clicked(bar) || Clicked(box))
             {
@@ -416,7 +417,7 @@ namespace TakeTaikoSimulator.UI
             float bubble = Approach($"sl:b:{id}", dragging || barHover ? 1f : 0f, 18f);
             if (bubble > 0.02f)
             {
-                string text = value.ToString();
+                string text = Format(value);
                 Vector2 size = FontManager.Measure(text, 20);
                 float w = Math.Max(44f, size.X + 20f), bh = 30f;
                 float by = cy - radius - 22f - bh + 6f * (1f - bubble);   // つまみの光にかぶらないように、少し上に
@@ -435,7 +436,7 @@ namespace TakeTaikoSimulator.UI
             {
                 // 入力開始
                 editingId = id;
-                editText = value.ToString();
+                editText = Format(value);
                 editSelectAll = true; // 最初は全選択
                 caretTimer = 0f;
                 editing = true;
@@ -449,7 +450,8 @@ namespace TakeTaikoSimulator.UI
                     bool isDigit = c >= '0' && c <= '9';
                     bool isMinus = c == '-' && min < 0;
 
-                    if (isDigit || isMinus)
+                    bool point = tenths && c is '.' or ',';
+                    if (isDigit || isMinus || point)
                     {
                         // 全選択中なら、前の数字を消して上書き
                         if (editSelectAll)
@@ -458,6 +460,7 @@ namespace TakeTaikoSimulator.UI
                             editSelectAll = false;
                         }
 
+                        if (point && !editText.Contains('.')) editText += ".";
                         if (isDigit && editText.Length < 6) editText += (char)c;
                         else if (isMinus && editText.Length == 0) editText += "-";
                     }
@@ -489,7 +492,10 @@ namespace TakeTaikoSimulator.UI
                 bool clickOutside = mousePressed && !IsMouseOver(box);
                 if (enter || clickOutside)
                 {
-                    if (int.TryParse(editText, out int typed))
+                    if (tenths && decimal.TryParse(editText, System.Globalization.NumberStyles.AllowDecimalPoint,
+                        System.Globalization.CultureInfo.InvariantCulture, out decimal seconds))
+                        value = (int)Math.Clamp(Math.Round(seconds * 10, MidpointRounding.AwayFromZero), min, max);
+                    else if (int.TryParse(editText, out int typed))
                     {
                         value = Math.Clamp(typed, min, max);
                     }
@@ -531,7 +537,7 @@ namespace TakeTaikoSimulator.UI
             }
             else
             {
-                DrawCentered(value.ToString(), box, 26, TextColor);
+                DrawCentered(Format(value), box, 26, TextColor);
             }
 
             return value;

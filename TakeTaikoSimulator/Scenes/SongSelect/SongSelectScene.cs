@@ -37,6 +37,8 @@ namespace TakeTaikoSimulator.Scenes
         public static void ResetForProfile()
         {
             builtFor = null;
+            courseChosenThisRun = false;
+            lastCourse = CourseType.Oni;
             inSongs = false;
             genrePos = songPos = 0;
             openSpecial = Special.None;
@@ -188,7 +190,7 @@ namespace TakeTaikoSimulator.Scenes
         private static readonly Rectangle SearchBox = new Rectangle(410, 330, 1100, 60);
         private const float SearchTextX = 430, SearchTextY = 345, SearchFontSize = 28;
         private const int SearchMaxLength = 40;
-        public override bool IsWaitingKey => searchFocused || join.Naming;
+        public override bool IsWaitingKey => searchFocused || join.Naming || options.IsTyping;
         public override bool CanOpenSettings => !join.Naming && !join.Busy;
         // 2人目の途中参加（データ選択 → 通信中 → 完了）。曲の一覧・ジャンルの一覧にいるときだけ、まだ使っていない方のキーのドンで開く
         //   難易度選択では入れない（11/12 たけらい ④A）。特訓モードは1人用なので入れない
@@ -658,7 +660,6 @@ namespace TakeTaikoSimulator.Scenes
             if (skipLock > 0f || searchFocused || options.IsOpen || diffOpen || returnTime >= 0f
                 || list.Deciding || flipTime >= 0f || SongList.IsScanning) skipGesture.Reset();
             PreloadListText();
-            preview.Update(dt);
             bool optionsWasOpen = options.IsOpen;
             if (optionsWasOpen && InputManager.IsSystemPressed(SystemAction.QuickOption) && !options.IsTyping)
                 options.Close();
@@ -711,6 +712,7 @@ namespace TakeTaikoSimulator.Scenes
             {
                 DiscardTypedChars();
                 preview.Request(null, false);
+                preview.Update(dt);
                 return;
             }
 
@@ -718,7 +720,8 @@ namespace TakeTaikoSimulator.Scenes
             //   11/14 たけらい「難易度選択画面で閉じるにカーソル合わせると曲が止まる。前はそんなことなかった」
             string? previewTja = diffOpen ? diffSong?.TjaPath
                 : inSongs && CurrentItem is { Kind: Kind.Song } now ? now.Song!.TjaPath : null;
-            preview.Request(previewTja, diffOpen || list.Expand > 0f);
+            preview.Request(previewTja, diffOpen || list.Expand > 0f || ConfigManager.Game.EnabledFast?.InstantPreview == true);
+            preview.Update(dt);
             if (returnTime >= 0f) { DiscardTypedChars(); return; }
 
             // 途中参加の板が出ている間は、そちらだけ動かす（名前の入力があるので、打った文字は捨てない）
@@ -1146,6 +1149,14 @@ namespace TakeTaikoSimulator.Scenes
                 return;
             }
             diffSong = song;
+            // 初回と該当譜面がない曲は通常選択。Shift を押しながら決定すればいつでも変更できる。
+            if (!training && courseChosenThisRun && ConfigManager.Game.EnabledFast?.SameCourse == true
+                && HasCourse(lastCourse) && !Raylib.IsKeyDown(KeyboardKey.LeftShift) && !Raylib.IsKeyDown(KeyboardKey.RightShift))
+            {
+                MenuVoice.StopLoop();
+                StartSelectedCourse(lastCourse, song);
+                return;
+            }
             diffColor = item.Color;
             diffType = BarType(item);
             diffItem = item;
@@ -1337,12 +1348,17 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             MenuSounds.Don();
+            StartSelectedCourse(type, diffSong);
+        }
+
+        private void StartSelectedCourse(CourseType type, SongEntry song)
+        {
             if (!SceneManager.SkipTransitions) MenuVoice.Play(DecideDifficultyVoice);
             diffDecideTime = 0f;
             lastCourse = type;
             courseChosenThisRun = true;
-            lastSongKey = diffSong.Key;
-            SongHistory.AddPlayed(diffSong.Key, diffSong.WriteTime);
+            lastSongKey = song.Key;
+            SongHistory.AddPlayed(song.Key, song.WriteTime);
             preview.Dispose();
             // ジャンプの長さだけ待ち、止め絵のための固定待ちは入れない。
             float? wait = null;
@@ -1352,9 +1368,9 @@ namespace TakeTaikoSimulator.Scenes
                 wait = Math.Clamp(cc.SongSelectSongStartTime / 1000f, 0.4f, 2.53f);
             }
             // 曲の読み込み画面(虹色の幕)をはさんで演奏へ。読み込みは幕が閉じてから
-            Scene target = training ? new TrainingScene(diffSong.TjaPath, type)
-                : new PlayScene(diffSong.TjaPath, type, returnToSelect: true);
-            SceneManager.ToPlayWithLoading(target, diffSong.Title, diffSong.Subtitle, wait);
+            Scene target = training ? new TrainingScene(song.TjaPath, type)
+                : new PlayScene(song.TjaPath, type, returnToSelect: true);
+            SceneManager.ToPlayWithLoading(target, song.Title, song.Subtitle, wait);
         }
 
         // ===== 検索 =====

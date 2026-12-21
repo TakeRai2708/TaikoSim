@@ -84,6 +84,7 @@ namespace TakeTaikoSimulator.Scenes
         private DanCourse? confirming;
         private int confirmChoice = 1;   // 0＝スパナ（演奏オプション。A-Style のときだけ）・1＝挑戦する・2＝挑戦しない
         private float confirmAge;
+        public override bool IsWaitingKey => options.IsTyping;
         private readonly PlayOptionsPanel options = new();   // 確認のスパナから開く演奏オプション
 
         private string toast = "";

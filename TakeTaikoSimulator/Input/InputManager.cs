@@ -68,17 +68,28 @@ namespace TakeTaikoSimulator.Input
         }
 
         private static readonly EscapeHold escape = new();
-        private static EscapeAction escapeAction;
+        private static KeyboardKey previousHoldKey;
+        private static bool back;
 
         internal static bool UpdateEscape(bool allowHold)
         {
-            escapeAction = escape.Update(ConfigManager.Game.DopagakiMode && allowHold,
-                Raylib.IsWindowFocused(), Raylib.IsKeyPressed(KeyConfig.BackKey),
-                Raylib.IsKeyDown(KeyConfig.BackKey), Raylib.GetTime());
-            return escapeAction == EscapeAction.Quit;
+            FastOptions? options = ConfigManager.Game.EnabledFast;
+            KeyboardKey key = options?.QuitKey ?? KeyConfig.BackKey;
+            bool enabled = allowHold && options?.HoldQuit == true && options.Conflict(ConfigManager.Key, key, true) == null;
+            if (key != previousHoldKey)
+            {
+                escape.Update(false, false, false, false, 0);
+                previousHoldKey = key;
+            }
+            bool esc = Raylib.IsKeyPressed(KeyConfig.BackKey);
+            EscapeAction action = escape.Update(enabled, Raylib.IsWindowFocused(),
+                enabled && Raylib.IsKeyPressed(key), enabled && Raylib.IsKeyDown(key),
+                Raylib.GetTime(), (options?.HoldTenths ?? 30) / 10.0);
+            back = enabled && key == KeyConfig.BackKey ? action == EscapeAction.Back : esc;
+            return action == EscapeAction.Quit;
         }
 
-        public static bool IsBackPressed() => escapeAction == EscapeAction.Back;
+        public static bool IsBackPressed() => back;
 
         // マウスの位置(1920×1080の座標)
         public static Vector2 MousePosition => Screen.GetMousePosition();

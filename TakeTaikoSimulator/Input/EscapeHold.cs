@@ -6,7 +6,7 @@ internal sealed class EscapeHold
 {
     private double? started;
 
-    public EscapeAction Update(bool enabled, bool focused, bool pressed, bool down, double now)
+    public EscapeAction Update(bool enabled, bool focused, bool pressed, bool down, double now, double seconds = 3)
     {
         if (!focused || !enabled)
         {
@@ -22,7 +22,7 @@ internal sealed class EscapeHold
             started = null;
             return EscapeAction.Back;
         }
-        if (now - start < 3) return EscapeAction.None;
+        if (now - start < seconds) return EscapeAction.None;
         started = null;
         return EscapeAction.Quit;
     }

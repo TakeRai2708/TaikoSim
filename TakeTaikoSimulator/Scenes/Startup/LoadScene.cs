@@ -291,6 +291,31 @@ namespace TakeTaikoSimulator.Scenes
             skinLoader = null;
         }
 
+        private static Scene FirstScene()
+        {
+            GameConfig game = ConfigManager.Game;
+            int slot = game.LastProfile;
+            if (game.EnabledFast?.QuickBoot != true || slot is < 1 or > 3 || !PlayerDataStore.HasName(slot)
+                || game.LastSide is < 0 or > 1 || game.LastKeySet is < 0 or > 1
+                || Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift))
+                return new EntryScene();
+            try
+            {
+                PlayerDataStore.NamePlate(slot);
+                SongHistory.SelectProfile(slot);
+                LocalSession.Reset();
+                LocalSession.Join(game.LastSide, game.LastKeySet, slot);
+                SongSelectScene.ResetForProfile();
+                if (!DanList.IsScanned && !DanList.IsScanning) DanList.StartScan();
+                return new SongSelectScene(fromMode: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                Console.WriteLine($"[Entry] 前回のデータを開けませんでした {ex.Message}");
+                return new EntryScene();
+            }
+        }
+
         // 次の画面へ(叩くキーが決まっていなければ初回起動セットアップ)
         private void GoNext()
         {
@@ -303,7 +328,7 @@ namespace TakeTaikoSimulator.Scenes
                 TakeSnapshot();
                 liftTime = 0f;
             }
-            Scene next = ConfigManager.Key.NeedsSetup() ? new SetupScene() : new EntryScene();
+            Scene next = ConfigManager.Key.NeedsSetup() ? new SetupScene() : FirstScene();
             SceneManager.FromBoot(next, 0f);
         }
 

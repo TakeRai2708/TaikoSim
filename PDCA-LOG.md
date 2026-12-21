@@ -16,6 +16,7 @@
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
 | HOLD-20261210-01 | 60打/秒制限で入力が溜まり続ける（4キー同時打ちの連打で最大691ms遅れ・連打後に40打処理。AI-REVIEW の Claude Code 評価） | **保留：たけらいの「やる」待ち** | 案 (a)「枠が埋まっていたら捨てる」（模擬で遅れ0ms・連打後0打。連打数は1振り1打になり今より減る）。AI は会話の終わりに「進めますか」と聞くこと |
+| PDCA-20261221-02 | ドパガキ仕様の詳細設定と DEMOSTART | 自動確認 PASS・Windows NOT RUN | 実音、設定画面、再起動、リトライを確認 |
 | PDCA-20261221-01 | ドパガキ仕様と共通ロード短縮 | 自動確認 PASS・Windows NOT RUN | 実機で設定の説明、Esc、演奏開始位置と所要時間を比較 |
 | PDCA-20261217-05 | 踊り子の登場から通常動作への切り替え | 合成スキン PASS | 実際のスキンでの症状は未確認 |
 | PDCA-20261217-04 | どんちゃん60fpsとコンボ到達の検出 | 自動確認 PASS・動画待ち | 座標、コンボ表示の位置・デザイン、Windows確認 |
@@ -1006,3 +1007,11 @@
 - Check PASS　Linux で .NET 10 Release ビルド成功（既存警告3件）。tools/fast-check 11件（短押し、2.999秒と3秒、フォーカス、設定の往復、模擬シーン）、dancer-check 491件（先読み後の画像変更を含む）、chara-check 5985件、display-index-check 12168件、selection-skip-check 39件、git diff --check。
 - Check NOT RUN　Windows 実機でのポップアップ操作、実キー長押し終了、音声・譜面同期、実スキンの読み込み時間比較。FAIL の項目なし。
 - Act　Windows で ON/OFF と設定保存後の再起動を確認し、同一曲の決定から演奏までの時間、先頭音符、結果保存、2人プレイと段位の切り替えを比較する。
+
+### PDCA-20261221-02　ドパガキ仕様の詳細設定と DEMOSTART
+
+- Plan　Codex、codex/dancer-entry、基点 a3d667b、master 0028bb6。親 OFF で各値を保持し、選曲の待ち時間と音源中の再生位置を独立して扱う。
+- Do　8項目、終了とリトライのキー、時間、初期化を一般設定に追加。以前の DEMOSTART 読み取りを維持し、秒からミリ秒に換算して範囲を確認。即プレビューでは読み込み待ちと板の待ちを省き、準備完了フレームで再生。爆速起動は前回の操作プレイヤー1人で選曲に入り、ゲスト・データ不在・Shift 押下時は通常起動。即演奏も Shift で選び直せる。
+- Check FAIL → PASS　record-check が廃止済みの参加処理 Don と古い2P初期キーを参照していたため、Release 本体と Join で検証。入れ子の設定で外側の速度が戻らない事象も再現し、入れ子と例外時の復元を修正。
+- Check PASS　Linux の .NET 10 Release ビルド（既存警告3件）、fast-check 28件（UTF-8・Shift-JIS、OFFSET との分離、42.5秒→42500ms、範囲外、設定とキー）、record-check 82件、selection-skip-check 39件、display-index-check 12168件、chara-check 5985件、dancer-check 491件、git diff --check。
+- Check NOT RUN / Act　Windows でプレビューの実音と連続選曲、設定のクリックと実キー、前回データ起動、演奏後の再挑戦と自動復帰を確認する。曲末からのループは従来どおり音源先頭。
