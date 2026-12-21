@@ -486,7 +486,9 @@ namespace TakeTaikoSimulator.Scenes
                 SmoothShapes.Rounded(new Rectangle(pill.X + 6f, pill.Y + 6f, pill.Width - 12f, pill.Height - 12f), 1f, 12,
                     Fade(new Color(244, 244, 244, 255), t));
             }
-            Outlined(title, new Rectangle(PopupArea.X + 90f, PopupArea.Y + 22f, PopupArea.Width - 180f, 66f), 34f,
+            // 12/21 たけらい「文字の座標おかしい」：A-Style の Popup.png は白いところが y31〜88（まんなか 59.5）。
+            //   前は字のまんなかが y54 くらい（上のすき間 4px・下 15px）だったので、5px 下げてまんなかにそろえる
+            Outlined(title, new Rectangle(PopupArea.X + 90f, PopupArea.Y + 27f, PopupArea.Width - 180f, 66f), 34f,
                 Fade(Color.White, t), Fade(ink, t));
 
             // 左右の矢印（カテゴリが2つ以上のときだけ。ゆっくり明るくなったり暗くなったり）
@@ -684,12 +686,22 @@ namespace TakeTaikoSimulator.Scenes
             //   SDF は 48px で持っている字を 80px 以上に引き伸ばしていて、画数の多い字(訓・替)の角が丸くぼやけていた
             FontManager.DrawSkinMainOutlined(title, x, y, size, colorOutline, Color.Black, outer);
             FontManager.DrawSkinMainOutlined(title, x, y, size, colorOutline, colorOutline, inner);
-            Rectangle sharpInk = FontManager.MeasureSkinMainInkSharp(title, size);
-            Rectangle sdfInk = FontManager.MeasureSkinMainInk(title, size);
             // くっきりした字と SDF の字は、作り方の違いで少しずれるので、見える字の真ん中どうしを合わせる
-            float sx = x + (sdfInk.X + sdfInk.Width / 2f) - (sharpInk.X + sharpInk.Width / 2f);
-            float sy = y + (sdfInk.Y + sdfInk.Height / 2f) - (sharpInk.Y + sharpInk.Height / 2f);
-            FontManager.DrawSkinMainSharp(title, sx, sy, size, text);
+            //   12/21 たけらい「（フィードバックとクレジットで）白のところが違う…クとか比べたら」：
+            //   前は文字列まるごとの真ん中で合わせていたので、長い名前（フィードバック）は字の送り幅の差が積もって、
+            //   はしの字（ク）の白が縁から左上にずれていた → 1文字ずつ、SDF の字の位置に合わせて置く
+            var chars = System.Globalization.StringInfo.GetTextElementEnumerator(title);
+            while (chars.MoveNext())
+            {
+                string ch = chars.GetTextElement();
+                Rectangle sdfInk = FontManager.MeasureSkinMainInk(ch, size);
+                Rectangle sharpInk = FontManager.MeasureSkinMainInkSharp(ch, size);
+                if (sdfInk.Width <= 0f || sharpInk.Width <= 0f) continue;   // 空白など
+                float left = x + FontManager.MeasureSkinMain(title[..chars.ElementIndex], size).X;
+                float sx = left + (sdfInk.X + sdfInk.Width / 2f) - (sharpInk.X + sharpInk.Width / 2f);
+                float sy = y + (sdfInk.Y + sdfInk.Height / 2f) - (sharpInk.Y + sharpInk.Height / 2f);
+                FontManager.DrawSkinMainSharp(ch, sx, sy, size, text);
+            }
         }
 
         // 980×160 の板とタイトル。開いたときは土台だけ伸ばし、タイトルは原寸で上に置く
