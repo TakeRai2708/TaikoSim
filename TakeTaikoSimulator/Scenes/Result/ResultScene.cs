@@ -47,7 +47,7 @@ namespace TakeTaikoSimulator.Scenes
         private const string DonSoundFile = "Sound/Taiko/0.Taiko/don.ogg";
 
         // ===== 位置(1920×1080) =====
-        private const float TitleCenterX = 960f, TitleY = 66f, TitleSize = 60f, TitleOutline = 4f;
+        private const float TitleCenterX = 960f, TitleY = 66f, TitleSize = 60f, TitleOutline = 6f;   // 12/21 たけらい「曲名の輪郭の太さ演奏と同じにして」：演奏画面（PlayHUD.SongTitleOutline）と同じ 6px
         private const float CourseX = 31f, CourseY = 153f;
         private const float BadgeX = 281f, BadgeY = 189f;   // 演奏オプションのマーク(AUTO など)の左上
         // 演奏画面のゲージを 70% にした大きさ

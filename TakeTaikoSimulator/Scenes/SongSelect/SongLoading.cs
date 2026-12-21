@@ -56,7 +56,7 @@ namespace TakeTaikoSimulator.Scenes
         // ===== 置き場所(1920×1080。TaikøNauts の動画を測った) =====
         // 板：Plate.png(1600×270)を 0.9倍で、真ん中 (960, 400) に(画面では 240〜1680 × 278〜521)
         private const float PlateScale = 0.9f, PlateCenterY = 400f;
-        private const float TitleCenterY = 390f, TitleSize = 62f, TitleOutline = 7f,   // 11/14 TaikøNauts のスクショで縁 8px（下で +1 している）
+        private const float TitleCenterY = 390f, TitleSize = 62f, TitleOutline = 7f, PlayTitleOutline = 6f,   // 11/14 TaikøNauts のスクショで縁 8px（下で +1 している）
         TitleMaxWidth = 1300f;
         private const float SubtitleCenterY = 478f, SubtitleSize = 34f;
         private static readonly Color SubtitleColor = new Color(34, 34, 34, 255);
@@ -263,7 +263,8 @@ namespace TakeTaikoSimulator.Scenes
             float size = TitleSize;
             Vector2 m = FontManager.MeasureSkinMain(title, size);
             if (m.X > TitleMaxWidth) { size *= TitleMaxWidth / m.X; m = FontManager.MeasureSkinMain(title, size); }
-            float outline = Math.Min((TitleOutline + 1f) * size / TitleSize, DynamicFont.MaxOutline(size));
+            // 12/21 たけらい「（輪郭の太さを演奏と同じに）ロードの時も」：演奏画面と同じ 6px にする（前は縁こみの録画に合わせた 8px）
+            float outline = Math.Min(PlayTitleOutline, DynamicFont.MaxOutline(size));
             FontManager.DrawSkinMainOutlined(title, 960f - m.X / 2f, TitleCenterY - m.Y / 2f, size, Color.White, Color.Black, outline);
 
             if (subtitle.Length == 0) return;
