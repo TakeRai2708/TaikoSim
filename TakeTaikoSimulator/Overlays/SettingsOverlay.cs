@@ -19,7 +19,7 @@ namespace TakeTaikoSimulator.Overlays
     //   ・閉じる：同じ向きへ 0.22秒で戻っていく(はじめゆっくり、だんだん速く)
     //   ・動いている間は、ボタンやキーに反応しない
     //   ・カテゴリを変えると、左の青い帯が次の場所までスッと動き、右の中身は 18px ずれながら 0.22秒でじわっと出る
-    public class SettingsOverlay
+    public partial class SettingsOverlay
     {
         // ===== 大きさ(1920×1080の座標) =====
         public const int PanelWidth = 900; // F1 でも説明と操作欄が並ぶ幅
@@ -254,9 +254,11 @@ namespace TakeTaikoSimulator.Overlays
         }
 
         // 閉じたいとき(キーが無い場所があれば確認ダイアログを出す)
-        public void RequestClose()
+        //   checkPending：false なら「適用していない設定があります」を出さない（そのダイアログで選んだあと）
+        public void RequestClose(bool checkPending = true)
         {
-            if (HasPendingChanges)
+            // 12/21：F1 も、［適用］していない音の出力・スキンがあれば聞く（全画面は変えたもの全部）
+            if (checkPending && (HasPendingChanges || (!fullScreen && PendingChangeLines().Count > 0)))
             {
                 unsavedOpen = true;
                 Gui.Reset();
@@ -316,6 +318,13 @@ namespace TakeTaikoSimulator.Overlays
             draftSkin = ConfigManager.Copy(savedSkin);
             ShowMessage("設定を適用して保存しました", SuccessColor);
             if (backendChanged) restartOpen = true;
+
+            // 12/21：押さないと反映されない設定（ウィンドウ・音の出力・スキン）が本当にそうなったかを確かめる
+            //   ウィンドウは次のフレームの最初に変わるので、2フレーム待ってから
+            bool windowChanged = beforeGame.WindowWidth != draftGame.WindowWidth || beforeGame.WindowHeight != draftGame.WindowHeight
+                || beforeGame.Fullscreen != draftGame.Fullscreen;
+            bool skinChanged = (beforeSkin.SkinsFolder != draftSkin.SkinsFolder || beforeSkin.SkinName != draftSkin.SkinName) && !InPlay;
+            ScheduleApplyCheck(beforeGame, beforeSound, beforeSkin, windowChanged, outputChanged && !InPlay, skinChanged);
         }
 
         // 「再起動しますか？」の［あとで］・Esc
@@ -349,12 +358,14 @@ namespace TakeTaikoSimulator.Overlays
 
         private void DiscardAndClose()
         {
+            // F1：［適用］していない音の出力は、開いたとき（か最後に［適用］したとき）の値に戻す。スキンは閉じるときに戻る（FinishClose）
+            if (!fullScreen && savedSound != null && AudioOutputPending(ConfigManager.Sound)) CopyOutput(savedSound, ConfigManager.Sound);
             draftGame = ConfigManager.Copy(ConfigManager.Game);
             draftSound = ConfigManager.Copy(ConfigManager.Sound);
             draftKey = ConfigManager.Copy(ConfigManager.Key);
             draftSkin = ConfigManager.Copy(ConfigManager.Skin);
             unsavedOpen = false;
-            RequestClose();
+            RequestClose(checkPending: false);
         }
 
         // ===== 更新 =====
@@ -370,6 +381,7 @@ namespace TakeTaikoSimulator.Overlays
                 return;
             }
             if (IsAnimating) return; // すべりこんでいる間は、何も受け付けない
+            UpdateApplyCheck();
 
             blinkTimer += dt;
             if (messageTimer > 0f) messageTimer -= dt;
@@ -402,6 +414,11 @@ namespace TakeTaikoSimulator.Overlays
             if (unsavedOpen)
             {
                 if (InputManager.IsBackPressed()) unsavedOpen = false;
+                return;
+            }
+            if (applyProblems != null)
+            {
+                if (InputManager.IsBackPressed()) KeepApplyProblems();   // Esc は「このまま保存」と同じ
                 return;
             }
             if (restartOpen)
@@ -471,7 +488,7 @@ namespace TakeTaikoSimulator.Overlays
 
             Rectangle content = new Rectangle(SidebarWidth + 18, HeaderHeight + 16,
                 CurrentWidth - SidebarWidth - 42, Screen.Height - HeaderHeight - HintHeight - 32);
-            if (!confirmOpen && !unsavedOpen && !restartOpen && resetStep == 0 && !animating) UpdateScroll(content);
+            if (!confirmOpen && !unsavedOpen && !restartOpen && applyProblems == null && resetStep == 0 && !animating) UpdateScroll(content);
 
             // 後ろを暗くする(開き具合に合わせて)。全画面は開ききったら後ろが見えないので、動いている間だけ
             float open = OpenAmount();
@@ -490,7 +507,7 @@ namespace TakeTaikoSimulator.Overlays
 
             // はみ出しを切る範囲は、横にずらした分も足す(切る範囲は Translatef の影響を受けないので)
             Screen.BeginScissorMode((int)(content.X + slideX), (int)content.Y, (int)content.Width, (int)content.Height);
-            Gui.SetClip(confirmOpen || unsavedOpen || restartOpen || resetStep != 0 ? NoClickArea : content);
+            Gui.SetClip(confirmOpen || unsavedOpen || restartOpen || applyProblems != null || resetStep != 0 ? NoClickArea : content);
 
             // カテゴリを変えた直後：中身を 8px 下から戻す(ToScreenY が switchShift を足す。#057)
             float swEase = Math.Clamp((switchTime - SwitchDelay) / SwitchSeconds, 0f, 1f);   // #057：中身は等速でじわっと
@@ -535,18 +552,19 @@ namespace TakeTaikoSimulator.Overlays
             Screen.EndScissorMode();
             DrawScrollbar(content);
 
-            if (confirmOpen || unsavedOpen || restartOpen || resetStep != 0 || presetNaming >= 0) Gui.SetClip(NoClickArea);
+            if (confirmOpen || unsavedOpen || restartOpen || applyProblems != null || resetStep != 0 || presetNaming >= 0) Gui.SetClip(NoClickArea);
             DrawHeader();
             DrawSidebar();
             DrawHint();
             Gui.ResetClip();
-            if (!confirmOpen && !unsavedOpen && !restartOpen && resetStep == 0) DrawTips();
+            if (!confirmOpen && !unsavedOpen && !restartOpen && applyProblems == null && resetStep == 0) DrawTips();
 
             DrawMessage();
 
             if (resetStep != 0) DrawResetDialog();
             else if (confirmOpen) DrawConfirmDialog();
             else if (unsavedOpen) DrawUnsavedDialog();
+            else if (applyProblems != null) DrawApplyProblemsDialog();
             else if (restartOpen) DrawRestartDialog();
             else if (presetNaming >= 0) presetNameInput.Draw();
             else Gui.DrawPopups();
@@ -998,14 +1016,7 @@ namespace TakeTaikoSimulator.Overlays
 
             // ----- 適用 -----
             // 設定を変えただけでは切り替わらない。［適用］を押したときに、音を準備し直す
-            bool pending = !AudioManager.IsAvailable || AudioManager.AppliedType != sound.OutputType;
-            if (sound.OutputType != AudioOutputType.TakeAudioEngine)
-            {
-                pending |= sound.OutputType != AudioManager.CurrentType
-                    || AudioManager.GetBufferMs(sound, sound.OutputType) != AudioManager.CurrentBufferMs
-                    || (sound.OutputType == AudioOutputType.Asio && sound.AsioDevice != AudioManager.CurrentAsioDevice);
-            }
-            else pending |= AudioManager.CurrentType != AudioOutputType.TakeAudioEngine;
+            bool pending = AudioOutputPending(sound);
 
             string label = pending ? "適用（まだ反映されていません）" : "適用";
             if (!fullScreen && Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), label))
@@ -1015,14 +1026,30 @@ namespace TakeTaikoSimulator.Overlays
             if (!fullScreen) cursorY += 52;
         }
 
+        // 音の出力が［適用］待ちか（選んだ方式・バッファ・ASIO の機器が、いま鳴らしているものと違う）
+        private static bool AudioOutputPending(SoundConfig sound)
+        {
+            bool pending = !AudioManager.IsAvailable || AudioManager.AppliedType != sound.OutputType;
+            if (sound.OutputType != AudioOutputType.TakeAudioEngine)
+            {
+                pending |= sound.OutputType != AudioManager.CurrentType
+                    || AudioManager.GetBufferMs(sound, sound.OutputType) != AudioManager.CurrentBufferMs
+                    || (sound.OutputType == AudioOutputType.Asio && sound.AsioDevice != AudioManager.CurrentAsioDevice);
+            }
+            else pending |= AudioManager.CurrentType != AudioOutputType.TakeAudioEngine;
+            return pending;
+        }
+
         // ［適用］：今の設定で音を準備し直す
         // ※ 設定パネルは演奏中には開けないので、曲や効果音を読み込んだまま作り直すことはない
         private void ApplyAudioOutput()
         {
             SoundConfig sound = ActiveSound;
             AudioManager.Restart();
+            if (!fullScreen && savedSound != null) ScheduleApplyCheck(null, savedSound, null, false, true, false);   // 12/21：使えなかったら聞く
 
             bool ok = AudioManager.IsAvailable && AudioManager.CurrentType == sound.OutputType;
+            if (ok && !fullScreen && savedSound != null) CopyOutput(sound, savedSound);   // 閉じるときの「適用しないで閉じる」で戻す先
             if (ok) ShowMessage($"音の出力を {AudioManager.GetTypeName(AudioManager.CurrentType)} にしました", SuccessColor);
             else if (AudioManager.IsAvailable && sound.OutputType == AudioOutputType.TakeAudioEngine)
                 ShowMessage("TakeAudioEngine を使えなかったので、ほかの方式で鳴らしています（今の出力を見てね）", ErrorColor);
@@ -1834,27 +1861,44 @@ namespace TakeTaikoSimulator.Overlays
         }
 
         // ［戻る］を押したとき、1項目でも未適用なら二択を出す
+        // ［適用］していない設定があるまま閉じようとしたとき（12/21 たけらい「適応せず画面を閉じたときの処理」）
+        //   何を変えたかを「前 → 後」で出して、［適用しないで閉じる］［適用して閉じる］を選ぶ。F1 とモード選択の「設定」の両方
         private void DrawUnsavedDialog()
         {
+            List<string> lines = PendingChangeLines();
+            int shown = Math.Min(lines.Count, 8);
             Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, new Color(0, 0, 0, 175));
-            Rectangle box = new Rectangle(530, 360, 860, 330);
+            float height = 250 + shown * 40 + (lines.Count > shown ? 40 : 0);
+            Rectangle box = new Rectangle(480, (Screen.Height - height) / 2f, 960, height);
             UiTheme.FillPanel(box, 20);
             SmoothShapes.Border(box, 20, 1.5f, Gui.BorderColor);
 
             Rectangle close = new Rectangle(box.X + 20, box.Y + 18, 50, 48);
             if (Gui.Button(close, "×")) unsavedOpen = false;
-            FontManager.Draw("保存していない設定があります", box.X + 115, box.Y + 48, 38, Gui.TextColor);
-            FontManager.Draw("変更を保存してから戻りますか？", box.X + 115, box.Y + 118, 26, Gui.SubTextColor);
+            FontManager.Draw("適用していない設定があります", box.X + 95, box.Y + 26, 36, Gui.TextColor);
+            float y = box.Y + 96;
+            for (int i = 0; i < shown; i++, y += 40)
+                FontManager.Draw(FitText("・" + lines[i], box.Width - 120, 24), box.X + 60, y, 24, Gui.SubTextColor);
+            if (lines.Count > shown) FontManager.Draw($"ほか {lines.Count - shown} こ", box.X + 60, y, 24, Gui.SubTextColor);
 
-            Rectangle discard = new Rectangle(box.X + 42, box.Y + 230, 365, 65);
-            Rectangle save = new Rectangle(box.X + 453, box.Y + 230, 365, 65);
-            if (Gui.Button(discard, "保存しないで戻る")) DiscardAndClose();
-            else if (Gui.PrimaryButton(save, "保存して戻る"))
+            Rectangle discard = new Rectangle(box.X + 42, box.Y + height - 95, 420, 65);
+            Rectangle save = new Rectangle(box.X + box.Width - 462, box.Y + height - 95, 420, 65);
+            if (Gui.Button(discard, "適用しないで閉じる")) DiscardAndClose();
+            else if (Gui.PrimaryButton(save, "適用して閉じる")) ApplyAndClose();
+        }
+
+        private void ApplyAndClose()
+        {
+            unsavedOpen = false;
+            if (fullScreen) ApplyFullSettings();
+            else
             {
-                unsavedOpen = false;
-                ApplyFullSettings();
-                if (!restartOpen) RequestClose();   // 再起動の確認を出したときは、それに答えてもらう
+                if (AudioOutputPending(ConfigManager.Sound)) ApplyAudioOutput();
+                if (!InPlay && !SameSkinPath(ConfigManager.Skin.GetCurrentSkinPath(), SkinManager.CurrentPath)) ApplySkinNow(ConfigManager.Copy(ConfigManager.Skin));
             }
+            // 反映できたか確かめているあいだは閉じない（反映できなかったら先にそれを聞く。SettingsApplyCheck.cs）
+            if (pendingApplyCheck != null) closeAfterApplyCheck = true;
+            else if (!restartOpen) RequestClose(checkPending: false);   // 再起動の確認を出したときは、それに答えてもらう
         }
 
         // 閉じるときの確認ダイアログ
@@ -1955,6 +1999,8 @@ namespace TakeTaikoSimulator.Overlays
         private void ApplySkinNow(SkinConfig skin)
         {
             if (InPlay) { ShowMessage("演奏中はスキンを切り替えられません", ErrorColor); return; }
+            SkinConfig beforeSkin = ConfigManager.Copy(ConfigManager.Skin);
+            ScheduleApplyCheck(null, null, beforeSkin, false, false, true);   // 12/21：読み込めなかったら聞く
             ConfigManager.Skin.SkinsFolder = skin.SkinsFolder;
             ConfigManager.Skin.SkinName = skin.SkinName;
             ConfigManager.SaveSkin();
