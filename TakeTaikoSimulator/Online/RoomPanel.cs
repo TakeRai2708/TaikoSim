@@ -49,6 +49,8 @@ internal sealed class RoomPanel
     // 準備の画面（12/17 たけらい：曲が決まる → 全員ロード画面 → 難易度 → 準備OK → 全員そろったら演奏）
     bool readyOk;
     string[][] players = [];   // 参加した人（名前・難易度・準備OKか・AUTO か）
+    string[][] members = [];   // ルームにいる人（"M"・名前・印 H＝ホスト Y＝自分）。12/22
+    bool showId;               // ルームの画面の上で、ルームID を見せているか
     // いつもの難易度の画面を開くか（戻ってきたら false。「難易度を選ぶ」かドンでもう一度開く）
     bool openDifficulty;
     // 受け取った曲を、曲の一覧に入れるための読み直しがまだか
@@ -298,7 +300,9 @@ internal sealed class RoomPanel
         if (page is Page.Join or Page.Create or Page.Match) Form(Page.Home);
         else if (!Member) Open = false;
         else if (matchState == "gathering" && readyCourse >= 0) Reselect();
-        else message = client!.Host ? "ルームを終了するには「解散」を押してください" : "「退出」でルームを抜けます";
+        else if (matchState is "gathering" or "playing")
+            message = client!.Host ? "ルームを終了するには「解散」を押してください" : "「退出」でルームを抜けます";
+        else message = client!.Host ? "ルームを終了するには「ルームを解散」を押してください" : "「ルームから出る」でルームを抜けます";
     }
 
     public void Exit()
@@ -370,6 +374,7 @@ internal sealed class RoomPanel
                     // 確認している間に受け取りが済んでいたら（songPath がある）、見つからなかった結果で消さない
                     if (newDigest != songFor || look && path != null) { songFor = newDigest; songPath = path; }
                     players = state.Skip(4).Select(line => line.Split('\t')).Where(p => p.Length == 4).ToArray();
+                    members = state.Skip(4).Select(line => line.Split('\t')).Where(p => p.Length == 3 && p[0] == "M").ToArray();
                     ApplyMatch(match);
                 };
             });
@@ -418,14 +423,17 @@ internal sealed class RoomPanel
         string code = name;
         try { entering = create ? connector!.ForCreate() : connector!.ForJoin(name, out code); }
         catch (InvalidDataException) { message = "ルームID・招待コードを確認してください"; return; }
+        string me = PlayerName();
         Run(async () =>
         {
             await entering.Enter(create, code, Modes[mode], pass);
+            // ルームの画面に名前を出す（前の版の中継サーバーは知らない操作なので、失敗しても入るのは続ける）
+            try { await entering.SetName(me); } catch (Exception) { }
             return () =>
             {
                 client = entering;
                 Form(Page.Inside);
-                count = ""; digest = ""; next = 0;
+                count = ""; digest = ""; next = 0; members = []; showId = false;
                 message = create ? "ルーム作成完了" : "ルームに参加しました";
             };
         });
@@ -600,6 +608,117 @@ internal sealed class RoomPanel
             });
     }
 
+    // ===== ルームの画面（12/22 たけらい「参考にしてちょっと作り始めてみて」） =====
+    //   上：ルーム名・遊び方の札・ルーム ID を表示／コピー
+    //   左：プレイヤーの 8 マス（名前・ホスト）、その下にお知らせ
+    //   右：選曲担当（今はホスト）の「曲を選ぶ」、その下に解散・退出
+    void DrawRoom()
+    {
+        RoomClient room = client!;
+        // 上の帯
+        Raylib.DrawRectangleRec(new(0, 0, 1920, 118), new Color(0, 0, 0, 110));
+        SmoothShapes.Rectangle(new(0, 116, 1920, 3), 1.5f, Gui.AccentColor);
+        MenuDraw.TextFit(room.Name, 64, 28, 1100, 62, Gui.TextColor);
+        string tag = Labels[Math.Max(0, Array.IndexOf(Modes, room.Mode))];
+        Rectangle tagArea = new(1200, 50, FontManager.Measure(tag, 22).X + 28, 36);
+        SmoothShapes.Rectangle(tagArea, 18, Gui.AccentColor);
+        Gui.DrawCentered(tag, tagArea, 22, Gui.OnAccentColor);
+        if (room.Mode != "invite")
+        {
+            if (Gui.Button(new(1384, 42, 230, 52), showId ? "ルーム ID を隠す" : "ルーム ID を表示", 24)) showId = !showId;
+            if (Gui.Button(new(1626, 42, 230, 52), "ID をコピー", 24))
+            { Raylib.SetClipboardText(connector!.Share(room.Id)); message = "ルーム ID をコピーしました"; }
+            if (showId) MenuDraw.TextFit(connector!.Share(room.Id), 1200, 96, 656, 18, Gui.SubTextColor);
+        }
+        else if (room.Host && Gui.Button(new(1384, 42, 472, 52), "使い切り招待コードを発行・コピー", 24))
+            Run(async () =>
+            {
+                string code = connector!.Share(await room.Invite());
+                return () => { Raylib.SetClipboardText(code); message = "コピー完了。再発行すると前のコードは無効です"; };
+            });
+
+        // 左：プレイヤー
+        Rectangle left = new(50, 140, 1250, 620);
+        Panel(left);
+        int people = int.TryParse(count, out int n) ? n : members.Length;
+        MenuDraw.Text($"プレイヤー　{people}/8", 80, 160, 38, Gui.TextColor);
+        for (int i = 0; i < 8; i++)
+        {
+            Rectangle slot = new(78 + i % 2 * 605, 212 + i / 2 * 112, 590, 100);
+            if (i < people) DrawMember(slot, i < members.Length ? members[i] : null);
+            else
+            {
+                SmoothShapes.Rectangle(slot, 14, new Color(0, 0, 0, 60));
+                SmoothShapes.Border(slot, 14, 1.5f, Gui.BorderColor);
+                Gui.DrawCentered("空き", slot, 28, Gui.MutedTextColor);
+            }
+        }
+
+        // 左下：お知らせ（あとでチャットにする）
+        Rectangle note = new(50, 780, 1250, 260);
+        Panel(note);
+        if (message.Length > 0) MenuDraw.TextFit(message, 80, 806, 1190, 28, Gui.SakuraColor);
+        bool again = matchState == "finished";
+        MenuDraw.TextFit(again ? "おつかれさま！　次の曲を待っています" : "曲が決まると、持っていない人にも配られます。全員受け取ったら、各自で難易度を選びます。",
+            80, note.Y + note.Height - 56, 1190, 24, Gui.SubTextColor);
+
+        // 右：選曲担当
+        Rectangle right = new(1330, 140, 540, 750);
+        Panel(right);
+        float x = right.X + 26, w = right.Width - 52;
+        MenuDraw.TextFit(room.Host ? "あなたが選曲担当です" : "ホストが曲を選びます", x, 164, w, 40, room.Host ? Gui.AccentColor : Gui.TextColor);
+        MenuDraw.TextFit("遊び方", x, 228, w, 26, Gui.SubTextColor);
+        Rectangle playStyle = new(x, 266, w, 52);
+        SmoothShapes.Rectangle(playStyle, 10, Gui.BoxColor);
+        MenuDraw.TextFit("ふつう（各自で叩く）", x + 16, 278, w - 32, 26, Gui.TextColor);
+        MenuDraw.TextFit("ローテプレイなどは、このあと追加します", x, 330, w, 20, Gui.MutedTextColor);
+        if (room.Host)
+        {
+            if (Gui.PrimaryButton(new(x, 380, w, 90), "曲を選ぶ", 34)) { Open = false; return; }
+            // 配布中の曲で、もう一度準備を始める
+            if (again && Gui.Button(new(x, 486, w, 58), "同じ曲でもう一度", 26))
+                Run(async () =>
+                {
+                    await room.StartMatch(digest);
+                    return () => { next = 0; message = ""; };
+                });
+            MenuDraw.TextFit("配布許可のある曲だけを使ってください", x, 840, w, 20, Gui.MutedTextColor);
+        }
+        else Gui.DrawCentered(again ? "おつかれさま！　ホストが次の曲を選んでいます" : "ホストが曲を選ぶのを待っています",
+            new(x, 400, w, 60), 26, Gui.SubTextColor);
+
+        // 右下：解散・退出
+        Panel(new(1330, 905, 540, 135));
+        if (Gui.Button(new(1356, 945, 488, 56), room.Host ? "ルームを解散" : "ルームから出る", 28))
+            Run(async () =>
+            {
+                bots?.Stop();
+                await room.Leave();
+                return () =>
+                {
+                    connector!.Closed(room);
+                    Outside();
+                    if (connector.CanList) Refresh();
+                };
+            });
+    }
+
+    // プレイヤーの 1 マス（名前・ホスト・自分）。名前を送っていない人（前の版）は「参加中」
+    static void DrawMember(Rectangle slot, string[]? member)
+    {
+        bool me = member?[2].Contains('Y') == true, host = member?[2].Contains('H') == true;
+        SmoothShapes.Rectangle(slot, 14, new Color(0, 0, 0, 150));
+        SmoothShapes.Border(slot, 14, me ? 3f : 1.5f, me ? Gui.AccentColor : Gui.BorderColor);
+        string name = member is { } m && m[1].Length > 0 ? m[1] : "参加中";
+        MenuDraw.TextFit(name, slot.X + 28, slot.Y + 30, 360, 36, Gui.TextColor);
+        if (host)
+        {
+            Rectangle badge = new(slot.X + slot.Width - 120, slot.Y + 32, 96, 36);
+            SmoothShapes.Rectangle(badge, 18, Gui.AccentColor);
+            Gui.DrawCentered("ホスト", badge, 22, Gui.OnAccentColor);
+        }
+    }
+
     static void Panel(Rectangle area)
     {
         UiTheme.FillPanel(area, 24, 0.8f);
@@ -608,6 +727,8 @@ internal sealed class RoomPanel
 
     void DrawInside()
     {
+        // 曲が決まる前は、新しいルームの画面（12/22 TaikøNauts のオンラインを参考に）
+        if (matchState is not ("gathering" or "playing") && !Busy) { DrawRoom(); return; }
         Panel(new(260, 80, 1400, 910));
         MenuDraw.TextFit(client!.Name, 310, 116, 900, 50, Gui.TextColor);
         string people = $"{Labels[Array.IndexOf(Modes, client.Mode)]}　{count} / 8人";

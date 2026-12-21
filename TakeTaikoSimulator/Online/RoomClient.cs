@@ -100,6 +100,8 @@ internal sealed class RoomClient
     public Task<string> Status() => Text("status", Id, token);
     public Task<byte[]> Download(string hash) => Send("download", Id, token, hash);
     public Task Leave() => Text("leave", Id, token);
+    // ルームの画面に出す自分の名前（12/22）
+    public Task SetName(string name) => Text("name", Id, token, CleanName(name));
 
     // ===== みんなで演奏（12/16 A） =====
     // ホスト：配布中の曲（digest）で準備を始める。答えは演奏の ID

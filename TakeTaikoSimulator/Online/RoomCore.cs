@@ -43,6 +43,8 @@ internal sealed class RoomCore
     {
         public readonly string Host = Token(), Id = Token(), Name = name, Mode = mode, Password = password;
         public readonly Dictionary<string, long> Members = new();
+        // ルームの画面に出す名前（12/22 オンラインの見た目の作り直し。名前を送っていない人は出さない＝「参加中」）
+        public readonly Dictionary<string, string> Names = new();
         public string Invite = "";
         public byte[]? Song;
         public string Digest = "", Info = "";
@@ -95,7 +97,7 @@ internal sealed class RoomCore
         foreach (var (id, room) in rooms)
         {
             foreach (var (token, seen) in room.Members)
-                if (now - seen > MemberTimeoutMs) room.Members.Remove(token);
+                if (now - seen > MemberTimeoutMs) { room.Members.Remove(token); room.Names.Remove(token); }
             if (!room.Members.ContainsKey(room.Host)) rooms.Remove(id);
             else if (room.Match != null) UpdateMatch(room.Match, now);
         }
@@ -159,11 +161,20 @@ internal sealed class RoomCore
                 return Reply.Text(room.Id + "." + room.Invite);
             case "status":
                 StartIfReady(room, now);   // 準備中の人が抜けて、残りの全員が準備OKのときもここで始まる
-                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}");
+                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}");
+            case "name":
+            {
+                // ルームの画面に出す名前（16文字まで）
+                string name = value.Trim();
+                if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
+                room.Names[key] = name;
+                return Reply.Ok;
+            }
             case "download" when room.Song != null && value == room.Digest:
                 return Reply.Bytes(room.Song);
             case "leave":
                 room.Members.Remove(key);
+                room.Names.Remove(key);
                 if (room.Match?.Players.TryGetValue(key, out var leaving) == true && !leaving.Done)
                     leaving.Done = leaving.Dropped = true;
                 if (host) rooms.Remove(arg);
@@ -218,6 +229,11 @@ internal sealed class RoomCore
     static string PlayerLines(Room room) => room.Match is { State: "gathering" } m
         ? string.Concat(m.Players.Select(p => $"\n{p.Value.Name}\t{p.Value.Course}\t{(p.Value.Ok ? 1 : 0)}\t{(p.Key.StartsWith(BotPrefix) ? 1 : 0)}"))
         : "";
+
+    // ルームにいる人：「M〈タブ〉名前〈タブ〉印（H＝ホスト・Y＝自分）」（12/22）
+    //   区切りが2つなので、参加者の行（区切り3つ）とまちがえない
+    static string MemberLines(Room room, string key) => string.Concat(room.Members.Keys.Select(k =>
+        $"\nM\t{(room.Names.TryGetValue(k, out string? n) ? n : "")}\t{(k == room.Host ? "H" : "")}{(k == key ? "Y" : "")}"));
 
     // 参加：「ID〈タブ〉難易度（0〜4）〈タブ〉名前（16文字まで）」
     static Reply Ready(Room room, string key, string value, long now)
