@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Raylib_cs;
 using TakeTaikoSimulator.Audio;
 using TakeTaikoSimulator.Configs;
@@ -22,6 +24,7 @@ namespace TakeTaikoSimulator.Overlays
         private List<ApplyProblem>? applyProblems;   // null でないあいだ「反映できなかった設定があります」を出す
         private Func<List<ApplyProblem>>? pendingApplyCheck;
         private int applyCheckWait;
+        private bool closeAfterApplyCheck;   // ［適用して閉じる］：確かめ終わったら閉じる
 
         // 確かめるのを予約する。before は［適用］する前の設定（そのぶんだけ見る。null なら見ない）
         private void ScheduleApplyCheck(GameConfig? beforeGame, SoundConfig? beforeSound, SkinConfig? beforeSkin,
@@ -48,6 +51,14 @@ namespace TakeTaikoSimulator.Overlays
             List<ApplyProblem> problems = pendingApplyCheck();
             pendingApplyCheck = null;
             if (problems.Count > 0) applyProblems = problems;
+            else CloseIfWaiting();
+        }
+
+        private void CloseIfWaiting()
+        {
+            if (!closeAfterApplyCheck) return;
+            closeAfterApplyCheck = false;
+            if (!restartOpen) RequestClose(checkPending: false);
         }
 
         // ----- それぞれの確かめ -----
@@ -115,6 +126,7 @@ namespace TakeTaikoSimulator.Overlays
         {
             applyProblems = null;
             ShowMessage("反映できなかった設定も、選んだ値のまま保存しました（次の起動でもう一度試します）", SuccessColor);
+            CloseIfWaiting();
         }
 
         // 反映できなかったものだけ、［適用］する前の値に戻す
@@ -131,6 +143,75 @@ namespace TakeTaikoSimulator.Overlays
             if (draftSound != null) draftSound = ConfigManager.Copy(ConfigManager.Sound);
             if (draftSkin != null) draftSkin = ConfigManager.Copy(ConfigManager.Skin);
             ShowMessage("反映できなかった設定を元に戻しました", SuccessColor);
+            CloseIfWaiting();
+        }
+
+        // ----- ［適用］していない設定の一覧（閉じるときのダイアログ用。12/21 たけらい「適応せず画面を閉じたときの処理」） -----
+
+        private List<string> PendingChangeLines()
+        {
+            var lines = new List<string>();
+            if (fullScreen)
+            {
+                if (draftGame == null || savedGame == null || draftSound == null || savedSound == null
+                    || draftKey == null || savedKey == null || draftSkin == null || savedSkin == null) return lines;
+                if (draftGame.WindowWidth != savedGame.WindowWidth || draftGame.WindowHeight != savedGame.WindowHeight)
+                    lines.Add($"ウィンドウの大きさ：{savedGame.WindowWidth}×{savedGame.WindowHeight} → {draftGame.WindowWidth}×{draftGame.WindowHeight}");
+                if (draftGame.Fullscreen != savedGame.Fullscreen)
+                    lines.Add($"全画面：{OnOff(savedGame.Fullscreen)} → {OnOff(draftGame.Fullscreen)}");
+                if (draftGame.GraphicsBackend != savedGame.GraphicsBackend)
+                    lines.Add($"描画方式：{GraphicsBackend.Name(savedGame.GraphicsBackend)} → {GraphicsBackend.Name(draftGame.GraphicsBackend)}");
+                int game = CountDiffs(JsonSerializer.SerializeToNode(savedGame, AppJsonContext.Default.GameConfig),
+                    JsonSerializer.SerializeToNode(draftGame, AppJsonContext.Default.GameConfig), "WindowWidth", "WindowHeight", "Fullscreen", "GraphicsBackend");
+                if (game > 0) lines.Add($"画面・演奏などの設定（{game}か所）");
+
+                if (draftSound.OutputType != savedSound.OutputType)
+                    lines.Add($"音の出力：{AudioManager.GetTypeName(savedSound.OutputType)} → {AudioManager.GetTypeName(draftSound.OutputType)}");
+                int sound = CountDiffs(JsonSerializer.SerializeToNode(savedSound, AppJsonContext.Default.SoundConfig),
+                    JsonSerializer.SerializeToNode(draftSound, AppJsonContext.Default.SoundConfig), "OutputType");
+                if (sound > 0) lines.Add($"音量・音の設定（{sound}か所）");
+
+                int keys = CountDiffs(JsonSerializer.SerializeToNode(savedKey, AppJsonContext.Default.KeyConfig),
+                    JsonSerializer.SerializeToNode(draftKey, AppJsonContext.Default.KeyConfig));
+                if (keys > 0) lines.Add($"キー設定（{keys}か所）");
+
+                if (draftSkin.SkinName != savedSkin.SkinName)
+                    lines.Add($"スキン：{savedSkin.SkinName} → {draftSkin.SkinName}");
+                else if (!ConfigManager.Same(draftSkin, savedSkin)) lines.Add("スキンのフォルダー");
+            }
+            else
+            {
+                // F1：すぐ反映されるものは聞かない。［適用］が要る音の出力とスキンだけ
+                if (AudioOutputPending(ConfigManager.Sound))
+                    lines.Add($"音の出力：{AudioManager.GetTypeName(AudioManager.CurrentType)} → {AudioManager.GetTypeName(ConfigManager.Sound.OutputType)}");
+                if (!InPlay && !SameSkinPath(ConfigManager.Skin.GetCurrentSkinPath(), SkinManager.CurrentPath))
+                    lines.Add($"スキン：{SkinManager.CurrentName} → {ConfigManager.Skin.SkinName}");
+            }
+            return lines;
+        }
+
+        // 2つの設定（JSON にしたもの）で、値が違う項目の数（skip の項目は数えない）
+        private static int CountDiffs(JsonNode? before, JsonNode? after, params string[] skip)
+        {
+            if (before is not JsonObject a || after is not JsonObject b) return 0;
+            int count = 0;
+            foreach (string key in a.Select(p => p.Key).Union(b.Select(p => p.Key)))
+            {
+                if (skip.Contains(key)) continue;
+                if (!JsonNode.DeepEquals(a[key], b[key])) count++;
+            }
+            return count;
+        }
+
+        private static string OnOff(bool value) => value ? "オン" : "オフ";
+
+        // 音の出力の項目（方式・バッファ・ASIO の機器）だけを写す
+        private static void CopyOutput(SoundConfig from, SoundConfig to)
+        {
+            to.OutputType = from.OutputType;
+            to.BassBufferMs = from.BassBufferMs;
+            to.WasapiBufferMs = from.WasapiBufferMs;
+            to.AsioDevice = from.AsioDevice;
         }
 
         private void DrawApplyProblemsDialog()
