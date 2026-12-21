@@ -44,9 +44,9 @@ namespace TakeTaikoSimulator.Configs
         //   初期値は −6（12/5 たけらい「これをデフォでいい」）：TakeAudio・BASS とも、0 だと叩いたズレの平均が −5〜−8ms（早い）で、
         //   −6 にすると ADAMAS で平均 −1.5ms・良 97.9% になった。TaikøNauts で遊び慣れた叩き方に合う
         //   12/20 たけらい「コードで -9 にして、そこから設定で変える。設定の表示は ±0 から」：
-        //     土台はコード（BaseAudioOffsetMs）。12/21 たけらい「−3 のほうが音オフセットやりやすい」で -9 → -3。設定の AudioOffsetMs は、そこからの調整分（初期値 0）
+        //     土台はコード（BaseAudioOffsetMs）。12/21 たけらい「−3 のほうが音オフセットやりやすい」で -9 → -3、さらに 12/21「土台はー１４にして」で -14。設定の AudioOffsetMs は、そこからの調整分（初期値 0）
         //     判定に使うのは EffectiveAudioOffsetMs（= 土台 + 設定）
-        public const int BaseAudioOffsetMs = -3;
+        public const int BaseAudioOffsetMs = -14;
         public const int DefaultAudioOffsetMs = 0;
         public int AudioOffsetMs { get; set; } = DefaultAudioOffsetMs;
         [System.Text.Json.Serialization.JsonIgnore]
