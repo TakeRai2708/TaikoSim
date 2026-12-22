@@ -439,7 +439,9 @@ internal sealed partial class RoomPanel
         DrawChat(ChatColumn, false);
     }
 
-    // 遊び方の切り替え（ローテプレイは、まだ無いので選べない）
+    // 遊び方の切り替え（バトンタッチ演奏は、まだ無いので選べない）
+    //   決まり（12/22 たけらい）：曲を選べるのは、どの遊び方でも選曲担当だけ。
+    //   難易度は、仲良く演奏ならひとりずつ選べる。バトンタッチ演奏と段位道場は、選曲担当が決めたものに全員そろえる
     void DrawPlayStyle(Rectangle area)
     {
         Rectangle left = new(area.X + 4, area.Y + 4, area.Width / 2 - 4, area.Height - 8);
@@ -447,9 +449,9 @@ internal sealed partial class RoomPanel
         SmoothShapes.Rectangle(area, area.Height / 2, Gui.BoxColor);
         SmoothShapes.Border(area, area.Height / 2, 1.5f, Gui.BorderColor);
         SmoothShapes.Rectangle(left, left.Height / 2, Gui.AccentColor);
-        Gui.DrawCentered("ふつう", left, 24, Gui.OnAccentColor);
-        Gui.DrawCentered("ローテ（準備中）", right, 21, Gui.MutedTextColor);
-        if (Gui.Clicked(right)) message = "ローテプレイは、まだ作っている途中です";
+        Gui.DrawCentered("仲良く演奏", left, 24, Gui.OnAccentColor);
+        Gui.DrawCentered("バトンタッチ（準備中）", right, 18, Gui.MutedTextColor);
+        if (Gui.Clicked(right)) message = "バトンタッチ演奏は、まだ作っている途中です";
     }
 
     // 人が入ってきたときの動き：下から上がってきて、少し行きすぎて戻る（0 → 1）
