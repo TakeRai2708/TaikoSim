@@ -109,24 +109,33 @@ namespace TakeTaikoSimulator.Charts
         public static IReadOnlyList<string> Favorites => Data.Favorites;
 
         // 遊んだ曲を記録する(一番上に入れる。同じ曲が前にあったら消す)
-        //   writeTime：その曲の .tja の更新日時（「最近追加された曲」から外すための回数を数える。0 なら数えない）
-        public static void AddPlayed(string key, long writeTime = 0)
+        //   added：曲を開くところを通らないときだけ、SongEntry.AddedStamp を渡して、開いた回数にも数える（ルームで受け取った曲・2人プレイの相手）
+        public static void AddPlayed(string key, long added = 0)
         {
             SongHistoryFile file = Data;
             file.Recent.RemoveAll(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
             file.Recent.Insert(0, key);
             if (file.Recent.Count > RecentMax) file.Recent.RemoveRange(RecentMax, file.Recent.Count - RecentMax);
-            if (writeTime > 0) CountAddedPlay(file, key, writeTime);
+            if (added > 0) CountAddedOpen(file, key, added);
             Save();
         }
 
-        // ===== 「最近追加された曲」は 3回遊んだら外す（11/27 たけらい「最近追加された曲は３プレーしたらリセットしよ」） =====
-        //   曲ごとに「何回遊んだか」と「そのときの .tja の更新日時」を覚える。
-        //   .tja が新しくなったら（入れ直した・更新した）、また 0回から数える（もう一度「最近追加された曲」に出る）
+        // ===== 「最近追加された曲」と NEW の印は、3回開いたら外す =====
+        //   11/27 たけらい「最近追加された曲は３プレーしたらリセットしよ」→ 12/22「最近追加した曲は3回開いたら消えるようにしたい」
+        //   （遊んだ回数ではなく、難易度をえらぶ画面を開いた回数。前に数えた分はそのまま引きつぐ）
+        //   曲ごとに「何回開いたか」と「追加の目印」（SongEntry.AddedStamp）を覚える。目印が変わったら、また 0回から数える
         public const int AddedPlayLimit = 3;
-        private const int AddedPlaysMax = 200;   // 覚えておく曲の数（古いものから消す）
+        private const int AddedPlaysMax = 1000;   // 覚えておく曲の数（古いものから消す）
 
-        private static void CountAddedPlay(SongHistoryFile file, string key, long writeTime)
+        /// <summary>曲を開いた（難易度をえらぶ画面へ行った）</summary>
+        public static void CountOpened(string key, long added)
+        {
+            if (added <= 0 || !ShowInAdded(key, added)) return;
+            CountAddedOpen(Data, key, added);
+            Save();
+        }
+
+        private static void CountAddedOpen(SongHistoryFile file, string key, long writeTime)
         {
             AddedPlayEntry? entry = file.AddedPlays.FirstOrDefault(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase));
             if (entry == null || entry.WriteTime != writeTime)
@@ -139,7 +148,7 @@ namespace TakeTaikoSimulator.Charts
             if (file.AddedPlays.Count > AddedPlaysMax) file.AddedPlays.RemoveRange(0, file.AddedPlays.Count - AddedPlaysMax);
         }
 
-        /// <summary>「最近追加された曲」に出すか（今の .tja のまま、もう 3回遊んでいたら出さない）</summary>
+        /// <summary>「最近追加された曲」に出すか（今の .tja のまま、もう 3回開いていたら出さない）</summary>
         public static bool ShowInAdded(string key, long writeTime)
         {
             AddedPlayEntry? entry = Data.AddedPlays.FirstOrDefault(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase));

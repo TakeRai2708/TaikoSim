@@ -611,10 +611,20 @@ namespace TakeTaikoSimulator.Scenes
 
         private List<(SongEntry, SongCategory)> Added()
         {
-            // 3回遊んだ曲は出さない（SongHistory.ShowInAdded。.tja が新しくなったら、また出る）
-            return byKey.Values.Where(v => !v.Entry.HasError && v.Entry.WriteTime > 0 && SongHistory.ShowInAdded(v.Entry.Key, v.Entry.WriteTime))
-                .OrderByDescending(v => v.Entry.WriteTime).Take(AddedMax)
+            // 3回開いた曲は出さない（SongHistory.ShowInAdded）。新しく見つけた曲が先、そのあとは .tja の更新日時の新しい順
+            return byKey.Values.Where(v => !v.Entry.HasError && v.Entry.AddedStamp > 0 && SongHistory.ShowInAdded(v.Entry.Key, v.Entry.AddedStamp))
+                .OrderByDescending(v => v.Entry.AddedStamp).ThenByDescending(v => v.Entry.WriteTime).Take(AddedMax)
                 .Select(v => (v.Entry, v.Category)).ToList();
+        }
+
+        // NEW の印を出す曲：あとから追加されて、まだ3回開いていない
+        private static bool IsNew(SongEntry song) =>
+            song.AddedAt > 0 && !song.HasError && SongHistory.ShowInAdded(song.Key, song.AddedStamp);
+
+        // 開いた回数を数える（NEW の曲と、今「最近追加された曲」に出ている曲だけ）
+        private void CountOpened(SongEntry song)
+        {
+            if (IsNew(song) || Added().Any(v => ReferenceEquals(v.Item1, song))) SongHistory.CountOpened(song.Key, song.AddedStamp);
         }
 
         private List<(SongEntry, SongCategory)> SearchResults()
@@ -1157,6 +1167,7 @@ namespace TakeTaikoSimulator.Scenes
         private void OpenDifficulty(Item item)
         {
             SongEntry song = item.Song!;
+            if (RoomSong == null) CountOpened(song);   // ルームで受け取った曲は、難易度を決めたとき（選び直すたびに数えないように）
             if (Sharing != null && RoomSong == null)
             {
                 Sharing.ReturnFromPicker(song, item.Category);
@@ -1381,7 +1392,7 @@ namespace TakeTaikoSimulator.Scenes
             lastCourse = type;
             courseChosenThisRun = true;
             lastSongKey = song.Key;
-            SongHistory.AddPlayed(song.Key, song.WriteTime);
+            SongHistory.AddPlayed(song.Key, RoomSong != null && IsNew(song) ? song.AddedStamp : 0);
             preview.Dispose();
             if (RoomSong != null) { Sharing!.ChooseCourse(type); return; }
             // どんちゃんがジャンプする長さだけ待って幕（12/21 たけらい「オフだったら３～５秒ぐらいで」）
@@ -1492,7 +1503,7 @@ namespace TakeTaikoSimulator.Scenes
 
             IEnumerable<string> Texts()
             {
-                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶ全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストEDCBASかんたんふつうむずかしいおに";
+                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶ全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストNEWDCBASかんたんふつうむずかしいおに";
                 foreach (SongCategory category in categories)
                 {
                     yield return category.Title;
@@ -2063,6 +2074,17 @@ namespace TakeTaikoSimulator.Scenes
         private static bool DrawFavoriteHeart(float cx, float cy, float size, float alpha)
             => MenuSkin.Whole(FavoriteHeart, new Rectangle(cx - size / 2f, cy - size / 2f, size, size), MenuSkin.White(alpha));
 
+        // 追加された曲の印（12/22 たけらい「追加した曲に new ってつけたい。それはお気に入りと同じ処理」）
+        //   お気に入りのハートと同じ：閉じた板の左の外。開いた板には出さない。ハートもある曲は、ハートのもう1つ左
+        private static void DrawNewMark(float cx, float cy, float alpha)
+        {
+            Rectangle edge = new(cx - 44, cy - 23, 88, 46), white = new(cx - 41, cy - 20, 82, 40), body = new(cx - 38, cy - 17, 76, 34);
+            SmoothShapes.Rounded(edge, 1f, 16, Fade(new Color(30, 20, 20, 255), alpha));
+            SmoothShapes.Rounded(white, 1f, 16, Fade(Color.White, alpha));
+            SmoothShapes.Rounded(body, 1f, 16, Fade(new Color(255, 78, 40, 255), alpha));
+            Outlined("NEW", body, 25, Fade(Color.White, alpha), Fade(new Color(120, 20, 0, 255), alpha));
+        }
+
         private void DrawSongBar(Item item, Rectangle area, Rectangle inner, float open, Color ink, float alpha)
         {
             SongEntry song = item.Song!;
@@ -2076,6 +2098,7 @@ namespace TakeTaikoSimulator.Scenes
                     Outlined(song.Title, new Rectangle(inner.X + 30, inner.Y, inner.Width - 60, inner.Height), SongTitleSize, Fade(titleColor, alpha), Fade(InkFor(item, true), alpha));
                 if (favorite && !DrawFavoriteHeart(area.X - FavoriteHeartLeft, area.Y + area.Height / 2f, FavoriteHeartSize, alpha))
                     Text("♥", inner.X + inner.Width - 36, inner.Y + inner.Height / 2f - 14, 26, Fade(new Color(230, 80, 130, 255), alpha));
+                if (IsNew(song)) DrawNewMark(area.X - (favorite && MenuSkin.Has(FavoriteHeart) ? 155f : FavoriteHeartLeft), area.Y + area.Height / 2f, alpha);
                 return;
             }
 
