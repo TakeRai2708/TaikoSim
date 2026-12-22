@@ -2106,7 +2106,9 @@ namespace TakeTaikoSimulator.Scenes
                 bool armed = Environment.TickCount64 <= escArmedUntil;
                 // レーンの下に出す（上だとコンボの巻物・連打の扇子と重なる。DuelBanner.PlayTop）
                 //   みんなの表示が下半分にあるときは、いつもの「今 ○位」は出さない（開始待ち・通信の知らせ・退出の確認だけ）
-                if (!band || armed || !online.Started || !online.Status.StartsWith("今 "))
+                //   始まる前の「開始まで○秒」も出さない（12/22 たけらい「曲始まる前のカウントダウンいらん」）。通信の知らせは出す
+                bool quiet = online.Status == "接続中" || online.Status.StartsWith("開始まで") || band && online.Status.StartsWith("今 ");
+                if (armed || !quiet)
                     DuelBanner.Draw(armed ? "もう一度 Esc で退出（対戦から抜けます）"
                     : online.Status + (online.Started ? "" : "　Esc 戻る"), DuelBanner.PlayTop);
                 if (!band) RivalPanel.Draw(online.Rivals);

@@ -16,7 +16,8 @@ internal sealed class OnlineScene : Scene
     // みんなで演奏の通信（戻ってきたら止める）
     private RoomMatch? active;
 
-    public override string? MenuBgmFile => MenuBgm.EntryFile;
+    // BGM は流さない（12/22 たけらい「オンラインはbgm無くてもいいかも」）
+    public override string? MenuBgmFile => null;
     public bool InRoom => panel.Member;
     public override bool CanOpenSettings => panel.AllowSettingsKey;
     public override bool IsWaitingKey => true;

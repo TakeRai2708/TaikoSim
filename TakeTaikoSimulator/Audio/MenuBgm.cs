@@ -122,6 +122,9 @@ public static class MenuBgm
 {
     public const string EntryFile = "Sound/BGM/Entry.ogg";
     public const string SongSelectFile = "Sound/BGM/SongSelect.ogg";
+    // 着せ替え（12/22 たけらい「着せ替えの時PlayerCustomize流して」）。スキンに無ければ、今までどおりエントリーの曲をそのまま続ける
+    private const string CustomizeName = "Sound/BGM/PlayerCustomize.ogg";
+    public static string CustomizeFile => SkinManager.CurrentPath is string root && File.Exists(Path.Combine(root, CustomizeName)) ? CustomizeName : EntryFile;
     // AGENTS.mdの参考動画の測定値。短い選曲ジングルの後には無音区間がある。
     public const double SongSelectLoopMs = 4060;
     private static readonly MenuBgmPlayer player = new(Load);
@@ -146,13 +149,17 @@ public static class MenuBgm
     // Gameが画面の更新後に呼ぶ。プレビューの開始と同じフレームでBGMを消す。
     public static void Update(Scene? scene, float dt)
     {
-        string? path = scene?.MenuBgmFile is string file && SkinManager.CurrentPath is string root && AudioManager.IsAvailable
+        string? name = scene?.MenuBgmFile;
+        string? path = name is string file && SkinManager.CurrentPath is string root && AudioManager.IsAvailable
             ? Path.Combine(root, file) : null;
         var config = ConfigManager.Sound;
         // スキンの SkinConfig.json にイントロの長さが書いてあれば、そちらのくり返し方を使う
-        bool entry = scene?.MenuBgmFile == EntryFile;
-        double intro = entry ? SkinManager.EntryBgmIntroMs : SkinManager.SongSelectBgmIntroMs;
-        double loopEnd = entry ? SkinManager.EntryBgmLoopEndMs : SkinManager.SongSelectBgmLoopEndMs;
+        var (intro, loopEnd) = name switch
+        {
+            EntryFile => (SkinManager.EntryBgmIntroMs, SkinManager.EntryBgmLoopEndMs),
+            CustomizeName => (SkinManager.CustomizeBgmIntroMs, SkinManager.CustomizeBgmLoopEndMs),
+            _ => (SkinManager.SongSelectBgmIntroMs, SkinManager.SongSelectBgmLoopEndMs),
+        };
         bool introLoop = intro > 0 || loopEnd > 0;
         player.Update(path, SkinManager.Generation, AudioManager.Generation, scene?.MenuBgmMuted ?? false,
             config.GetFinalVolume(config.BgmVolume), dt, introLoop ? 0 : scene?.MenuBgmLoopMs ?? 0, intro, loopEnd);

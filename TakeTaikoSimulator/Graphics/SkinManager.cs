@@ -169,11 +169,14 @@ namespace TakeTaikoSimulator.Graphics
         //   systemFont：設定画面・説明などのふつうの字(無ければ今までどおり Assets/Fonts のフォント)
         // メニューの BGM のくり返し方（Audio/MenuBgm.cs）。TaikøNauts の SkinConfig.json と同じ名前のキーを読む
         //   entryBGMIntroTimeMs・songSelectBGMIntroTimeMs：イントロの長さ（ミリ秒）。2周目からは、ここに戻ってくり返す
+        //   playerCustomizeBGMIntroTimeMs・playerCustomizeBGMLoopEndMs：着せ替えの曲（12/22）
         //   entryBGMLoopEndMs・songSelectBGMLoopEndMs：くり返しの終わり（TakeTaikoSimulator だけのキー。無ければ曲の終わり）
         public static double EntryBgmIntroMs { get; private set; }
         public static double SongSelectBgmIntroMs { get; private set; }
         public static double EntryBgmLoopEndMs { get; private set; }
         public static double SongSelectBgmLoopEndMs { get; private set; }
+        public static double CustomizeBgmIntroMs { get; private set; }
+        public static double CustomizeBgmLoopEndMs { get; private set; }
         public static string? MainFontFile { get; private set; }
         // 細かい字のフォント（TaikøNauts と同じキー detailFontPath）
         public static string? DetailFontFile { get; private set; }
@@ -607,7 +610,7 @@ namespace TakeTaikoSimulator.Graphics
             MainFontFile = null;
             SystemFontFile = null;
             DetailFontFile = null;
-            EntryBgmIntroMs = SongSelectBgmIntroMs = EntryBgmLoopEndMs = SongSelectBgmLoopEndMs = 0;
+            EntryBgmIntroMs = SongSelectBgmIntroMs = EntryBgmLoopEndMs = SongSelectBgmLoopEndMs = CustomizeBgmIntroMs = CustomizeBgmLoopEndMs = 0;
 
             if (CurrentPath == null) return;
 
@@ -635,6 +638,8 @@ namespace TakeTaikoSimulator.Graphics
                 SongSelectBgmIntroMs = ReadMs(root, "songSelectBGMIntroTimeMs");
                 EntryBgmLoopEndMs = ReadMs(root, "entryBGMLoopEndMs");
                 SongSelectBgmLoopEndMs = ReadMs(root, "songSelectBGMLoopEndMs");
+                CustomizeBgmIntroMs = ReadMs(root, "playerCustomizeBGMIntroTimeMs");
+                CustomizeBgmLoopEndMs = ReadMs(root, "playerCustomizeBGMLoopEndMs");
             }
             catch (Exception ex) when (ex is JsonException || ex is IOException || ex is InvalidOperationException)
             {
