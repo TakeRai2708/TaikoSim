@@ -34,51 +34,10 @@ internal sealed partial class RoomPanel
         else input.Reset(text);   // ルーム ID・招待コードは、丸ごと入れかえる
     }
 
-    // ===== 文字を打つ欄（ルーム名・ID・合言葉・チャットで同じもの。12/22 たけらい「IME対応してー」） =====
-    //   カーソルの場所に入る・変換中の字は色と下線で見分ける・長いときはカーソルが見えるところまで左へ送る
+    // ===== 文字を打つ欄（打つ・描くのは、ほかの画面と同じ部品 UI/TextField.cs） =====
 
     const float EntryTextSize = 28f;
     static Rectangle Inner(Rectangle area) => new(area.X + 28, area.Y + (area.Height - EntryTextSize * 1.35f) / 2, area.Width - 56, EntryTextSize * 1.35f);
-
-    // 合言葉は、1文字を●1つにして見せる
-    static string Shown(string text, bool hidden) => hidden ? new string('●', new StringInfo(text).LengthInTextElements) : text;
-
-    // 欄の左はしからカーソルまでの幅（変換中なら、変換の中のカーソルまで）
-    static float CaretX(TextInputBuffer field, float size, bool hidden)
-    {
-        string composition = WindowsIme.CompositionText;
-        int cursor = Math.Clamp(WindowsIme.CompositionCursor, 0, composition.Length);
-        if (cursor > 0 && cursor < composition.Length && char.IsLowSurrogate(composition[cursor])) cursor--;
-        return FontManager.Measure(Shown(field.Text[..field.Caret], hidden) + composition[..cursor], size).X;
-    }
-
-    static float InputScroll(TextInputBuffer field, Rectangle inner, float size, bool hidden) =>
-        Math.Max(0f, CaretX(field, size, hidden) - inner.Width + 8f);
-
-    static void DrawInput(TextInputBuffer field, Rectangle area, Rectangle inner, float size, bool focused, bool hidden = false, string hint = "")
-    {
-        string composition = focused ? WindowsIme.CompositionText : "";
-        if (field.Text.Length == 0 && composition.Length == 0 && hint.Length > 0)
-            FontManager.Draw(hint, inner.X + 6, inner.Y, size - 2, Gui.MutedTextColor);
-        float scroll = focused ? InputScroll(field, inner, size, hidden) : 0f, x = inner.X - scroll;
-        // 押した所の、いちばん近い字の間へカーソルを動かす
-        if (focused && composition.Length == 0 && Gui.Clicked(area))
-            field.MoveToNearest(Screen.GetMousePosition().X - x, text => FontManager.Measure(Shown(text, hidden), size).X);
-        string before = Shown(field.Text[..field.Caret], hidden), after = Shown(field.Text[field.Caret..], hidden);
-        float beforeWidth = FontManager.Measure(before, size).X, compositionWidth = FontManager.Measure(composition, size).X;
-
-        Screen.BeginScissorMode((int)inner.X - 2, (int)area.Y + 2, (int)inner.Width + 6, (int)area.Height - 4);
-        FontManager.Draw(before, x, inner.Y, size, Gui.TextColor);
-        if (composition.Length > 0)
-        {
-            FontManager.Draw(composition, x + beforeWidth, inner.Y, size, Gui.SakuraColor);
-            SmoothShapes.Rectangle(new(x + beforeWidth, inner.Y + size * 1.3f, compositionWidth, 2), 0f, Gui.SakuraColor);
-        }
-        FontManager.Draw(after, x + beforeWidth + compositionWidth, inner.Y, size, Gui.TextColor);
-        if (focused && Raylib.GetTime() % 1 < 0.6)
-            SmoothShapes.Rectangle(new(x + CaretX(field, size, hidden), inner.Y + 3, 2, size * 1.15f), 0f, Gui.TextColor);
-        Screen.EndScissorMode();
-    }
 
     void Field(bool hidden, string hint = "")
     {
@@ -95,7 +54,7 @@ internal sealed partial class RoomPanel
             secret = hidden;
             focused = true;
         }
-        DrawInput(field, area, Inner(area), EntryTextSize, focused, hidden, hint);
+        TextField.Draw(field, area, Inner(area), EntryTextSize, focused, hidden, hint);
     }
 
     // 2つに分かれた切り替え。右はまだ選べない

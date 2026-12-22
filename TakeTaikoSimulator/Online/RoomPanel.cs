@@ -532,34 +532,10 @@ internal sealed partial class RoomPanel
         if (page == Page.Home) secret = false;
         Rectangle place = FieldArea(secret);
         // ルーム ID は英数字だけなので、日本語入力は使わない（全角になって見つからない、を防ぐ）
-        bool enter = TypeInto(secret ? password : input, FieldMax, place, Inner(place), EntryTextSize, secret, ime: secret || page == Page.Create);
-        if ((Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl)) && Raylib.IsKeyPressed(KeyboardKey.V)) Paste();
-        if (enter && !Busy && page == Page.Home && input.Text.Trim().Length > 0) Submit(false);
-    }
-
-    // 打った文字（日本語も）を field に入れる。Enter で決定したら true（日本語の変換を決める Enter は数えない）
-    //   inner：字を描く所（DrawInput と同じもの）。日本語入力の候補を、カーソルの所に出すのに使う
-    static bool TypeInto(TextInputBuffer field, int max, Rectangle area, Rectangle inner, float size, bool hidden = false, bool ime = true)
-    {
-        bool composing = WindowsIme.IsComposing;
-        static bool Hit(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
-        for (int c; (c = Raylib.GetCharPressed()) > 0;)
-            if (!composing && Rune.IsValid(c) && !Rune.IsControl(new Rune(c))) field.Insert(char.ConvertFromUtf32(c), max);
-        string result = WindowsIme.TakeResultText();
-        field.Insert(result, max);
-        // 変換中・変換を確定したフレームのキーは、日本語入力のもの
-        bool own = !composing && result.Length == 0;
-        if (own)
-        {
-            if (Hit(KeyboardKey.Left)) field.MoveLeft();
-            if (Hit(KeyboardKey.Right)) field.MoveRight();
-            if (Hit(KeyboardKey.Home)) field.MoveHome();
-            if (Hit(KeyboardKey.End)) field.MoveEnd();
-            if (Hit(KeyboardKey.Backspace)) field.Backspace();
-            if (Hit(KeyboardKey.Delete)) field.Delete();
-        }
-        if (ime) WindowsIme.RequestTextInput(area, new(inner.X + CaretX(field, size, hidden) - InputScroll(field, inner, size, hidden), inner.Y));
-        return own && !WindowsIme.IsComposing && (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter));
+        //   貼り付けは Paste()（ID の欄は、丸ごと入れかえるので別）
+        bool own = TextField.Type(secret ? password : input, FieldMax, place, Inner(place), EntryTextSize, secret, ime: secret || page == Page.Create, paste: false);
+        if (own && TextField.Pasted() != null) Paste();
+        if (own && TextField.Enter && !Busy && page == Page.Home && input.Text.Trim().Length > 0) Submit(false);
     }
 
     int FieldMax => secret ? 32 : page == Page.Create ? 24 : MaxCode;

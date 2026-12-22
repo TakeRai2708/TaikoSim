@@ -1435,6 +1435,7 @@ namespace TakeTaikoSimulator.Scenes
             // 変換中・変換を確定したフレームは、IMEのカーソルだけを動かす。
             if (!composing && imeResult.Length == 0)
             {
+                if (TextField.Pasted() is string pasted) changed |= searchInput.Insert(pasted, SearchMaxLength);
                 if (KeyPressed(KeyboardKey.Left)) changed |= searchInput.MoveLeft();
                 if (KeyPressed(KeyboardKey.Right)) changed |= searchInput.MoveRight();
                 if (KeyPressed(KeyboardKey.Home)) changed |= searchInput.MoveHome();

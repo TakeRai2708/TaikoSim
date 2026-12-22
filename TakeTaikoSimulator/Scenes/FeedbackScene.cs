@@ -17,7 +17,7 @@ public sealed class FeedbackScene : Scene
 {
     private const int MaxLength = 1400;
     private const string IssueUrl = "https://github.com/TakeRai2708/TaikoSim/issues/new";
-    private static string draft = "";
+    private static readonly TextInputBuffer draft = new() { Multiline = true };
 
     private static readonly Rectangle Panel = new(360, 170, 1200, 740);
     private static readonly Rectangle Box = new(420, 330, 1080, 380);
@@ -47,46 +47,76 @@ public sealed class FeedbackScene : Scene
 
     public override void Update(float dt)
     {
-        WindowsIme.RequestTextInput(Box, CaretPosition(draft + WindowsIme.CompositionText));
         bool composing = WindowsIme.IsComposing;
+        string old = draft.Text;
+        for (int c; (c = Raylib.GetCharPressed()) > 0;)
+            if (!composing && Rune.IsValid(c) && !Rune.IsControl(new Rune(c))) draft.Insert(char.ConvertFromUtf32(c), MaxLength);
         string result = WindowsIme.TakeResultText();
-        var typed = new StringBuilder();
-        int c;
-        while ((c = Raylib.GetCharPressed()) > 0)
-            if (Rune.IsValid(c) && !Rune.IsControl(new Rune(c))) typed.Append(new Rune(c).ToString());
-        typed.Append(result);
-        if (typed.Length > 0) { Append(typed.ToString()); error = ""; }
+        draft.Insert(result, MaxLength);
+        bool own = !composing && result.Length == 0;
+        if (own) MoveKeys();
+        if (draft.Text != old) error = "";
 
-        if (!composing && (Raylib.IsKeyPressed(KeyboardKey.Backspace) || Raylib.IsKeyPressedRepeat(KeyboardKey.Backspace)) && draft.Length > 0)
-        {
-            int[] positions = StringInfo.ParseCombiningCharacters(draft);
-            draft = draft[..positions[^1]];
-        }
+        // 変換の候補は、カーソルのある行の下に出す
+        Vector2 caret = CaretPosition();
+        WindowsIme.RequestTextInput(new Rectangle(Box.X, caret.Y, Box.Width, LineHeight), caret);
 
-        if (composing || result.Length > 0) confirmGuard = 2;
+        if (!own) confirmGuard = 2;
         if (confirmGuard > 0) { confirmGuard--; return; }
+        if (!TextField.Enter) return;
+        if (Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift)) draft.Insert("\n", MaxLength);
+        else Send();
+    }
 
-        bool enter = Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
-        bool shift = Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift);
-        if (enter && shift) Append("\n");
-        else if (enter) Send();
+    // カーソルのキー。↑↓は、同じくらいの横の位置で行を移る。Home・End は、その行の先頭・末尾
+    private void MoveKeys()
+    {
+        if (TextField.Pasted(lines: true) is string text) draft.Insert(text, MaxLength);
+        if (TextField.Hit(KeyboardKey.Left)) draft.MoveLeft();
+        if (TextField.Hit(KeyboardKey.Right)) draft.MoveRight();
+        if (TextField.Hit(KeyboardKey.Backspace)) draft.Backspace();
+        if (TextField.Hit(KeyboardKey.Delete)) draft.Delete();
+
+        List<Line> lines = Layout(draft.Text);
+        int row = RowOf(lines, draft.Caret);
+        int move = (TextField.Hit(KeyboardKey.Down) ? 1 : 0) - (TextField.Hit(KeyboardKey.Up) ? 1 : 0);
+        if (move != 0)
+        {
+            float x = FontManager.Measure(draft.Text[lines[row].Start..draft.Caret], TextSize).X;
+            if (row + move < 0) draft.MoveHome();
+            else if (row + move >= lines.Count) draft.MoveEnd();
+            else MoveTo(lines, row + move, x);
+        }
+        else if (TextField.Hit(KeyboardKey.Home)) draft.SetCaret(lines[row].Start);
+        else if (TextField.Hit(KeyboardKey.End)) MoveTo(lines, row, float.MaxValue);
+    }
+
+    // row 行目の、横の位置 x にいちばん近い字の間へ
+    private static void MoveTo(List<Line> lines, int row, float x)
+    {
+        Line line = lines[row];
+        int best = line.Start;
+        float left = 0;
+        foreach (string ch in TextElements(line.Text))
+        {
+            float right = FontManager.Measure(line.Text[..(best - line.Start + ch.Length)], TextSize).X;
+            if (x <= (left + right) / 2f) break;
+            best += ch.Length;
+            left = right;
+        }
+        // 折り返した行の末尾は、次の行の先頭と同じ場所なので、1文字手前にする
+        bool next = row + 1 < lines.Count && lines[row + 1].Start == best && best > line.Start;
+        draft.SetCaret(best);
+        if (next) draft.MoveLeft();
     }
 
     private static int Count(string text) => StringInfo.ParseCombiningCharacters(text).Length;
 
-    private static void Append(string text)
-    {
-        foreach (Rune rune in text.EnumerateRunes())
-        {
-            if (Count(draft) >= MaxLength) break;
-            draft += rune.ToString();
-        }
-    }
-
     private void Send()
     {
-        if (string.IsNullOrWhiteSpace(draft)) { error = "内容を書いてください"; return; }
-        string url = IssueUrl + "?title=" + Uri.EscapeDataString("TakeTaiko フィードバック") + "&body=" + Uri.EscapeDataString(draft);
+        draft.Insert(WindowsIme.Commit(), MaxLength);   // 変換の途中でボタンを押しても、消えないように
+        if (string.IsNullOrWhiteSpace(draft.Text)) { error = "内容を書いてください"; return; }
+        string url = IssueUrl + "?title=" + Uri.EscapeDataString("TakeTaiko フィードバック") + "&body=" + Uri.EscapeDataString(draft.Text);
         try
         {
             using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -100,26 +130,45 @@ public sealed class FeedbackScene : Scene
 
     // ===== 描画 =====
 
-    // 箱の幅で折り返した行（改行もそのまま）
-    private static List<string> Wrap(string text)
+    // 箱の幅で折り返した1行。Start は、文の何文字目から始まるか
+    private readonly record struct Line(int Start, string Text);
+    private static string? laidOut;
+    private static List<Line> layout = new();
+
+    // 箱の幅で折り返す（改行もそのまま）。同じ文なら、前の結果を使う
+    private static List<Line> Layout(string text)
     {
-        var lines = new List<string>();
+        if (laidOut == text) return layout;
+        var lines = new List<Line>();
         float max = Box.Width - TextPad * 2;
+        int at = 0;
         foreach (string paragraph in text.Split('\n'))
         {
+            int start = at;
             var line = new StringBuilder();
             foreach (string ch in TextElements(paragraph))
             {
                 if (line.Length > 0 && FontManager.Measure(line + ch, TextSize).X > max)
                 {
-                    lines.Add(line.ToString());
+                    lines.Add(new Line(start, line.ToString()));
+                    start += line.Length;
                     line.Clear();
                 }
                 line.Append(ch);
             }
-            lines.Add(line.ToString());
+            lines.Add(new Line(start, line.ToString()));
+            at += paragraph.Length + 1;
         }
+        (laidOut, layout) = (text, lines);
         return lines;
+    }
+
+    // 文字の場所 → 何行目か
+    private static int RowOf(List<Line> lines, int caret)
+    {
+        int row = 0;
+        for (int i = 1; i < lines.Count && lines[i].Start <= caret; i++) row = i;
+        return row;
     }
 
     private static IEnumerable<string> TextElements(string text)
@@ -130,12 +179,48 @@ public sealed class FeedbackScene : Scene
 
     private static int VisibleLines => (int)((Box.Height - TextPad * 2) / LineHeight);
 
-    private static Vector2 CaretPosition(string text)
+    private static int firstRow;   // いちばん上に見せている行
+
+    // 変換中の字も入れた文と、その中のカーソルの場所
+    private static (string Text, int Caret) Shown() => (draft.Text.Insert(draft.Caret, WindowsIme.CompositionText), draft.Caret + TextField.CompositionCaret);
+
+    // カーソルの場所（画面の座標）。カーソルのある行が見えるように、見せる行もずらす
+    private static Vector2 CaretPosition()
     {
-        List<string> lines = Wrap(text);
-        int first = Math.Max(0, lines.Count - VisibleLines);
-        int row = lines.Count - 1 - first;
-        return new Vector2(Box.X + TextPad + FontManager.Measure(lines[^1], TextSize).X, Box.Y + TextPad + row * LineHeight);
+        var (text, caret) = Shown();
+        List<Line> lines = Layout(text);
+        int row = RowOf(lines, caret);
+        firstRow = Math.Clamp(firstRow, Math.Max(0, row - VisibleLines + 1), row);
+        firstRow = Math.Min(firstRow, Math.Max(0, lines.Count - VisibleLines));
+        return new Vector2(Box.X + TextPad + FontManager.Measure(text[lines[row].Start..caret], TextSize).X, Box.Y + TextPad + (row - firstRow) * LineHeight);
+    }
+
+    // 箱の中の文とカーソル。押した所へカーソルも動かす
+    private static void DrawText()
+    {
+        string composition = WindowsIme.CompositionText;
+        if (composition.Length == 0 && Gui.Clicked(Box))
+        {
+            Vector2 mouse = Screen.GetMousePosition();
+            List<Line> now = Layout(draft.Text);
+            int row = Math.Clamp(firstRow + (int)MathF.Floor((mouse.Y - Box.Y - TextPad) / LineHeight), 0, now.Count - 1);
+            MoveTo(now, row, mouse.X - Box.X - TextPad);
+        }
+        Vector2 caret = CaretPosition();
+        List<Line> lines = Layout(Shown().Text);
+        int from = draft.Caret, to = from + composition.Length;
+        for (int i = firstRow; i < lines.Count && i < firstRow + VisibleLines; i++)
+        {
+            Line line = lines[i];
+            float x = Box.X + TextPad, y = Box.Y + TextPad + (i - firstRow) * LineHeight;
+            // この行に入っている、変換中の字の範囲
+            int a = Math.Clamp(from - line.Start, 0, line.Text.Length), b = Math.Clamp(to - line.Start, 0, line.Text.Length);
+            if (a >= b) { FontManager.Draw(line.Text, x, y, TextSize, Gui.TextColor); continue; }
+            FontManager.Draw(line.Text[..a], x, y, TextSize, Gui.TextColor);
+            TextField.DrawComposition(line.Text[a..b], x + FontManager.Measure(line.Text[..a], TextSize).X, y, TextSize);
+            FontManager.Draw(line.Text[b..], x + FontManager.Measure(line.Text[..b], TextSize).X, y, TextSize, Gui.TextColor);
+        }
+        if (TextField.CaretVisible) Raylib.DrawRectangle((int)caret.X, (int)caret.Y + 4, 2, (int)TextSize + 6, Gui.SakuraColor);
     }
 
     public override void Draw()
@@ -154,26 +239,17 @@ public sealed class FeedbackScene : Scene
         DrawEnvelope(tile);
         FontManager.Draw("フィードバック", 520, 220, 44, Gui.SakuraColor);
         FontManager.Draw("ご意見・不具合を書いてください", 522, 274, 24, Gui.SubTextColor);
-        string count = $"{Count(draft)} / {MaxLength}";
+        string count = $"{Count(draft.Text)} / {MaxLength}";
         float countWidth = FontManager.Measure(count, 24).X;
-        FontManager.Draw(count, Box.X + Box.Width - countWidth, 274, 24, Count(draft) >= MaxLength ? Gui.AccentColor : Gui.SubTextColor);
+        FontManager.Draw(count, Box.X + Box.Width - countWidth, 274, 24, Count(draft.Text) >= MaxLength ? Gui.AccentColor : Gui.SubTextColor);
 
         // 入力の箱
         Gui.Glow(Box, 14, Gui.AccentColor, 0.6f);
         SmoothShapes.Rectangle(Box, 14, Gui.BoxColor);
         SmoothShapes.Border(Box, 14, 2f, Gui.AccentColor);
-        string text = draft + WindowsIme.CompositionText;
-        List<string> lines = Wrap(text);
-        int first = Math.Max(0, lines.Count - VisibleLines);
-        for (int i = first; i < lines.Count; i++)
-            FontManager.Draw(lines[i], Box.X + TextPad, Box.Y + TextPad + (i - first) * LineHeight, TextSize, Gui.TextColor);
-        if (draft.Length == 0 && WindowsIme.CompositionText.Length == 0)
+        if (draft.Text.Length == 0 && WindowsIme.CompositionText.Length == 0)
             FontManager.Draw("例：選曲画面で箱を開けたとき、たまに一瞬ちらつきます", Box.X + TextPad, Box.Y + TextPad, TextSize, Gui.MutedTextColor);
-        if (Raylib.GetTime() % 1.0 < 0.5)
-        {
-            Vector2 caret = CaretPosition(text);
-            Raylib.DrawRectangle((int)caret.X + 2, (int)caret.Y + 4, 2, (int)TextSize + 6, Gui.SakuraColor);
-        }
+        DrawText();
 
         // 送り方のメモ
         SmoothShapes.Rectangle(NoteCard, 12, Gui.BoxColor);

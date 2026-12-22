@@ -57,6 +57,12 @@ Check(input.Text == "🇦🇧" && input.Caret == 0, "Backspace後に結合した
 input.Reset("🇦X🇧"); input.SetCaret(2); input.Delete();
 Check(input.Text == "🇦🇧" && input.Caret == 0, "Delete後に結合した国旗の途中に残らない");
 
+TextInputBuffer lines = new() { Multiline = true };
+lines.Insert("上\n下", 40); lines.MoveLeft(); lines.MoveLeft(); lines.Insert("x", 40);
+Check(lines.Text == "上x\n下" && lines.Caret == 2, "複数行：改行を入れて、途中に挿入");
+input.Reset(""); input.Insert("a\nb", 40);
+Check(input.Text == "ab", "1行の欄には、改行を入れない");
+
 input.Reset(""); input.Insert("😀曲A", 2);
 Check(input.Text == "😀曲" && input.Caret == 3, "長さ上限で絵文字を切らない");
 input.Reset("か"); input.Insert("\u3099", 1);

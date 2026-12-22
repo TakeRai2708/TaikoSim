@@ -181,7 +181,7 @@ namespace TakeTaikoSimulator.UI
 
         // 数値の直接入力
         private static string? editingId;
-        private static string editText = "";
+        private static readonly TextInputBuffer editInput = new();
         private static bool editSelectAll;  // 全選択中か(打つと上書き)
         private static float caretTimer;
 
@@ -436,55 +436,23 @@ namespace TakeTaikoSimulator.UI
             {
                 // 入力開始
                 editingId = id;
-                editText = Format(value);
+                editInput.Reset(Format(value));
                 editSelectAll = true; // 最初は全選択
                 caretTimer = 0f;
                 editing = true;
             }
             else if (editing)
             {
-                // 打った文字を受け取る(数字と、マイナスOKなときは先頭の「-」だけ)
-                int c = Raylib.GetCharPressed();
-                while (c > 0)
+                // 打った文字・カーソルのキー(数字と、マイナスOKなときは先頭の「-」だけ)
+                int caretBefore = editInput.Caret;
+                if (TextField.TypeNumber(editInput, ref editSelectAll, 6, minus: min < 0, point: tenths) || editInput.Caret != caretBefore) caretTimer = 0f;
+                // 箱の中をもう一度押したら、押した所にカーソル
+                if (Clicked(box))
                 {
-                    bool isDigit = c >= '0' && c <= '9';
-                    bool isMinus = c == '-' && min < 0;
-
-                    bool point = tenths && c is '.' or ',';
-                    if (isDigit || isMinus || point)
-                    {
-                        // 全選択中なら、前の数字を消して上書き
-                        if (editSelectAll)
-                        {
-                            editText = "";
-                            editSelectAll = false;
-                        }
-
-                        if (point && !editText.Contains('.')) editText += ".";
-                        if (isDigit && editText.Length < 6) editText += (char)c;
-                        else if (isMinus && editText.Length == 0) editText += "-";
-                    }
-                    c = Raylib.GetCharPressed();
-                }
-
-                // BackSpace：全選択中なら全部消す、そうでなければ1文字消す(押しっぱなしで連続)
-                if (Raylib.IsKeyPressed(KeyboardKey.Backspace) || Raylib.IsKeyPressedRepeat(KeyboardKey.Backspace))
-                {
-                    if (editSelectAll)
-                    {
-                        editText = "";
-                        editSelectAll = false;
-                    }
-                    else if (editText.Length > 0)
-                    {
-                        editText = editText[..^1];
-                    }
-                }
-
-                // ←→で全選択を解除(末尾から編集できるようにする)
-                if (Raylib.IsKeyPressed(KeyboardKey.Left) || Raylib.IsKeyPressed(KeyboardKey.Right))
-                {
+                    float left = box.X + (box.Width - FontManager.Measure(editInput.Text, 26).X) / 2f;
+                    editInput.MoveToNearest(mouse.X - left, text => FontManager.Measure(text, 26).X);
                     editSelectAll = false;
+                    caretTimer = 0f;
                 }
 
                 // Enter か、ほかの場所をクリックしたら決定
@@ -492,10 +460,10 @@ namespace TakeTaikoSimulator.UI
                 bool clickOutside = mousePressed && !IsMouseOver(box);
                 if (enter || clickOutside)
                 {
-                    if (tenths && decimal.TryParse(editText, System.Globalization.NumberStyles.AllowDecimalPoint,
+                    if (tenths && decimal.TryParse(editInput.Text, System.Globalization.NumberStyles.AllowDecimalPoint,
                         System.Globalization.CultureInfo.InvariantCulture, out decimal seconds))
                         value = (int)Math.Clamp(Math.Round(seconds * 10, MidpointRounding.AwayFromZero), min, max);
-                    else if (int.TryParse(editText, out int typed))
+                    else if (int.TryParse(editInput.Text, out int typed))
                     {
                         value = Math.Clamp(typed, min, max);
                     }
@@ -517,20 +485,20 @@ namespace TakeTaikoSimulator.UI
                 if (editSelectAll)
                 {
                     // 全選択中：文字の後ろを朱色でハイライト
-                    Vector2 size = FontManager.Measure(editText, 26);
+                    Vector2 size = FontManager.Measure(editInput.Text, 26);
                     Rectangle highlight = new Rectangle(box.X + (box.Width - size.X) / 2f - 3, box.Y + (box.Height - size.Y) / 2f, size.X + 6, size.Y);
                     SmoothShapes.Rectangle(highlight, 4f, AccentDeepColor);
-                    DrawCentered(editText, box, 26, TextColor);
+                    DrawCentered(editInput.Text, box, 26, TextColor);
                 }
                 else
                 {
                     // 11/26 たけらい「数値入れるときに数字が動いてる」→ 前は「数字＋|」と「数字＋空白」を交互に真ん中寄せしていて、
-                    //   | と空白の幅の差で数字が左右に揺れていた。数字だけを真ん中寄せして、カーソルはその右に線で描く
-                    DrawCentered(editText, box, 26, TextColor);
+                    //   | と空白の幅の差で数字が左右に揺れていた。数字だけを真ん中寄せして、カーソルは線で描く
+                    DrawCentered(editInput.Text, box, 26, TextColor);
                     if ((caretTimer % 1f) < 0.5f)
                     {
-                        Vector2 size = FontManager.Measure(editText.Length > 0 ? editText : " ", 26);
-                        float caretX = box.X + box.Width / 2f + (editText.Length > 0 ? size.X / 2f + 2f : 0f);
+                        float left = box.X + (box.Width - FontManager.Measure(editInput.Text, 26).X) / 2f;
+                        float caretX = left + FontManager.Measure(editInput.Text[..editInput.Caret], 26).X;
                         SmoothShapes.Rectangle(new Rectangle(caretX, box.Y + (box.Height - 26f) / 2f, 2f, 26f), 0f, TextColor);
                     }
                 }

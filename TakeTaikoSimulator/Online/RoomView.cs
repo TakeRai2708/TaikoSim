@@ -127,7 +127,7 @@ internal sealed partial class RoomPanel
     {
         if (!chatting || !Open || !Member) return;
         Rectangle field = ChatField(ChatArea);
-        if (!TypeInto(chatInput, RoomCore.ChatLimit, field, ChatInner(field), 24)) return;
+        if (!TextField.Type(chatInput, RoomCore.ChatLimit, field, ChatInner(field), 24) || !TextField.Enter) return;
         string text = chatInput.Text.Trim();
         // 上限は、サーバーでは「文字コードの数」で数える（絵文字は1つで2つ以上になる）
         if (text.Length > RoomCore.ChatLimit) { message = $"チャットは {RoomCore.ChatLimit} 文字までです（絵文字は2文字以上に数えます）"; return; }
@@ -181,7 +181,7 @@ internal sealed partial class RoomPanel
 
         SmoothShapes.Rectangle(field, 28, Gui.BoxColor);
         SmoothShapes.Border(field, 28, chatting ? 2f : 1.5f, chatting ? Gui.AccentColor : Gui.BorderColor);
-        if (chatting) DrawInput(chatInput, field, ChatInner(field), 24, true);
+        if (chatting) TextField.Draw(chatInput, field, ChatInner(field), 24, true);
         else FontManager.Draw("メッセージ（Enter で送信）", field.X + 24, field.Y + 16, 22, Gui.MutedTextColor);
         if (Gui.Clicked(field)) chatting = true;
     }
