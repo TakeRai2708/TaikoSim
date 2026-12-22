@@ -14,7 +14,7 @@ namespace TakeTaikoSimulator.Scenes;
 //   段の形（Wii U の4人演奏・ニジイロの2人演奏の画面を見て、見本で決めた）：
 //     2人  自分は今の画面のまま。相手はその下（540〜）。水色のゲージは段の下に、上下逆に付く。どんちゃんも2人。下の背景は2P用
 //     3人  全員が今の段と同じ大きさ＋大きいゲージ（1人 336px）。どんちゃん無し。すき間は段の色の柄（DrawBandGaps）
-//     4人  自分は今の大きさ、ほかの人は 229px（ドン・カッの文字なし、ゲージは細い帯）。どんちゃん無し
+//     4人  いちばん上は赤い柄。自分は今の大きさ、ほかの人は 229px（ドン・カッの文字なし、ゲージは細い帯）。どんちゃん無し
 //     5人〜 下半分にカード
 //
 //   ほかの人の段：譜面は自分の PC にもあるので、どの音符が良・可・不可だったか・どこを叩いたかだけをもらって（MatchDetail）、自分で流す。
@@ -276,9 +276,10 @@ public partial class PlayScene
     private const float GapTileWidth = 247f, GapTileTop = 12f, GapTileHeight = 240f;
     private static readonly Color[] GapColors = [new(154, 33, 21, 255), new(25, 105, 123, 255), new(154, 94, 12, 255), new(82, 134, 24, 255)];
 
-    private static void DrawBandGaps()
+    //   4人のときは、いちばん上（自分の段の上）だけ（12/22「final4の1pの上の背景はさっきのバックグラウンドのやつでいいよ」）。ほかの段の柄は DrawBandRow
+    private static void DrawBandGaps(int total)
     {
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < (total == 4 ? 1 : 3); i++)
         {
             if (DrawBandTile(GapColors[i], 0, i == 0 ? 0 : 72 + 336 * i, 1920, i == 0 ? 156 : 84)) continue;
             RoomPanel.DrawBackground(new Rectangle(0, 0, 1920, 1080));
