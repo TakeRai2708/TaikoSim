@@ -27,7 +27,7 @@ namespace TakeTaikoSimulator.Scenes
     // 操作：カッ(左縁・右縁)・↑↓←→・ホイールで動かす、ドン・Enter・クリックで決定、Esc で1つ戻る
     //       F3：検索、F4：お気に入りに入れる/外す、F2：オプション(難易度をえらんでいるとき)
     // 選んでいた場所は static に覚えておくので、演奏から戻ってきても同じ曲を選んだまま
-    public class SongSelectScene : Scene
+    public partial class SongSelectScene : Scene
     {
         public override Platform.DiscordPresence.Info? Presence => training
             ? new("特訓モードで曲を選択中")
@@ -221,7 +221,7 @@ namespace TakeTaikoSimulator.Scenes
         public override string? MenuBgmFile => MenuBgm.SongSelectFile;
         public override double MenuBgmLoopMs => MenuBgm.SongSelectLoopMs;
         private bool leavingForDifficulty;
-        public override bool MenuBgmMuted => ((inSongs || diffOpen) && preview.HasPlaybackRequest) ||
+        public override bool MenuBgmMuted => ((inSongs || diffOpen || roll is { Settled: true }) && preview.HasPlaybackRequest) ||
             leavingForDifficulty || SongLoading.IsActive;
         private string toast = "";
         private float toastTimer;
@@ -399,6 +399,7 @@ namespace TakeTaikoSimulator.Scenes
             List<SongCategory> categories = SongList.Categories;
             bool changed = !ReferenceEquals(categories, builtFor);
             builtFor = categories;
+            roll = null;   // ランダムで回っている途中に一覧が変わったら、やめる
 
             byKey.Clear();
             foreach (SongCategory category in categories)
@@ -747,6 +748,7 @@ namespace TakeTaikoSimulator.Scenes
             // 曲と難易度ではプレビュー。難易度の画面では「とじる」にカーソルがあっても止めない
             //   11/14 たけらい「難易度選択画面で閉じるにカーソル合わせると曲が止まる。前はそんなことなかった」
             string? previewTja = diffOpen ? diffSong?.TjaPath
+                : roll is { Settled: true } ? roll.Final.Song!.TjaPath   // ランダム：曲が決まったら鳴らす
                 : inSongs && CurrentItem is { Kind: Kind.Song } now ? now.Song!.TjaPath : null;
             preview.Request(previewTja, diffOpen || list.Expand > 0f || ConfigManager.Game.EnabledFast?.InstantPreview == true);
             preview.Update(dt);
@@ -775,6 +777,7 @@ namespace TakeTaikoSimulator.Scenes
             if (optionsWasOpen || options.IsOpen) return;
             DiscardTypedChars();
 
+            if (UpdateRoll(dt)) return;
             if (danPick) { UpdateDanPick(); return; }
             if (diffOpen)
             {
@@ -1012,12 +1015,15 @@ namespace TakeTaikoSimulator.Scenes
                     List<Item> candidates = songs.Where(s => s.Kind == Kind.Song && !s.Song!.HasError && s.Song.Courses.Count > 0).ToList();
                     if (candidates.Count == 0) return;
                     Item pick = candidates[random.Next(candidates.Count)];
-                    songPos = songPos - Mod(songPos, songs.Count) + songs.IndexOf(pick);
-                    lastSongKey = pick.Song!.Key;
-                    list.Reset(songPos);
-                    list.OpenNow(); // 選んだ曲の板を開いた状態で点滅させる
                     MenuSounds.Don();
-                    OpenDifficulty(pick);
+                    StartRoll(pick, () => candidates[random.Next(candidates.Count)], () =>
+                    {
+                        songPos = songPos - Mod(songPos, songs.Count) + songs.IndexOf(pick);
+                        lastSongKey = pick.Song!.Key;
+                        list.Reset(songPos);
+                        list.OpenNow(); // 選んだ曲の板を開いた状態で点滅させる
+                        OpenDifficulty(pick);
+                    });
                     break;
 
                 case Kind.Song:
@@ -1045,15 +1051,23 @@ namespace TakeTaikoSimulator.Scenes
                     if (!s.HasError && s.Courses.Count > 0) candidates.Add((c, s));
             if (candidates.Count == 0) { MenuSounds.Ka(); ShowToast("曲がありません"); return; }
             var (cat, song) = candidates[random.Next(candidates.Count)];
-            int gi = genres.FindIndex(g => g.Kind == Kind.Genre && g.Special == Special.None && g.Cat == cat);
-            if (gi >= 0) genrePos = gi;
-            OpenGenre(Special.None, cat);
-            SelectSong(song.Key);
-            lastSongKey = song.Key;
-            list.Reset(songPos);
-            list.OpenNow();
+            Item ItemOf((int Cat, SongEntry Song) from)
+            {
+                SongCategory category = SongList.Categories[from.Cat];
+                return new Item { Kind = Kind.Song, Song = from.Song, Title = from.Song.Title, Color = category.Color, CategoryTitle = category.Title, Category = category };
+            }
             MenuSounds.Don();
-            if (songs[Mod(songPos, songs.Count)] is { Kind: Kind.Song } pick) OpenDifficulty(pick);
+            StartRoll(ItemOf((cat, song)), () => ItemOf(candidates[random.Next(candidates.Count)]), () =>
+            {
+                int gi = genres.FindIndex(g => g.Kind == Kind.Genre && g.Special == Special.None && g.Cat == cat);
+                if (gi >= 0) genrePos = gi;
+                OpenGenre(Special.None, cat);
+                SelectSong(song.Key);
+                lastSongKey = song.Key;
+                list.Reset(songPos);
+                list.OpenNow();
+                if (songs[Mod(songPos, songs.Count)] is { Kind: Kind.Song } pick) OpenDifficulty(pick);
+            });
         }
 
         private void OpenGenre(Special special, int cat)
@@ -1104,6 +1118,7 @@ namespace TakeTaikoSimulator.Scenes
             if (danPick) { danPick = false; MenuSounds.Cancel(); return; }
             if (returnTime >= 0f) return;
             if (flipTime >= 0f) return; // ジャンルがめくれている途中は戻れない(途中で止めると一覧がおかしくなる)
+            if (roll is { Committed: false } && !options.IsOpen) { roll = null; MenuSounds.Cancel(); return; }   // ランダムをやめて「ランダムにえらぶ」へ戻る
             if (searchFocused)
             {
                 if (Gui.IsPopupOpen) { Gui.ClosePopup(); return; }
@@ -1596,6 +1611,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private Rectangle DrawBarBody(Item item, Rectangle area, float alpha, bool plain, Rectangle? plate = null)
         {
+            if (item.Kind == Kind.Random || rainbowRolling) return DrawRainbowBar(area, alpha, item.Kind == Kind.Song);
             int type = BarType(item);
             Texture2D? body = item.Kind == Kind.Back ? SkinManager.GetTexture(Tn + "Bar/Back.png") : GenreBar(type, item.Color);
             if (body is Texture2D bodyTexture)
@@ -1630,7 +1646,7 @@ namespace TakeTaikoSimulator.Scenes
         private void UpdateTnBackground(float dt)
         {
             bgScroll = (bgScroll + BgScrollSpeed * dt) % 3840f; // 960 の倍数で戻す(数が大きくなりすぎないように)
-            Item? item = diffOpen ? diffItem : CurrentItem;
+            Item? item = diffOpen ? diffItem : roll is { Settled: true } ? roll.Final : CurrentItem;
             // 「とじる」「ランダム」には自分の背景が無いので、開いているジャンルの背景のまま
             //   （11/8 の TaikøNauts の録画：「とじる」にカーソルを合わせても背景は J-POP の水色のままだった。
             //    前は番号0（虹色）の背景に切りかわっていた）
@@ -1743,16 +1759,18 @@ namespace TakeTaikoSimulator.Scenes
         // 一覧(斜めに並べる。上下はぐるっとつながっている)
         private void DrawList(float alpha)
         {
-            List<Item> items = CurrentList;
+            // ランダムで回っている間と、難易度の画面へ入れ替わるまでは、まわりの板を「ランダムにえらぶ」を決めたときのまま動かさない
+            List<Item> items = roll?.Items ?? CurrentList;
             if (items.Count == 0) return;
 
-            int baseIndex = (int)MathF.Round(list.Shown);
+            float shown = roll?.Position ?? list.Shown;
+            int baseIndex = (int)MathF.Round(shown);
             var (before, after) = BarList.VisibleRange(items.Count);
-            bool clickable = returnTime < 0f && !diffOpen && !list.Deciding && flipTime < 0f;
+            bool clickable = returnTime < 0f && !diffOpen && !list.Deciding && flipTime < 0f && roll == null;
             var flip = FlipLook();
 
             // 選んでいる板は、ほかの板の上に描くので最後
-            int selectedPos = CurrentPos;
+            int selectedPos = roll?.Position ?? CurrentPos;
             Rectangle? selectedArea = null;
             Item? selectedItem = null;
 
@@ -1760,14 +1778,14 @@ namespace TakeTaikoSimulator.Scenes
             {
                 int pos = baseIndex + k;
                 Item item = items[Mod(pos, items.Count)];
-                Rectangle area = BarList.BarArea(pos - list.Shown);
+                Rectangle area = BarList.BarArea(pos - shown);
                 if (area.Y > Screen.Height || area.Y + area.Height < 0) continue;
 
                 bool selected = pos == selectedPos;
                 if (selected)
                 {
                     selectedArea = list.OpenArea(area); // 開いた板(上下に広がる)
-                    selectedItem = item;
+                    selectedItem = roll?.Shown ?? item;
                 }
                 else
                 {
@@ -1814,10 +1832,12 @@ namespace TakeTaikoSimulator.Scenes
                 }
                 if (!(diffOpen && diffTime >= FrameHideAt)) list.DrawFrame(sel, alpha); // 曲を決めたときは、白くなった枠が 0.65秒で消える
                 if (danPick) Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, new Color(0, 0, 0, 110));   // 段位道場を選んでいる間は、まわりを暗く
+                rainbowRolling = roll is { Settled: false };
                 DrawBar(selectedItem, sel, list.Expand, alpha, list.FrameShown);
+                rainbowRolling = false;
                 if (selectedItem.Kind == Kind.Genre) DrawGenrePop(selectedItem, sel, alpha);
                 // 段位道場の課題曲：選んでいる曲の上に大きい札（TaikøNauts のスクショ：札の絵 300×120 を画面のまんなか、開いた板の上から -88）
-                if (selectedItem.Dan is DanCourse top && list.FrameShown)
+                if (selectedItem.Dan is DanCourse top && list.FrameShown && roll is not { Settled: false })
                 {
                     float a = alpha * Math.Clamp((list.OpenSeconds - BarList.ExpandSeconds) / BalloonFade, 0f, 1f);
                     if (a > 0f) DrawDanPlate(top, new Rectangle(sel.X + sel.Width / 2f - 150f, sel.Y - 88f, 300, 120), "Plate_Bar_Top.png", 300, 120, true, a);
@@ -1975,7 +1995,7 @@ namespace TakeTaikoSimulator.Scenes
                     break;
 
                 case Kind.Random:
-                    Outlined(item.Title, inner, open > 0f ? 56 : 46, Fade(Color.White, alpha), Fade(ink, alpha));
+                    Outlined(item.Title, inner, open > 0f ? 56 : 46, Fade(Color.White, alpha), Fade(RainbowInk, alpha));
                     break;
 
                 case Kind.Song:
