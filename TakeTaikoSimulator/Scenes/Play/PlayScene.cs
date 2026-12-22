@@ -1610,8 +1610,7 @@ namespace TakeTaikoSimulator.Scenes
             bool don = KeyConfig.IsDon(part); // true なら面(ドン)、false なら縁(カッ)
             if (BatonIdle(don, gameMs))
             {
-                // バトンタッチ：ほかの人の番。音だけ鳴らして、判定も光らせもしない
-                (don ? donSound : kaSound)?.Play((float)ConfigManager.Sound.GetFinalVolume(ConfigManager.Sound.SeVolume));
+                // バトンタッチ：ほかの人の番。音も鳴らさない（12/23 たけらい）
                 return;
             }
             effects.OnDrumHit(part);          // ミニ太鼓とレーンの光(当たっても空振りでも)
@@ -2028,6 +2027,7 @@ namespace TakeTaikoSimulator.Scenes
             UpdateNoteFace(course, viewMs);
 
             DrawNotes(course, viewMs, ConfigManager.Game.Doron);
+            DrawBatonFlags(viewMs, gameMs);
 
             DrawTrainingReview(viewMs);
 

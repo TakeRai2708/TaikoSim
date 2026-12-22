@@ -11,7 +11,7 @@ namespace TakeTaikoSimulator.Scenes;
 
 // バトンタッチ演奏（12/22 たけらい。TaikøNauts のローテプレイの録画を見て作った）
 //   レーン1本を交代で叩く。点数・ゲージ・コンボは、みんなで1つ。だれの番かは BatonPlan、通信は BatonLink
-//   ・自分の番の音符だけ判定する。ほかの人の番に叩いても、音が鳴るだけ
+//   ・自分の番の音符だけ判定する。ほかの人の番に叩いても、何も起きない（音も鳴らない）
 //   ・ほかの人の音符は、通りすぎたら叩けたことにして先に消す。良・可・不可と点数は、届いてから入れる（0.3〜0.5秒おくれる）
 //   ・点数・ゲージ・コンボは、届いた順ではなく譜面の順に計算し直す（BatonScore）。だれの PC でも同じ結果になる
 //   ・自己ベストには残さない
@@ -187,8 +187,8 @@ public partial class PlayScene
         int turn = plan.TurnAt(gameMs), left = plan.BarsLeft(gameMs), now = plan.Owner(turn);
         bool last = plan.IsLast(turn), mine = now == MyNo, nextMine = !last && plan.Owner(turn + 1) == MyNo;
         bool secret = HideNext && left > 1;
-        SmoothShapes.Rectangle(BatonBoard, 10, new Color(0, 0, 0, 150));
-        if (mine) SmoothShapes.Border(BatonBoard, 10, 4f, BatonTurnColor);
+        SmoothShapes.Rectangle(BatonBoard, 10, mine ? new Color(120, 84, 0, 215) : new Color(0, 0, 0, 150));
+        if (mine) SmoothShapes.Border(BatonBoard, 10, 5f, BatonTurnColor);
 
         void Label(string text, float centerX, Color color) =>
             MenuDraw.OutlinedAt(text, centerX - FontManager.MeasureSkinMain(text, 24).X / 2f, 106, 24, color, Color.Black);
@@ -224,11 +224,41 @@ public partial class PlayScene
         if (batonPlan is not { } plan) return;
         for (int i = 1; i < plan.Turns; i++)
         {
-            if (plan.Owner(i) == plan.Owner(i - 1)) continue;   // 同じ人が続くとき
+            if (!HideNext && plan.Owner(i) == plan.Owner(i - 1)) continue;   // 同じ人が続くとき（隠しているときは、ばれないように引いておく）
             BarLine bar = plan.Starts[i];
             float x = GetX(bar.TimeMs, bar.Bpm, bar.Scroll, viewMs);
             if (x < LaneX || x > Screen.Width) continue;
             SmoothShapes.Line(new Vector2(x, LaneY + 12), new Vector2(x, LaneY + 212), 8, BatonTurnColor);
+        }
+    }
+
+    // 交代の小節線に、その番の人のネームプレートを付けて、小節線と一緒に流す（音符の上。12/23 たけらい「ネームプレートをノーツの上に持ってきて」「小節同じように動く」）
+    //   左の端が小節線＝ここからこの人。自分の番は黄色いふちで囲む。「次の人を隠す」のときは、残り1小節まで「？？？」
+    private const float BatonFlagScale = 0.58f, BatonFlagY = LaneY + 9, BatonFlagWidth = 340 * BatonFlagScale, BatonFlagHeight = 79 * BatonFlagScale;
+
+    private void DrawBatonFlags(double viewMs, double gameMs)
+    {
+        if (Baton == null || batonPlan is not { } plan || end.Started) return;
+        int turn = plan.TurnAt(gameMs);
+        bool secret = HideNext && plan.BarsLeft(gameMs) > 1;
+        for (int i = plan.Turns - 1; i >= 0; i--)   // 手前に来ているほうを上に描く
+        {
+            bool hidden = HideNext && (i > turn + 1 || i == turn + 1 && secret);
+            if (!hidden && i > 0 && plan.Owner(i) == plan.Owner(i - 1)) continue;   // 同じ人が続くとき
+            BarLine bar = plan.Starts[i];
+            float x = GetX(bar.TimeMs, bar.Bpm, bar.Scroll, viewMs);
+            if (x < LaneX - BatonFlagWidth - 10 || x > Screen.Width + 10) continue;
+            Rectangle area = new(x, BatonFlagY, BatonFlagWidth, BatonFlagHeight);
+            if (hidden)
+            {
+                SmoothShapes.Rectangle(area, BatonFlagHeight / 2, new Color(20, 20, 26, 235));
+                const string text = "？？？";
+                MenuDraw.OutlinedAt(text, x + (BatonFlagWidth - FontManager.MeasureSkinMain(text, 28).X) / 2f, BatonFlagY + 8, 28, Color.White, Color.Black);
+                continue;
+            }
+            if (plan.Owner(i) == MyNo)
+                SmoothShapes.Rectangle(new(area.X - 6, area.Y - 6, area.Width + 12, area.Height + 12), BatonFlagHeight / 2 + 6, BatonTurnColor);
+            DrawBatonPlate(plan.Owner(i), x, BatonFlagY, BatonFlagScale);
         }
     }
 }
