@@ -1,3 +1,4 @@
+using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Scenes;
 using TakeTaikoSimulator.Charts;
 
@@ -115,6 +116,8 @@ try
     SongHistory.SelectProfile(2);
     Check(SongHistory.IsFavorite("second.tja") && SongHistory.Recent.Contains("second.tja"), "お気に入りと最近の曲も枠ごとに読み戻せる");
     SongHistory.SelectProfile(3);
+    string good2 = SongHistory.ProfilePath(2) + ".good";
+    File.Delete(good2);
     File.WriteAllText(SongHistory.ProfilePath(2), "broken json");
     try { SongHistory.SelectProfile(2); Check(false, "壊れた記録を選べてしまった"); }
     catch (System.Text.Json.JsonException) { Check(SongHistory.ActiveProfile == 3, "読めない記録では現在の枠を変えない"); }
@@ -122,6 +125,49 @@ try
     File.WriteAllText(SongHistory.ProfilePath(2), "{\"Records\":[{\"Key\":\"test.tja\",\"Course\":3,\"Clear\":2,\"Score\":300000,\"Rank\":1}]}");
     SongHistory.SelectProfile(2);
     Check(SongHistory.GetRecord("test.tja", CourseType.Oni).Score == 300000, "プレイヤー別のスコアを読み戻せる");
+    // 12/22：控えがあれば、壊れた記録を戻す
+    File.WriteAllText(good2, "{\"Records\":[{\"Key\":\"kept.tja\",\"Course\":3,\"Clear\":1,\"Score\":12345,\"Rank\":1}]}");
+    File.WriteAllText(SongHistory.ProfilePath(2), "{\"Records\":[{\"Key\":\"te");
+    SongHistory.SelectProfile(3);
+    SongHistory.SelectProfile(2);
+    Check(SongHistory.GetRecord("KEPT.tja", CourseType.Oni).Score == 12345, "壊れた記録を控えから戻す");
+    Check(File.ReadAllText(SongHistory.ProfilePath(2)).Contains("kept.tja")
+        && File.ReadAllText(SongHistory.ProfilePath(2) + ".bak").EndsWith("te"), "戻した記録を書き、壊れたほうも残す");
+    SongHistory.SaveRecord("added.tja", CourseType.Hard, SongClearType.Cleared, 77, 1);
+    Check(SongHistory.GetRecord("added.tja", CourseType.Hard).Score == 77 && SongHistory.GetRecord("added.tja", CourseType.Oni).Score == 0
+        && SongHistory.GetRecord("kept.tja", CourseType.Oni).Score == 12345, "足した記録も、難易度ごとにすぐ引ける");
+    SongHistory.ClearProfile(2, records: true, danRecords: false, favorites: false, recent: false);
+    Check(!File.Exists(good2) && SongHistory.GetRecord("kept.tja", CourseType.Oni).Score == 0, "初期化した記録は控えからも消す");
+    // 読めないまま遊んでも、元のファイルを空で上書きしない
+    SongHistory.ClearProfile(2, true, true, true, true);   // 覚えている中身を捨てる
+    File.WriteAllText(SongHistory.ProfilePath(2), "broken again");
+    SongHistory.AddPlayed("x.tja");
+    Check(File.ReadAllText(SongHistory.ProfilePath(2)) == "broken again"
+        && !SongHistory.SaveRecord("x.tja", CourseType.Oni, SongClearType.Cleared, 1, 1).Saved, "読めなかった記録を上書きしない");
+    File.Delete(SongHistory.ProfilePath(2) + ".bak");
+    File.WriteAllText(SongHistory.ProfilePath(2), "{}");
+    // 設定：書きかけで切れたら控えから戻す。ほかのソフトが使っている間は、落ちずに、上書きもしない
+    {
+        var configs = TakeTaikoSimulator.Configs.ConfigManager.ConfigFolder;
+        string gamePath = Path.Combine(configs, TakeTaikoSimulator.Configs.GameConfig.FileName);
+        ConfigManager.LoadAll();
+        ConfigManager.Game.AudioOffsetMs = 33;
+        ConfigManager.SaveAll();
+        ConfigManager.LoadAll();
+        string text = File.ReadAllText(gamePath);
+        File.WriteAllText(gamePath, text[..(text.Length / 2)]);
+        ConfigManager.LoadAll();
+        Check(ConfigManager.Game.AudioOffsetMs == 33 && File.ReadAllText(gamePath) == text, "壊れた設定を控えから戻す");
+        using (var locked = new FileStream(gamePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            ConfigManager.LoadAll();
+            Check(ConfigManager.Game.AudioOffsetMs == 33, "使用中の設定ファイルでも、控えで起動できる");
+            ConfigManager.Game.AudioOffsetMs = 5;
+            Check(!ConfigManager.SaveAll(), "保存できないことが分かる");
+        }
+        Check(File.ReadAllText(gamePath) == text, "読めなかった設定を上書きしない");
+        ConfigManager.LoadAll();
+    }
     SongHistory.SelectProfile(1);
     Check(SongHistory.GetRecord("test.tja", CourseType.Oni).Score == 900000, "従来の記録を1枠目として維持");
     Check(SongHistory.GetSummary(CourseType.Oni).DondaFullCombo == 1, "切り替え後の集計キャッシュも独立");

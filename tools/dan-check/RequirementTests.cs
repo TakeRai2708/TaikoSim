@@ -13,6 +13,11 @@ internal static class RequirementTests
             File.WriteAllText(song, "");
             SongHistory.SaveRecord(song, CourseType.Oni, SongClearType.None, 50, 3);
 
+            // ふだん（11/5〜）：条件に関係なく、いつでも遊べる
+            Check(folder, "{\"type\":\"songScore\",\"path\":\"song.tja\",\"course\":\"Oni\",\"score\":100}", true, false,
+                "ふだんは、未達でもいつでも遊べる");
+            // ここから下は、条件を使うことにしたときの判定
+            DanUnlock.UseRequirements = true;
             Check(folder, "{\"type\":\"all\",\"conditions\":[{\"type\":\"songScore\",\"path\":\"song.tja\",\"course\":\"Oni\",\"score\":100},{\"type\":\"songClear\",\"path\":\"missing.tja\",\"course\":\"Oni\",\"clearType\":\"Cleared\"}]}", true, true,
                 "all: 先に未達条件があっても、後ろのファイル欠落を通知");
             Check(folder, "{\"type\":\"any\",\"conditions\":[{\"type\":\"songScore\",\"path\":\"song.tja\",\"course\":\"Oni\",\"score\":40},{\"type\":\"unknown\"}]}", true, true,
@@ -30,11 +35,12 @@ internal static class RequirementTests
                 "正常な未達条件はロック");
             Check(folder, "{\"type\":\"songRank\",\"path\":\"song.tja\",\"course\":\"Oni\",\"rank\":3}", true, false,
                 "正常な達成条件は解禁");
-            Console.WriteLine("解禁条件: 9ケース OK");
+            Console.WriteLine("解禁条件: 10ケース OK");
             return 0;
         }
         finally
         {
+            DanUnlock.UseRequirements = false;
             Directory.Delete(folder, recursive: true);
         }
     }

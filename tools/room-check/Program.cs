@@ -9,6 +9,17 @@ var local = new RoomCore();
 var network = new FakeNetwork();
 var packetHost = new RoomHostService(new RoomCore(), network.Join("host"));
 packetHost.Start();
+// 12/22：こわれた要求（文字列の長さがおかしい・種類がおかしい・空）が届いても、受付は止まらない
+{
+    var bad = network.Join("bad");
+    foreach (byte[] message in new byte[][] { [0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], [0, 0x80], [9], [], [1, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF] })
+        foreach (byte[] packet in PacketFraming.Split(PacketFraming.Request, 1, message)) bad.Send("host", packet);
+    bad.Send("host", [1, 2, 3]);
+    var after = new PacketRoomTransport(network.Join("after-bad"), "host");
+    await after.Send("list", "", "", "");   // 止まっていたら、8秒で時間切れの例外になる
+    after.Stop();
+    Console.WriteLine("PASS: packet host survives broken requests");
+}
 int peers = 0;
 var transports = new (string Label, Func<RoomClient> Make)[]
 {

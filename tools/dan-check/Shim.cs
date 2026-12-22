@@ -19,12 +19,23 @@ namespace TakeTaikoSimulator.Charts
         public static DanClearRecord GetDanRecord(string key) =>
             DanRecords.TryGetValue(key, out DanClearRecord r) ? r : new DanClearRecord(false, SongClearType.None);
 
-        public static void SaveDanRecord(string key, DanClearRecord record) => DanRecords[key] = record;
+        public static int ActiveProfile => 1;
+
+        public static void SaveDanRecord(string key, DanClearRecord record, int danIndex = -1) => DanRecords[key] = record;
 
         public static (SongClearType Clear, long Score, int Rank) GetRecord(string key, CourseType course) =>
             Records.TryGetValue((key, course), out var r) ? r : (SongClearType.None, 0L, 0);
 
         public static void SaveRecord(string key, CourseType course, SongClearType clear, long score, int rank) =>
             Records[(key, course)] = (clear, score, rank);
+    }
+}
+
+// Configs/PlayerDataStore.cs の代わり（ネームプレートの段位は nameplate-check で確かめている）
+namespace TakeTaikoSimulator.Configs
+{
+    public static class PlayerDataStore
+    {
+        public static void UpdateDan(int slot, int danIndex, bool gold, TakeTaikoSimulator.Charts.SongClearType combo) { }
     }
 }

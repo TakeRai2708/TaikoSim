@@ -8,7 +8,7 @@ namespace TakeTaikoSimulator.Charts
     public static class DanUnlock
     {
         /// <summary>解禁条件を使うか（今は使わない＝全部の段位がいつでも遊べる）</summary>
-        public const bool UseRequirements = false;
+        internal static bool UseRequirements { get; set; } = false;   // テスト（tools/dan-check）だけが true にする
 
         /// <summary>
         /// その段位を選べるか。

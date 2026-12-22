@@ -304,7 +304,7 @@ namespace TakeTaikoSimulator.Overlays
             draftSound!.Fix();
             draftKey!.Fix();
             draftSkin!.Fix();
-            ConfigManager.Replace(draftGame, draftSound, draftKey, draftSkin);
+            bool stored = ConfigManager.Replace(draftGame, draftSound, draftKey, draftSkin);
 
             if (beforeGame.WindowWidth != draftGame.WindowWidth || beforeGame.WindowHeight != draftGame.WindowHeight
                 || beforeGame.Fullscreen != draftGame.Fullscreen)
@@ -332,7 +332,8 @@ namespace TakeTaikoSimulator.Overlays
             draftSound = ConfigManager.Copy(savedSound);
             draftKey = ConfigManager.Copy(savedKey);
             draftSkin = ConfigManager.Copy(savedSkin);
-            ShowMessage("設定を適用して保存しました", SuccessColor);
+            if (stored) ShowMessage("設定を適用して保存しました", SuccessColor);
+            else ShowMessage("設定を適用しました（ファイルには保存できませんでした）", ErrorColor);
             if (backendChanged) restartOpen = true;
 
             // 12/21：押さないと反映されない設定（ウィンドウ・音の出力・スキン）が本当にそうなったかを確かめる

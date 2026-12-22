@@ -126,6 +126,11 @@ namespace TakeTaikoSimulator
                     toastText = keyMessage;
                     toastTimer = 8f;
                 }
+                if (SafeFile.TakeMessage() is string fileMessage)   // 設定・記録を控えから戻した・保存できない
+                {
+                    toastText = fileMessage;
+                    toastTimer = 8f;
+                }
                 Screen.ApplyIfRequested(); // 設定でウィンドウの大きさなどが変わっていたら反映
                 SceneManager.Update(dt);   // 画面の切り替えの、暗くする・明るくする
                 Scene? previous = SceneManager.Current;
