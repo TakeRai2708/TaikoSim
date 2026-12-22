@@ -8,13 +8,13 @@ using TakeTaikoSimulator.Graphics;
 namespace TakeTaikoSimulator.Scenes
 {
     // 起動したときの読み込み画面
-    // スキン → 曲 の順に読んで、終わったらモード選択へ(叩くキーが決まっていなければ初回起動セットアップへ)
+    // スキンと曲を同時に読んで(曲は裏で)、両方終わったらモード選択へ(叩くキーが決まっていなければ初回起動セットアップへ)
     public class LoadingScene : Scene
     {
         private enum Step
         {
             Skin,  // スキンを読む
-            Songs, // 曲を読む(裏で)
+            Songs, // 曲を読み終わるのを待つ(読むのは、この画面を出したときから裏で始めている)
             Done,  // 読み終わった(少しだけ「完了」を見せてから次へ)
             Leave, // 次の画面へ行った
         }
@@ -227,6 +227,10 @@ namespace TakeTaikoSimulator.Scenes
         public override void Enter()
         {
             fadeInTime = 0f;
+            // 曲は裏で読むので、スキンと同時に始める
+            //   12/22 たけらい「必ず50％で少し止まってそこから一気に進む」：前はスキンが終わってから曲を探し始めていて、
+            //   探している間は総数が分からず、半分のところで止まって見えていた
+            SongList.StartScan();
         }
 
         // 11/22 たけらい「最初の起動の画面はフェードインで」：黒から 0.6秒でじわっと出す（easeOutCubic）。
@@ -265,7 +269,6 @@ namespace TakeTaikoSimulator.Scenes
                     skinLoader = null;
                     skinDone = true;
 
-                    SongList.StartScan(); // ここから先は裏で読むので、画面は止まらない
                     step = Step.Songs;
                     break;
 
@@ -346,8 +349,7 @@ namespace TakeTaikoSimulator.Scenes
             // 本当の進み具合：スキンで半分、曲で半分
             float skin = skinDone ? 1f : skinTotal > 0 ? (float)skinLoaded / skinTotal : 0f;
             float songs = step >= Step.Done ? 1f
-                : step == Step.Skin || SongList.ScanTotal <= 0 ? 0f
-                : Math.Clamp((float)SongList.ScanDone / SongList.ScanTotal, 0f, 1f);
+                : (float)SongList.ScanProgress;
             float actual = skin * 0.5f + songs * 0.5f;
             shownProgress += (actual - shownProgress) * (1f - MathF.Exp(-10f * Raylib.GetFrameTime()));
             if (actual - shownProgress < 0.002f) shownProgress = actual;
@@ -355,8 +357,7 @@ namespace TakeTaikoSimulator.Scenes
             DrawCurtain(shownProgress, SkinLine(), () =>
             {
                 // 曲の行（小さい字で）
-                string songText = step == Step.Skin ? "曲：スキンのあとで読みます"
-                    : SongList.ScanTotal < 0 ? "曲：曲ファイルを探しています…"
+                string songText = SongList.ScanTotal < 0 ? SongList.SearchText
                     : $"曲：{(step >= Step.Done ? SongList.ScanTotal : Math.Min(SongList.ScanDone, SongList.ScanTotal))} / {SongList.ScanTotal}";
                 Vector2 m = FontManager.Measure(songText, 26);
                 FontManager.Draw(songText, Screen.Width / 2f - m.X / 2f, 780, 26, SubColor);

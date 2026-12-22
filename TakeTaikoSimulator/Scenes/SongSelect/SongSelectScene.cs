@@ -2629,10 +2629,10 @@ namespace TakeTaikoSimulator.Scenes
         {
             int total = SongList.ScanTotal;
             int done = Math.Min(SongList.ScanDone, Math.Max(total, 0));
-            string text = total < 0 ? "曲ファイルを探しています…" : $"曲を読み込み中…　{done} / {total}";
+            string text = total < 0 ? SongList.SearchText : $"曲を読み込み中…　{done} / {total}";
             Text(text, 160, 420, 40, Color.White);
 
-            float progress = total > 0 ? (float)done / total : 0f;
+            float progress = (float)SongList.ScanProgress;
             Rectangle bar = new Rectangle(160, 490, 1600, 20);
             Raylib.DrawRectangleRec(bar, new Color(30, 34, 48, 255));
             Raylib.DrawRectangleRec(new Rectangle(bar.X, bar.Y, bar.Width * progress, bar.Height), CursorColor);
