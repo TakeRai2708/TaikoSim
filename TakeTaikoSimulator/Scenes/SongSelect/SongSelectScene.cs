@@ -2075,7 +2075,7 @@ namespace TakeTaikoSimulator.Scenes
             => MenuSkin.Whole(FavoriteHeart, new Rectangle(cx - size / 2f, cy - size / 2f, size, size), MenuSkin.White(alpha));
 
         // 追加された曲の印（12/22 たけらい「追加した曲に new ってつけたい。それはお気に入りと同じ処理」）
-        //   お気に入りのハートと同じ：閉じた板の左の外。開いた板には出さない。ハートもある曲は、ハートのもう1つ左
+        //   お気に入りのハートと同じ：閉じた板の左の外。開いた板には出さない。お気に入りに入れた曲はハートだけ（12/22 たけらい「お気に入りにしたら new の表示消してもいい」）
         private static void DrawNewMark(float cx, float cy, float alpha)
         {
             Rectangle edge = new(cx - 44, cy - 23, 88, 46), white = new(cx - 41, cy - 20, 82, 40), body = new(cx - 38, cy - 17, 76, 34);
@@ -2098,7 +2098,7 @@ namespace TakeTaikoSimulator.Scenes
                     Outlined(song.Title, new Rectangle(inner.X + 30, inner.Y, inner.Width - 60, inner.Height), SongTitleSize, Fade(titleColor, alpha), Fade(InkFor(item, true), alpha));
                 if (favorite && !DrawFavoriteHeart(area.X - FavoriteHeartLeft, area.Y + area.Height / 2f, FavoriteHeartSize, alpha))
                     Text("♥", inner.X + inner.Width - 36, inner.Y + inner.Height / 2f - 14, 26, Fade(new Color(230, 80, 130, 255), alpha));
-                if (IsNew(song)) DrawNewMark(area.X - (favorite && MenuSkin.Has(FavoriteHeart) ? 155f : FavoriteHeartLeft), area.Y + area.Height / 2f, alpha);
+                if (!favorite && IsNew(song)) DrawNewMark(area.X - FavoriteHeartLeft, area.Y + area.Height / 2f, alpha);
                 return;
             }
 
