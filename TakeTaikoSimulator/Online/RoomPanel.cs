@@ -355,10 +355,10 @@ internal sealed partial class RoomPanel
         openDifficulty = true;
     }
 
-    void UpdateMatchInput()
+    void UpdateMatchInput(bool keys)
     {
         if (needScan && !SongList.IsScanning) { SongList.StartScan(); needScan = false; }
-        if (!Open || page != Page.Inside || matchState != "gathering" || songPath == null || chatting || offering) return;
+        if (!keys || !Open || page != Page.Inside || matchState != "gathering" || songPath == null || chatting || offering) return;
         bool don = InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter);
         if (readyCourse >= 0)
         {
@@ -438,7 +438,12 @@ internal sealed partial class RoomPanel
         _ = room.Leave().ContinueWith(_ => link?.Closed(room));
     }
 
-    public void Update()
+    // 設定のキーで開いてよいか。文字を打つ欄があるときは、文字に使わないキー（F1〜F12）のときだけ
+    public bool AllowSettingsKey => Member ? !chatting
+        : ConfigManager.Key.SystemKeys.TryGetValue(SystemAction.Settings, out KeyboardKey key) && key is >= KeyboardKey.F1 and <= KeyboardKey.F12;
+
+    // keys：キーの操作を受け付けるか（設定を開いている間は false で、通信だけ進める）
+    public void Update(bool keys = true)
     {
         if (waitingEos && EosLogin.LoggedIn) Show();
         if (pending is { IsCompleted: true } result)
@@ -474,10 +479,13 @@ internal sealed partial class RoomPanel
             catch (Exception) { message = "処理に失敗しました。譜面・音源・保存先を確認してください"; }
         }
         UpdateReceive();
-        UpdateMatchInput();
+        UpdateMatchInput(keys);
         // 通信の途中でも、打った文字や変換がなくならないように先に読む
-        UpdateChatInput();
-        UpdateEntryInput();
+        if (keys)
+        {
+            UpdateChatInput();
+            UpdateEntryInput();
+        }
         if (pending != null) return;
         if (queued.TryDequeue(out var work))
         {

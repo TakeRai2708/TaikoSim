@@ -224,6 +224,17 @@ namespace TakeTaikoSimulator.Overlays
             Gui.Reset();
         }
 
+        // 確認を出さずに、すぐ閉じる(ルームの演奏が始まったとき。12/22)。［適用］していない音の出力・スキンは元に戻す
+        public void ForceClose()
+        {
+            if (!IsOpen) return;
+            if (!fullScreen && savedSound != null && AudioOutputPending(ConfigManager.Sound)) CopyOutput(savedSound, ConfigManager.Sound);
+            restartOpen = false;
+            applyProblems = null;
+            presetNaming = -1;
+            FinishClose();
+        }
+
         private void FinishClose()
         {
             closing = false;
@@ -439,6 +450,7 @@ namespace TakeTaikoSimulator.Overlays
             if (pickSongsRequested)
             {
                 pickSongsRequested = false;
+                if (InRoom) { ShowMessage(InRoomNote, ErrorColor); return; }
                 if (Platform.FolderPicker.Pick("曲のフォルダ（曲やジャンルのフォルダが入っている、いちばん外側のフォルダ）を選んでください") is string songs)
                     SetSongsFolder(songs);
                 return;
@@ -446,6 +458,7 @@ namespace TakeTaikoSimulator.Overlays
             if (pickFolderRequested)
             {
                 pickFolderRequested = false;
+                if (InRoom) { ShowMessage(InRoomNote, ErrorColor); return; }
                 PickSkinsFolder();
                 return;
             }
@@ -881,6 +894,7 @@ namespace TakeTaikoSimulator.Overlays
             resetStep = 0;
             int slot = resetSlot;
             bool inUse = LocalSession.Players.Any(side => LocalSession.Profiles[side] == slot);
+            if (inUse && InRoom) { ShowMessage(InRoomNote, ErrorColor); return; }   // エントリー画面に戻ると、ルームから抜けてしまう
             try
             {
                 PlayerDataReset.Run(slot, resetParts);
@@ -902,6 +916,7 @@ namespace TakeTaikoSimulator.Overlays
         private void SetSongsFolder(string folder)
         {
             if (InPlay) { ShowMessage("演奏中は曲のフォルダを変えられません", ErrorColor); return; }
+            if (InRoom) { ShowMessage(InRoomNote, ErrorColor); return; }
             if (SongList.IsScanning) { ShowMessage("曲を読み込んでいる途中です。終わってからもう一度押してください", ErrorColor); return; }
             if (folder.Length > 0 && string.Equals(Path.TrimEndingDirectorySeparator(folder),
                 Path.TrimEndingDirectorySeparator(DataPaths.Data("Songs")), StringComparison.OrdinalIgnoreCase)) folder = "";
@@ -1104,6 +1119,9 @@ namespace TakeTaikoSimulator.Overlays
         //   11/14 たけらい「演奏画面のポーズ中は F1 で設定出せるようにするか」→ A（その2つだけ灰色にする）
         //   スキンを変えると絵を全部読み直し、音の出し方を変えると音の仕組みを作り直すので、演奏中の曲や絵がこわれる
         private static bool InPlay => SceneManager.Current is PlayScene;
+        // ルームにいる間は、画面が変わる・通信が長く止まる操作（フォルダを選ぶ窓など）をさせない（12/22）
+        private static bool InRoom => SceneManager.Current is OnlineScene { InRoom: true } or SongSelectScene { InRoom: true };
+        private const string InRoomNote = "ルームにいる間は変えられません（ルームを出てから変えてね）";
         private const string InPlayNote = "演奏中は変えられないよ（曲が終わってから変えてね）";
 
         private void DrawAudioOutputRows(SoundConfig sound)
@@ -1218,7 +1236,8 @@ namespace TakeTaikoSimulator.Overlays
 
             // ［タイミングを測る］：メトロノームに合わせて叩いて、音オフセットを決める(Scenes/TimingCalibrationScene.cs)
             //   演奏中は曲を止めることになるので出さない
-            if (!InPlay)
+            //   ルームにいる間も、画面が変わってルームから抜けてしまうので出さない
+            if (!InPlay && !InRoom)
             {
                 Rectangle measure = new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 44);
                 if (Gui.Button(measure, "タイミングを測る（叩いて音オフセットを決める）"))

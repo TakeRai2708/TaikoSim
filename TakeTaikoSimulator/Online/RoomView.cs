@@ -336,7 +336,8 @@ internal sealed partial class RoomPanel
     void DrawHeader()
     {
         RoomClient room = client!;
-        FitText(room.Name, 64, 34, 1180, 54, Gui.TextColor);
+        FitText(room.Name, 64, 34, 1060, 54, Gui.TextColor);
+        if (Gui.Button(new(1146, 46, 124, 60), "設定", 23)) Game.OpenSettingsPanel();
         float x = Pill(Labels[Math.Max(0, Array.IndexOf(Modes, room.Mode))], 64, 110, 36, true);
         x = Pill($"{count} / {roomMax} 人", x, 110, 36, false);
         FitText(message, x + 10, 114, 1260 - x, 24, Gui.SakuraColor);

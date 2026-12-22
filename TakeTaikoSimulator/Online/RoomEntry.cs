@@ -158,8 +158,9 @@ internal sealed partial class RoomPanel
         FontManager.Draw("公開ルーム", 780, 204, 36, Gui.TextColor);
 
         FontManager.Draw($"表示名：{PlayerName()}", 64, 1034, 22, Gui.MutedTextColor);
-        if (EosLogin.Status.Length > 0) FitText(EosLogin.Status, 420, 1034, 900, 22, Gui.MutedTextColor);
+        if (EosLogin.Status.Length > 0) FitText(EosLogin.Status, 420, 1034, 760, 22, Gui.MutedTextColor);
         FontManager.Draw("Esc：もどる", 1700, 1034, 22, Gui.MutedTextColor);
+        if (Gui.Button(new(1220, 1016, 150, 50), "設定", 22)) Game.OpenSettingsPanel();
         if (EosLogin.CanRetry && Gui.Button(new(1400, 1016, 270, 50), "オンラインに再接続", 22)) EosLogin.Start();
 
         if (connector == null)

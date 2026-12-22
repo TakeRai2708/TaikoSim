@@ -195,7 +195,10 @@ namespace TakeTaikoSimulator.Scenes
         internal RoomSong? RoomSong { get; init; }
         internal DuelRoom? Duel { get; init; }
         public override bool IsWaitingKey => searchFocused || join.Naming || options.IsTyping;
-        public override bool CanOpenSettings => Sharing == null && !join.Naming && !join.Busy;   // 設定を開くとルームの通信が止まるので、ルームでは開けない
+        public override bool CanOpenSettings => !join.Naming && !join.Busy;
+        public bool InRoom => Sharing != null;
+        // 設定を開いている間も、ルームの通信は続ける(曲が変わった・始まったときは、ルームの画面に戻る)
+        public override void UpdateBehindSettings() => Sharing?.UpdatePicker(RoomSong?.Match);
         // 2人目の途中参加（データ選択 → 通信中 → 完了）。曲の一覧・ジャンルの一覧にいるときだけ、まだ使っていない方のキーのドンで開く
         //   難易度選択では入れない（11/12 たけらい ④A）。特訓モードは1人用なので入れない
         private readonly PlayerJoin join = new();

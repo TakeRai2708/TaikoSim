@@ -24,6 +24,12 @@ namespace TakeTaikoSimulator
         // 設定パネルを開く(モード選択の「設定」から)
         public static void OpenSettings() => settings.Open(fullScreen: true);
 
+        // 設定パネルを横に開く(F1 と同じ。オンラインの画面の「設定」ボタンから)
+        public static void OpenSettingsPanel() { if (!settings.IsOpen) settings.Open(); }
+
+        // 設定パネルを、すぐ閉じる(ルームの演奏が始まったとき)
+        public static void ForceCloseSettings() => settings.ForceClose();
+
         // 右上に少しだけ出すお知らせ(スクショ保存したよ、とか)
         private string toastText = "";
         private float toastTimer = 0f;
@@ -248,6 +254,8 @@ namespace TakeTaikoSimulator
             // 設定パネルが開いているときは、後ろの画面は操作させない
             if (settings.IsOpen)
             {
+                if (!SceneManager.IsBlocking) SceneManager.Current?.UpdateBehindSettings();
+                if (!settings.IsOpen) { settingsClosedThisFrame = true; return; }   // 演奏が始まるので閉じた
                 t = DebugLog.Begin();
                 settings.Update(dt);
                 DebugLog.End(PerfSection.SettingsUpdate, t);

@@ -31,6 +31,9 @@
         //   例：曲を決めてから幕が閉じるまで、選曲画面のどんちゃんのジャンプを動かす
         public virtual void UpdateBlocked(float dt) { }
 
+        // 設定パネルを開いている間、Update のかわりに呼ばれる。止めてはいけないものだけ進める(ルームの通信。12/22)
+        public virtual void UpdateBehindSettings() { }
+
         // 戻るキー(Esc)が押されたとき
         public virtual void OnBack() { }
 

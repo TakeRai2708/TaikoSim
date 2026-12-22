@@ -17,7 +17,8 @@ internal sealed class OnlineScene : Scene
     private RoomMatch? active;
 
     public override string? MenuBgmFile => MenuBgm.EntryFile;
-    public override bool CanOpenSettings => false;
+    public bool InRoom => panel.Member;
+    public override bool CanOpenSettings => panel.AllowSettingsKey;
     public override bool IsWaitingKey => true;
 
     public override void Enter()
@@ -62,6 +63,14 @@ internal sealed class OnlineScene : Scene
             SceneManager.ToSongSelectFromMode(new SongSelectScene(fromMode: true) { Sharing = this });
         }
         else SceneManager.Simple(new ModeSelectScene());
+    }
+
+    // 設定を開いている間も、ルームの通信は続ける（12/22 たけらい「オンライン画面で設定開けないの致命的」）
+    //   前は設定を開くと通信が止まって、ルームから外されてしまうので、開けないようにしていた
+    public override void UpdateBehindSettings()
+    {
+        panel.Update(keys: false);
+        if (panel.Launch != null) Game.ForceCloseSettings();   // 演奏が始まる：設定を閉じて、次の Update で演奏画面へ
     }
 
     // Keep the room alive while the picker browses the song library.
