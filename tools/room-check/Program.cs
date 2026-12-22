@@ -53,7 +53,7 @@ foreach (string mode in new[] { "public", "password", "invite" })
         File.WriteAllText(tja, "TITLE:Test\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
         File.WriteAllBytes(Path.Combine(root.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
         var pack = SharedSong.Pack(tja, "アニメ");
-        await Denied(guest.Upload(pack));
+        await Denied(guest.Upload(pack), HttpStatusCode.Forbidden);   // 選曲担当ではない（12/22）
         await host.Upload(pack);
         var state = (await guest.Status()).Split('\n');
         var hash = state[1];
@@ -204,6 +204,21 @@ foreach (var (label, Client) in transports)
         Check(talk.Length == 3 && talk.All(r => r.Length == 5) && talk[0][2] == "S" && talk[2][2] == "Y" && talk[2][4] == "よろしく");
         Check((await Rows(host, "C", int.Parse(talk[1][1]))).Single()[2] == "");
         await Denied(a.Chat(new string('あ', RoomCore.ChatLimit + 1)), HttpStatusCode.BadRequest);
+        // 12/22：選曲担当（指名・取り戻す・担当だけが曲を決められる・ランダム）
+        await Denied(a.Pick(2), HttpStatusCode.BadRequest);      // 決められるのはホストだけ
+        async Task<string> Picker() => (await Rows(host, "M")).Single(r => r[2].Contains('P'))[1];
+        Check(await Picker() == rows[0][1]);
+        await host.Pick(int.Parse(rows[1][1]));
+        Check(await Picker() == rows[1][1]);
+        var songPack = SharedSong.Pack(tja, "テスト");
+        await Denied(host.Upload(songPack), HttpStatusCode.Forbidden);
+        await a.Upload(songPack);
+        await Denied(host.StartMatch(SharedSong.Hash(songPack)), HttpStatusCode.Forbidden);
+        await a.StartMatch(SharedSong.Hash(songPack));
+        await host.Pick(0);
+        Check(rows.Any(r => r[1] == Picker().Result));
+        await host.Pick(int.Parse(rows[0][1]));
+        Check(await Picker() == rows[0][1]);
         async Task<string> State(RoomClient c) => (await c.Status()).Split('\n')[3].Split(' ')[1];
         string match = await host.StartMatch((await host.Status()).Split('\n')[1]);
         await Denied(a.Ok(match, true), HttpStatusCode.BadRequest);   // 難易度を選ぶ前は準備OKにできない
@@ -221,7 +236,12 @@ foreach (var (label, Client) in transports)
         Check(await State(host) == "gathering");
         await a.Ok(match, true);
         Check(await State(b) == "playing");
+        // 1曲ごとに交代：終わったら、入った順で次の人（12/22）
+        await host.Rotate(true);
         foreach (var c in new[] { host, a, b }) await c.Drop(match);
+        Check(await Picker() == rows[1][1]);
+        await host.Rotate(false);
+        await host.Pick(int.Parse(rows[0][1]));
 
         // 準備中の人が抜けたら、残りの全員が準備OKなら始まる。抜けた人は数えない
         string second = await host.StartMatch((await host.Status()).Split('\n')[1]);

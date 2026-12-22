@@ -64,11 +64,13 @@ internal sealed class OnlineScene : Scene
         else SceneManager.Simple(new ModeSelectScene());
     }
 
-    // Keep the room alive while the host browses the song library.
+    // Keep the room alive while the picker browses the song library.
     //   match：難易度を選んでいる演奏。ホストが曲を変えた・先に始めたときは、ルームの画面に戻る
     internal void UpdatePicker(string? match = null)
     {
         panel.Update();
+        // 選曲中に、選曲担当がほかの人に変わった（ホストが取り戻した・指名した）
+        if (match == null && panel.Member && !panel.CanPick) { panel.PickLost(); ReturnFromPicker(); return; }
         if (!panel.Member || match != null && !panel.IsPreparing(match)) ReturnFromPicker();
     }
 

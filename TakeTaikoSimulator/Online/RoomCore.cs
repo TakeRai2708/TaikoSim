@@ -13,6 +13,7 @@ namespace TakeTaikoSimulator.Online;
 //   match / ready / go / report / drop：みんなで演奏（12/16 A）
 //   ok：準備OK・取り消し（12/17）。ルームの全員が準備OKになったら、go がなくても始まる
 //   plate：ルームの画面に出すネームプレート（12/22）／ chat：チャット（12/22）
+//   pick / rotate：選曲担当を決める・1曲ごとに交代（どちらもホストだけ。12/22）。曲の配布と match は選曲担当だけ
 //   bot / botreport：みんなで演奏に AUTO を入れる（12/17。AUTO の演奏はホストの PC が計算して送る）
 internal sealed class RoomCore
 {
@@ -38,7 +39,7 @@ internal sealed class RoomCore
         public static Reply Text(string text) => new(200, Encoding.UTF8.GetBytes(text));
         public static Reply Bytes(byte[] data) => new(200, data);
         public static readonly Reply Ok = new(200, []), BadRequest = new(400, []), Unauthorized = new(401, []),
-            NotFound = new(404, []), Conflict = new(409, []);
+            Forbidden = new(403, []), NotFound = new(404, []), Conflict = new(409, []);
     }
 
     static string Token() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -58,6 +59,23 @@ internal sealed class RoomCore
         {
             Members.Add(token, now);
             Order[token] = ++lastMember;
+            if (Picker.Length == 0) Picker = token;
+        }
+
+        public string NameOf(string token) => Plates.TryGetValue(token, out string? plate) ? PlateName(plate) : "参加者";
+
+        public void SetPicker(string token, string how)
+        {
+            Picker = token;
+            Say("", "", $"{how}{NameOf(token)} が選曲担当になりました");
+        }
+
+        // 入った順で、今の選曲担当の次の人（最後まで行ったら最初の人）
+        public void NextPicker()
+        {
+            int now = Order.GetValueOrDefault(Picker);
+            string next = Members.Keys.OrderBy(k => Order[k] <= now).ThenBy(k => Order[k]).First();
+            if (next != Picker) SetPicker(next, "交代：");
         }
 
         public void Forget(string token)
@@ -65,6 +83,8 @@ internal sealed class RoomCore
             Members.Remove(token);
             Order.Remove(token);
             if (Plates.Remove(token, out string? plate)) Say("", "", PlateName(plate) + " が退出しました");
+            // 選曲担当が抜けたら、ホストに戻す
+            if (token == Picker && token != Host) SetPicker(Host, "");
         }
 
         public void Say(string token, string name, string text)
@@ -73,6 +93,9 @@ internal sealed class RoomCore
             if (Chat.Count > ChatKeep) Chat.RemoveAt(0);
         }
         public string Invite = "";
+        // 選曲担当（はじめはホスト）と、1曲ごとに交代するか
+        public string Picker = "";
+        public bool Rotate;
         public byte[]? Song;
         public string Digest = "", Info = "";
         public Match? Match;
@@ -85,6 +108,7 @@ internal sealed class RoomCore
         public readonly string Id = Token(), Digest = digest;
         public string State = "gathering";   // gathering（難易度を選んで待つ）→ playing → finished
         public long Start = long.MaxValue;
+        public bool Rotated;   // 終わったあとの選曲担当の交代が済んだか
         public readonly Dictionary<string, Player> Players = new();
     }
 
@@ -126,7 +150,15 @@ internal sealed class RoomCore
             foreach (var (token, seen) in room.Members)
                 if (now - seen > MemberTimeoutMs) room.Forget(token);
             if (!room.Members.ContainsKey(room.Host)) rooms.Remove(id);
-            else if (room.Match != null) UpdateMatch(room.Match, now);
+            else if (room.Match is { } match)
+            {
+                UpdateMatch(match, now);
+                if (match.State == "finished" && !match.Rotated)
+                {
+                    match.Rotated = true;
+                    if (room.Rotate) room.NextPicker();
+                }
+            }
         }
     }
 
@@ -188,7 +220,7 @@ internal sealed class RoomCore
                 return Reply.Text(room.Id + "." + room.Invite);
             case "status":
                 StartIfReady(room, now);   // 準備中の人が抜けて、残りの全員が準備OKのときもここで始まる
-                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}{ChatLines(room, key, value)}");
+                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}{ChatLines(room, key, value)}\nR\t{(room.Rotate ? 1 : 0)}");
             case "plate":
             {
                 var parts = value.Split('\t');
@@ -214,7 +246,23 @@ internal sealed class RoomCore
                     leaving.Done = leaving.Dropped = true;
                 if (host) rooms.Remove(arg);
                 return Reply.Ok;
-            case "match" when host:
+            case "pick" when host:
+            {
+                // 番号の人を選曲担当に。0 ならルームの全員からランダム。自分の番号なら取り戻す
+                if (!int.TryParse(value, out int no)) return Reply.BadRequest;
+                string? chosen = no == 0 ? room.Members.Keys.ElementAt(RandomNumberGenerator.GetInt32(room.Members.Count))
+                    : room.Members.Keys.FirstOrDefault(k => room.Order[k] == no);
+                if (chosen == null) return Reply.BadRequest;
+                if (no == 0 || chosen != room.Picker) room.SetPicker(chosen, no == 0 ? "ランダム：" : "");
+                return Reply.Ok;
+            }
+            case "rotate" when host:
+                if (value is not ("0" or "1")) return Reply.BadRequest;
+                room.Rotate = value == "1";
+                return Reply.Ok;
+            case "match" when key != room.Picker:
+                return Reply.Forbidden;
+            case "match":
                 // 配布中の曲で、みんなで演奏する準備を始める（前の演奏の結果は消える）
                 if (room.Song == null || value != room.Digest) return Reply.BadRequest;
                 if (room.Match is { State: "playing" }) return Reply.Conflict;
@@ -268,14 +316,13 @@ internal sealed class RoomCore
     static string PlateName(string plate) => plate.Split('\t', 2)[0];
 
     // ルームにいる人（入った順。12/22）：「M〈タブ〉番号〈タブ〉印（H＝ホスト・P＝選曲担当・Y＝自分）〈タブ〉選んだ難易度（まだなら -1）〈タブ〉準備OKか〈タブ〉ネームプレートの6つ」
-    //   今は、選曲担当はいつもホスト（交代できるようにするときは、ここの P を付ける人を変える）
-    //   区切りは10こ。参加者の行（3こ）・チャットの行（4こ）とは数でも見分けられる
+    //   区切りは10こ。参加者の行（3こ）・チャットの行（4こ）・1曲ごとに交代するかの行「R〈タブ〉0か1」（1こ）とは数でも見分けられる
     static string MemberLines(Room room, string key) => string.Concat(room.Members.Keys.OrderBy(k => room.Order[k]).Select(k =>
     {
         Player? player = null;
         if (room.Match is { State: "gathering" } m) m.Players.TryGetValue(k, out player);
         string plate = room.Plates.TryGetValue(k, out string? p) ? p : "\t\t\t0\t\t0";
-        return $"\nM\t{room.Order[k]}\t{(k == room.Host ? "HP" : "")}{(k == key ? "Y" : "")}\t{player?.Course ?? -1}\t{(player?.Ok == true ? 1 : 0)}\t{plate}";
+        return $"\nM\t{room.Order[k]}\t{(k == room.Host ? "H" : "")}{(k == room.Picker ? "P" : "")}{(k == key ? "Y" : "")}\t{player?.Course ?? -1}\t{(player?.Ok == true ? 1 : 0)}\t{plate}";
     }));
 
     // チャット（まだ受け取っていないものだけ。12/22）：「C〈タブ〉番号〈タブ〉印（Y＝自分・S＝お知らせ）〈タブ〉名前〈タブ〉文」
@@ -353,14 +400,19 @@ internal sealed class RoomCore
         return Reply.Text(string.Join("\n", lines));
     }
 
-    // 曲の配布（ホストだけ）。サーバーは本文を読む前に CheckUpload で確かめる（200 なら読んでよい）
+    // 曲の配布（選曲担当だけ）。ルームにいるのに担当ではない人は 403（401 だと、ルームから出されたのと区別できない）
+    static int CheckPicker(Room room, string token) => token == room.Picker ? 200 : room.Members.ContainsKey(token) ? 403 : 401;
+
+    // サーバーは本文を読む前に CheckUpload で確かめる（200 なら読んでよい）
     public int CheckUpload(string id, string token, long length)
     {
         lock (rooms)
         {
             Expire(clock());
             if (length is <= 0 or > SongLimit) return 400;
-            if (!rooms.TryGetValue(id, out var room) || room.Host != token) return 401;
+            if (!rooms.TryGetValue(id, out var room)) return 401;
+            int check = CheckPicker(room, token);
+            if (check != 200) return check;
             return rooms.Values.Where(r => r.Id != id).Sum(r => (long)(r.Song?.Length ?? 0)) + length <= TotalSongLimit ? 200 : 409;
         }
     }
@@ -372,7 +424,8 @@ internal sealed class RoomCore
         lock (rooms)
         {
             if (!rooms.TryGetValue(id, out var room)) return Reply.NotFound;
-            if (room.Host != token) return Reply.Unauthorized;
+            int check = CheckPicker(room, token);
+            if (check != 200) return new Reply(check, []);
             if (rooms.Values.Where(r => r.Id != id).Sum(r => (long)(r.Song?.Length ?? 0)) + data.Length > TotalSongLimit)
                 return Reply.Conflict;
             room.Members[token] = clock();

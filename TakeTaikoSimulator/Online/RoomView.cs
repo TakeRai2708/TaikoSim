@@ -30,7 +30,8 @@ internal sealed partial class RoomPanel
     readonly TextInputBuffer chatInput = new();
     bool chatting;                                       // チャットを打っているか
     bool showId;                                         // ルーム ID を見せているか（ふだんは配信などに映らないように隠す）
-    bool offering;                                       // ホストが曲を配っている途中か
+    bool rotate;                                         // 選曲担当を1曲ごとに交代するか
+    bool offering;                                       // 自分（選曲担当）が曲を配っている途中か
     bool leaveHeld;                                      // 「長押しで解散」を押しているか
     float leaveHold;
 
@@ -45,13 +46,15 @@ internal sealed partial class RoomPanel
         chat.Clear();
         lastChat = 0;
         chatInput.Reset("");
-        chatting = showId = offering = leaveHeld = false;
+        chatting = showId = rotate = offering = leaveHeld = false;
         leaveHold = 0f;
     }
 
     // status の行から、ルームにいる人とチャットを読む（RoomCore の MemberLines・ChatLines）
     void ReadRoom(string[][] lines)
     {
+        bool could = CanPick, known = members.Length > 0;
+        rotate = lines.Any(p => p.Length == 2 && p[0] == "R" && p[1] == "1");
         members = lines.Where(p => p.Length == 11 && p[0] == "M").Select(p =>
         {
             var plate = new NamePlateConfig
@@ -67,6 +70,7 @@ internal sealed partial class RoomPanel
             return new RoomMember(int.TryParse(p[1], out int no) ? no : 0, p[2].Contains('H'), p[2].Contains('P'), p[2].Contains('Y'),
                 int.TryParse(p[3], out int course) ? course : -1, p[4] == "1", plate);
         }).ToArray();
+        if (known && !could && CanPick) message = "あなたが選曲担当になりました！";
         foreach (var member in members) joinedAt.TryAdd(member.No, Raylib.GetTime());
 
         foreach (var p in lines)
@@ -299,7 +303,7 @@ internal sealed partial class RoomPanel
 
     void DrawInside()
     {
-        // ホストが曲を変えて配り直している間は、「つぎの曲」の画面で待つ
+        // 選曲担当が曲を変えて配り直している間は、「つぎの曲」の画面で待つ
         bool match = matchState is "gathering" or "playing" && !offering;
         // 準備中にチャットを重ねて開いている間は、後ろのボタンを押せないようにする
         bool popup = match && chatting;
@@ -398,7 +402,7 @@ internal sealed partial class RoomPanel
         {
             DrawSongBoard(new(104, 262, 1106, 124), -1);
             DrawCourses(middle, 402);
-            if (room.Host)
+            if (CanPick)
             {
                 if (Gui.PrimaryButton(new(337, 506, 310, 72), "曲を選ぶ", 30)) { Open = false; return; }
                 // 配布中の曲で、もう一度準備を始める
@@ -409,23 +413,45 @@ internal sealed partial class RoomPanel
                         return () => { next = 0; message = ""; };
                     });
             }
+            else if (room.Host)
+            {
+                Gui.DrawCentered($"{picker} が次の曲を選んでいます", new(104, 510, 660, 60), 28, Gui.SakuraColor);
+                TakeBack(new(790, 510, 400, 60));
+            }
             else Gui.DrawCentered($"{picker} が次の曲を選んでいます", new(104, 510, 1106, 60), 28, Gui.SakuraColor);
         }
         else
         {
             Gui.DrawCentered("まだ決まっていません", new(104, 286, 1106, 76), 50, Gui.TextColor);
-            Gui.DrawCentered(room.Host ? $"選曲担当：{picker}（あなた）" : $"選曲担当：{picker}", new(104, 370, 1106, 44), 28, Gui.SakuraColor);
-            if (room.Host)
+            Gui.DrawCentered(CanPick ? $"選曲担当：{picker}（あなた）" : $"選曲担当：{picker}", new(104, 370, 1106, 44), 28, Gui.SakuraColor);
+            if (CanPick)
             {
                 Rectangle button = new(457, 440, 400, 90);
                 Gui.Glow(button, 14, Gui.AccentColor, 0.5f + 0.4f * MathF.Sin((float)Raylib.GetTime() * 3f));
                 if (Gui.PrimaryButton(button, "曲を選ぶ", 38)) { Open = false; return; }
                 Gui.DrawCentered("持っていない人には自動で配ります。配ってよい曲だけを使ってください", new(104, 548, 1106, 34), 20, Gui.MutedTextColor);
             }
-            else Gui.DrawCentered("曲が決まるまで、チャットで待っていてください", new(104, 450, 1106, 44), 24, Gui.SubTextColor);
+            else
+            {
+                Gui.DrawCentered("曲が決まるまで、チャットで待っていてください", new(104, 440, 1106, 44), 24, Gui.SubTextColor);
+                if (room.Host) TakeBack(new(457, 506, 400, 64));
+            }
         }
 
         FontManager.Draw("プレイヤー", 64, 628, 28, Gui.SubTextColor);
+        if (room.Host)
+        {
+            // 選曲担当の決め方（ホストだけ）
+            FontManager.Draw("カードを押すと、選曲担当にできます", 222, 634, 20, Gui.MutedTextColor);
+            if (Gui.Button(new(650, 614, 250, 50), "ランダムで決める", 24)) SetPicker(0);
+            bool on = Gui.Checkbox(new(930, 616, 312, 46), "1曲ごとに交代", rotate);
+            if (on != rotate)
+            {
+                rotate = on;
+                Run(async () => { await room.Rotate(on); return () => next = 0; });
+            }
+        }
+        else if (rotate) FontManager.Draw("選曲担当は、入った順に1曲ごとに交代します", 222, 634, 20, Gui.MutedTextColor);
         for (int i = 0; i < RoomCore.MaxMembers; i++)
         {
             Rectangle slot = new(64 + i % 4 * 298, 676 + i / 4 * 176, 282, 160);
@@ -437,6 +463,20 @@ internal sealed partial class RoomPanel
             }
         }
         DrawChat(ChatColumn, false);
+    }
+
+    // 選曲担当を決める（ホストだけ。no は入った順の番号、0 ならランダム）
+    void SetPicker(int no)
+    {
+        if (Busy) return;
+        var room = client!;
+        Run(async () => { await room.Pick(no); return () => { next = 0; message = ""; }; });
+    }
+
+    // ホストが選曲担当を取り戻すボタン
+    void TakeBack(Rectangle area)
+    {
+        if (Gui.Button(area, "選曲担当を自分に戻す", 26) && members.FirstOrDefault(m => m.Me) is { } me) SetPicker(me.No);
     }
 
     // 遊び方の切り替え（バトンタッチ演奏は、まだ無いので選べない）
@@ -475,9 +515,17 @@ internal sealed partial class RoomPanel
     void DrawSeat(Rectangle slot, RoomMember member)
     {
         slot.Y += 44f * (1f - JoinMotion(member));
-        SmoothShapes.Rectangle(slot, 26, Gui.BoxColor);
-        SmoothShapes.Border(slot, 26, member.Me ? 3f : 1.5f, member.Me ? Gui.AccentColor : Gui.BorderColor);
+        // ホストは、カードを押してその人を選曲担当にできる（自分のカードなら取り戻す）
+        bool canGive = client!.Host && !member.Picker && !offering, hover = canGive && Gui.IsMouseOver(slot);
+        if (canGive && Gui.Clicked(slot)) SetPicker(member.No);
+        SmoothShapes.Rectangle(slot, 26, hover ? Gui.BoxHoverColor : Gui.BoxColor);
+        SmoothShapes.Border(slot, 26, member.Me ? 3f : 1.5f, member.Me || hover ? Gui.AccentColor : Gui.BorderColor);
         NamePlate.Draw(PlayerDataStore.GuestSlot, 0, slot.X + 6, slot.Y + 22, 0.8f, 1f, member.Plate);
+        if (hover)
+        {
+            Gui.DrawCentered("選曲担当にする", new(slot.X + 10, slot.Y + 98, slot.Width - 20, 46), 23, Gui.SakuraColor);
+            return;
+        }
         if (!Roles(member, slot.X + 18, slot.Y + 106, 30))
             FontManager.Draw(member.Me ? "あなた" : "参加中", slot.X + 24, slot.Y + 110, 22, Gui.SubTextColor);
         if (!member.Picker) return;
@@ -562,7 +610,8 @@ internal sealed partial class RoomPanel
             return clicked;
         }
         // 準備OKのまま選曲に行くと、選んでいる間に始まってしまうので、取り消すまで出さない
-        if (room.Host && !readyOk && Small("曲を変える")) { Open = false; return; }
+        if (CanPick && !readyOk && Small("曲を変える")) { Open = false; return; }
+        if (room.Host && !CanPick && !readyOk && Small("選曲を自分に戻す") && members.FirstOrDefault(m => m.Me) is { } mine) SetPicker(mine.No);
         if (readyCourse >= 0 && Small("難易度を変える")) { Reselect(); return; }
         // 受け取れない人などがいても始められるように（ホストだけ）
         if (room.Host && readyOk && members.Any(m => !m.Ok) && Small("待たずに始める"))

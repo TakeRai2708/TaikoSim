@@ -107,10 +107,13 @@ internal sealed class RoomClient
         static string Clean(string text) => new(text.Where(c => !char.IsControl(c)).Take(64).ToArray());
         return Text("plate", Id, token, string.Join('\t', CleanName(name), Clean(title), Clean(rank), gold ? "1" : "0", Clean(plateId), rankType));
     }
+    // ホスト：番号の人を選曲担当にする（0 ならランダム）・1曲ごとに交代するか（12/22）
+    public Task Pick(int no) => Text("pick", Id, token, no.ToString());
+    public Task Rotate(bool on) => Text("rotate", Id, token, on ? "1" : "0");
     public Task Chat(string text) => Text("chat", Id, token, text);
 
     // ===== みんなで演奏（12/16 A） =====
-    // ホスト：配布中の曲（digest）で準備を始める。答えは演奏の ID
+    // 選曲担当：配布中の曲（digest）で準備を始める。答えは演奏の ID
     public Task<string> StartMatch(string digest) => Text("match", Id, token, digest);
     // 参加：難易度（0〜4）と名前（16文字まで。タブ・改行は消す）
     public Task Ready(string match, int course, string name) => Text("ready", Id, token, $"{match}\t{course}\t{CleanName(name)}");

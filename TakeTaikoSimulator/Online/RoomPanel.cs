@@ -159,7 +159,12 @@ internal sealed partial class RoomPanel
 
     void Run(Func<Task<Action>> work) => queued.Enqueue(work);
 
-    // ホストが選曲で決めた曲を配って、みんなの準備を始める
+    // 曲を選べるか（選曲担当か。まだルームの様子が届いていなければ、ホストかどうか）
+    public bool CanPick => members.FirstOrDefault(m => m.Me)?.Picker ?? client?.Host == true;
+    // 曲を選んでいる間に、担当がほかの人に変わった
+    public void PickLost() => message = "選曲担当がほかの人に変わりました";
+
+    // 選曲担当が選曲で決めた曲を配って、みんなの準備を始める
     public void Offer(string path, string genre) => Run(async () =>
     {
         offering = true;
@@ -342,6 +347,7 @@ internal sealed partial class RoomPanel
                 }
                 message = (int?)e.StatusCode switch
                 {
+                    403 => "今の選曲担当ではないので、曲を決められませんでした",
                     401 => "合言葉・招待コードまたは参加資格を確認してください",
                     404 => "ルームが見つかりません",
                     409 => "満室またはサーバーが混雑しています",
