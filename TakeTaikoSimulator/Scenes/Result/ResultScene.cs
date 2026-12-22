@@ -17,6 +17,7 @@ namespace TakeTaikoSimulator.Scenes
     {
         public string Title = "";
         public CourseType Course = CourseType.Oni;
+        public int Level;                 // ★の数（オンラインの順位の表で使う）
         public PlayResult Result;
         public PlayStats Stats = new();   // スコア・魂ゲージ・ノルマ(演奏画面のものをそのまま使う)
         public int Good, Ok, Bad, RollHits, MaxCombo;
@@ -31,7 +32,7 @@ namespace TakeTaikoSimulator.Scenes
     //   ドン・Esc・Enter で選曲画面へ戻る(何もしなければ 20秒で戻る)。
     //   オンライン（みんなで演奏）：カッで、ほかの人の結果に切り替える（左のカッ＝前の人、右のカッ＝次の人。12/22 たけらい）。
     //   data・hud は「いま見ている人」のもの。own・ownHud が自分
-    public sealed class ResultScene : Scene
+    public sealed partial class ResultScene : Scene
     {
         public override Platform.DiscordPresence.Info? Presence => new("リザルト");   // 11/11 たけらい：スコアランクは出さない
 
@@ -151,7 +152,12 @@ namespace TakeTaikoSimulator.Scenes
         private void SwitchView(int step)
         {
             int count = own.Rivals!.Count + 1;
-            viewing = (viewing + step + count) % count;
+            ShowPlayer((viewing + step + count) % count);
+        }
+
+        private void ShowPlayer(int view)
+        {
+            viewing = view;
             switchedAt = elapsed;
             MenuSounds.Ka();
             ShowView();
@@ -355,6 +361,7 @@ namespace TakeTaikoSimulator.Scenes
                 int step = (InputManager.IsDrumPressed(DrumPart.RightKa) || Raylib.IsKeyPressed(KeyboardKey.Right) ? 1 : 0)
                     - (InputManager.IsDrumPressed(DrumPart.LeftKa) || Raylib.IsKeyPressed(KeyboardKey.Left) ? 1 : 0);
                 if (step != 0) { SwitchView(step); return; }
+                if (RankingClicked() is int clicked) { if (clicked != viewing) ShowPlayer(clicked); return; }
             }
             bool pressed = InputManager.IsDonPressed()
                 || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
@@ -446,7 +453,8 @@ namespace TakeTaikoSimulator.Scenes
             // 右上の曲数の札にかぶっていた）。代わりに、難易度の札の右に演奏オプションのマーク（AUTO など）を出す。
             // 録画では AUTO の 40×40 のマスの左上が (281, 189)
             if (viewing == 0) UI.OptionBadges.DrawGrid(ConfigManager.Game, BadgeX, BadgeY, 1f, int.MaxValue);
-            if (Online != null) { DuelBanner.Draw(Online.Status); RivalPanel.Draw(Online.Rivals, true, Viewed?.No); }
+            if (CanSwitch) DrawRanking();   // ルーム：みんなの順位（ResultRanking.cs）
+            else if (Online != null) { DuelBanner.Draw(Online.Status, 950); RivalPanel.Draw(Online.Rivals, true); }   // 1対1対戦
             if (CanSwitch && (switchedAt >= 0f || elapsed >= BalloonTime + AcceptAfterBalloon)) DrawSwitcher();
 
             // 最初は真っ暗からだんだん明るく。戻るときはだんだん暗く

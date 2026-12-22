@@ -1012,6 +1012,7 @@ namespace TakeTaikoSimulator.Scenes
                 AutoPlayed = autoPlay || SongHistory.IsGuest,   // ゲストも記録を残さない
                 Title = chart?.Title ?? "",
                 Course = course?.Type ?? CourseType.Oni,
+                Level = course?.Level ?? 0,
                 Result = end.Result,
                 Stats = stats,
                 Good = goodCount,
@@ -2082,6 +2083,7 @@ namespace TakeTaikoSimulator.Scenes
             t = DebugLog.Begin();
             end.Draw();          // 演奏後の演出(クリア成功・フルコンボなど)。段位では最後のフルコンボ・ドンダフルコンボだけ
             Rlgl.PopMatrix();    // BeginBandShift
+            if (bandLanes) DrawBandEnds(bandTotal);   // ほかの人の「クリア失敗」「フルコンボ」など
             if (!end.Started) using (DanText()) danEnd.Draw();   // 段位：最後の曲の終わりの「不合格」など（フルコンボの帯に切りかわったら消す）
             // オート演奏の印は、左上の黄緑の箱から A-Style のバッジ(UI/OptionBadges.cs)に移した。
             // 曲名の下に「AUTO」のバッジが出る(スキンに画像が無ければ文字の札で代わりに出る)

@@ -81,6 +81,7 @@ public partial class PlayScene
         public int Shown = -1;                                    // いま出している判定（MatchDetail の 1〜3）
         public double ShownAt = double.NegativeInfinity;          // その音符の時刻
         public double ShownFrom;                                  // 判定の字を出し始めた時刻（遅れて届いたら、届いた時刻）
+        public readonly PlayEnd End = new();                      // 演奏後の演出（クリア失敗・フルコンボなど）
 
         public void Set(MatchStats stats, int roll, bool dropped, float dt)
         {
@@ -157,6 +158,7 @@ public partial class PlayScene
                 player.Taps.Dequeue();
             }
             player.Effects.SetCombo(player.Now.Combo);
+            UpdateBandEnd(player, dt);
             if (player.Course == null) continue;
             player.Effects.SetGoGo(player.Course.IsGoGoAt(viewMs, range => player.Passes(range.Branch, range.BranchIndex)));
             JudgeBand(player, player.Course, viewMs);
@@ -167,6 +169,43 @@ public partial class PlayScene
         bandSelf.Set(CurrentMatchStats(), totalRollHits, false, dt);
         if (total == 2) UpdateRivalChara(bandOrder[0], viewMs, dt);
         return total;
+    }
+
+    // 演奏が終わったら、その人の結果の演出を始める（12/22 たけらい「終わった後にほかの人のクリアしっぱいとかがない」）
+    //   自分の演出と同時に出す。最後の音符の判定がまだ届いていなければ、0.8秒まで待つ（決まり方は StartEnd と同じ）
+    private void UpdateBandEnd(BandPlayer player, float dt)
+    {
+        player.End.Update(dt);
+        if (player.End.Started || !end.Started || player.Dropped || player.Course == null || player.Next < player.Order.Length) return;
+        MatchStats now = player.Now;
+        if (now.Good + now.Ok + now.Bad < player.Order.Length && end.Elapsed < 0.8f) return;
+        player.End.Start(!player.Stats.IsClear ? PlayResult.Failed
+            : now.Bad > 0 ? PlayResult.Clear
+            : now.Ok > 0 ? PlayResult.FullCombo
+            : PlayResult.DondaFullCombo);
+        if (player.End.Result == PlayResult.Failed) rivalChara?.OnFailed();
+    }
+
+    // ほかの人の、演奏後の演出。その人の段からはみ出した分は切る（4人のときは段が低いので、少し縮める）
+    private void DrawBandEnds(int total)
+    {
+        const float low = 0.84f, centerX = 1206f;   // centerX：レーンの真ん中（PlayEnd）
+        for (int i = 0; i < bandOrder.Count; i++)
+        {
+            if (!bandOrder[i].End.Started) continue;
+            BandRow row = BandPlace(total, i);
+            Screen.BeginScissorMode((int)LaneX, (int)row.Top, 1920 - (int)LaneX, (int)row.Height);
+            BeginBandShift(row.Lane);
+            if (row.Gauge == BandGauge.Strip)
+            {
+                Rlgl.Translatef(centerX, LaneY, 0);
+                Rlgl.Scalef(low, low, 1);
+                Rlgl.Translatef(-centerX, -LaneY, 0);
+            }
+            bandOrder[i].End.Draw();
+            Rlgl.PopMatrix();
+            Screen.EndScissorMode();
+        }
     }
 
     // その時刻に叩ける連打
