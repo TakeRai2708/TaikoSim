@@ -12,6 +12,7 @@ namespace TakeTaikoSimulator.Online;
 //   list / create / join / invite / status / download / leave：ルームと曲の配布（12/16 以前と同じ）
 //   match / ready / go / report / drop：みんなで演奏（12/16 A）
 //   ok：準備OK・取り消し（12/17）。ルームの全員が準備OKになったら、go がなくても始まる
+//   plate：ルームの画面に出すネームプレート（12/22）／ chat：チャット（12/22）
 //   bot / botreport：みんなで演奏に AUTO を入れる（12/17。AUTO の演奏はホストの PC が計算して送る）
 internal sealed class RoomCore
 {
@@ -23,6 +24,9 @@ internal sealed class RoomCore
     const long PlayerTimeoutMs = 8000;
     // スタートから演奏開始まで。読み込み画面（虹色の幕）の時間も入るので、1対1対戦（3秒）より長くする
     const long CountdownMs = 6000;
+    // チャット：残しておく数と、1つの長さの上限（文字）
+    const int ChatKeep = 40;
+    public const int ChatLimit = 60;
 
     readonly Dictionary<string, Room> rooms = new();
     readonly Func<long> clock;
@@ -43,8 +47,31 @@ internal sealed class RoomCore
     {
         public readonly string Host = Token(), Id = Token(), Name = name, Mode = mode, Password = password;
         public readonly Dictionary<string, long> Members = new();
-        // ルームの画面に出す名前（12/22 オンラインの見た目の作り直し。名前を送っていない人は出さない＝「参加中」）
-        public readonly Dictionary<string, string> Names = new();
+        // ルームの画面に出すネームプレート（12/22。「名前〈タブ〉称号〈タブ〉段位〈タブ〉金か〈タブ〉プレートの番号〈タブ〉段位の飾り」）と、入った順の番号
+        public readonly Dictionary<string, string> Plates = new();
+        public readonly Dictionary<string, int> Order = new();
+        // チャット（新しい ChatKeep 個だけ残す。Key が空なら「入りました」などのお知らせ）
+        public readonly List<(int No, string Key, string Name, string Text)> Chat = new();
+        int lastMember, lastChat;
+
+        public void Enter(string token, long now)
+        {
+            Members.Add(token, now);
+            Order[token] = ++lastMember;
+        }
+
+        public void Forget(string token)
+        {
+            Members.Remove(token);
+            Order.Remove(token);
+            if (Plates.Remove(token, out string? plate)) Say("", "", PlateName(plate) + " が退出しました");
+        }
+
+        public void Say(string token, string name, string text)
+        {
+            Chat.Add((++lastChat, token, name, text));
+            if (Chat.Count > ChatKeep) Chat.RemoveAt(0);
+        }
         public string Invite = "";
         public byte[]? Song;
         public string Digest = "", Info = "";
@@ -97,7 +124,7 @@ internal sealed class RoomCore
         foreach (var (id, room) in rooms)
         {
             foreach (var (token, seen) in room.Members)
-                if (now - seen > MemberTimeoutMs) { room.Members.Remove(token); room.Names.Remove(token); }
+                if (now - seen > MemberTimeoutMs) room.Forget(token);
             if (!room.Members.ContainsKey(room.Host)) rooms.Remove(id);
             else if (room.Match != null) UpdateMatch(room.Match, now);
         }
@@ -133,7 +160,7 @@ internal sealed class RoomCore
                 || key is not ("public" or "password" or "invite")
                 || (key == "password" && value.Length != 64)) return Reply.BadRequest;
             var created = new Room(arg.Trim(), key, value);
-            created.Members.Add(created.Host, now);
+            created.Enter(created.Host, now);
             rooms.Add(created.Id, created);
             return Reply.Text(created.Session(created.Host));
         }
@@ -148,7 +175,7 @@ internal sealed class RoomCore
             }
             if (room.Mode == "password" && !Same(room.Password, value)) return Reply.Unauthorized;
             string token = Token();
-            room.Members.Add(token, now);
+            room.Enter(token, now);
             return Reply.Text(room.Session(token));
         }
         if (!room.Members.ContainsKey(key)) return Reply.Unauthorized;
@@ -161,20 +188,28 @@ internal sealed class RoomCore
                 return Reply.Text(room.Id + "." + room.Invite);
             case "status":
                 StartIfReady(room, now);   // 準備中の人が抜けて、残りの全員が準備OKのときもここで始まる
-                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}");
-            case "name":
+                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}{ChatLines(room, key, value)}");
+            case "plate":
             {
-                // ルームの画面に出す名前（16文字まで）
-                string name = value.Trim();
-                if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
-                room.Names[key] = name;
+                var parts = value.Split('\t');
+                if (parts.Length != 6 || parts.Any(p => p.Length > 64 || p.Any(char.IsControl)) || parts[0].Trim().Length == 0
+                    || parts[3] is not ("0" or "1") || parts[5] is not ("0" or "1" or "2")) return Reply.BadRequest;
+                if (!room.Plates.ContainsKey(key)) room.Say("", "", parts[0] + " が入りました");
+                room.Plates[key] = value;
+                return Reply.Ok;
+            }
+            case "chat":
+            {
+                string text = value.Trim();
+                if (text.Length is < 1 or > ChatLimit || text.Any(char.IsControl)
+                    || !room.Plates.TryGetValue(key, out string? plate)) return Reply.BadRequest;
+                room.Say(key, PlateName(plate), text);
                 return Reply.Ok;
             }
             case "download" when room.Song != null && value == room.Digest:
                 return Reply.Bytes(room.Song);
             case "leave":
-                room.Members.Remove(key);
-                room.Names.Remove(key);
+                room.Forget(key);
                 if (room.Match?.Players.TryGetValue(key, out var leaving) == true && !leaving.Done)
                     leaving.Done = leaving.Dropped = true;
                 if (host) rooms.Remove(arg);
@@ -230,10 +265,25 @@ internal sealed class RoomCore
         ? string.Concat(m.Players.Select(p => $"\n{p.Value.Name}\t{p.Value.Course}\t{(p.Value.Ok ? 1 : 0)}\t{(p.Key.StartsWith(BotPrefix) ? 1 : 0)}"))
         : "";
 
-    // ルームにいる人：「M〈タブ〉名前〈タブ〉印（H＝ホスト・Y＝自分）」（12/22）
-    //   区切りが2つなので、参加者の行（区切り3つ）とまちがえない
-    static string MemberLines(Room room, string key) => string.Concat(room.Members.Keys.Select(k =>
-        $"\nM\t{(room.Names.TryGetValue(k, out string? n) ? n : "")}\t{(k == room.Host ? "H" : "")}{(k == key ? "Y" : "")}"));
+    static string PlateName(string plate) => plate.Split('\t', 2)[0];
+
+    // ルームにいる人（入った順。12/22）：「M〈タブ〉番号〈タブ〉印（H＝ホスト・Y＝自分）〈タブ〉選んだ難易度（まだなら -1）〈タブ〉準備OKか〈タブ〉ネームプレートの6つ」
+    //   区切りは10こ。参加者の行（3こ）・チャットの行（4こ）とは数でも見分けられる
+    static string MemberLines(Room room, string key) => string.Concat(room.Members.Keys.OrderBy(k => room.Order[k]).Select(k =>
+    {
+        Player? player = null;
+        if (room.Match is { State: "gathering" } m) m.Players.TryGetValue(k, out player);
+        string plate = room.Plates.TryGetValue(k, out string? p) ? p : "\t\t\t0\t\t0";
+        return $"\nM\t{room.Order[k]}\t{(k == room.Host ? "H" : "")}{(k == key ? "Y" : "")}\t{player?.Course ?? -1}\t{(player?.Ok == true ? 1 : 0)}\t{plate}";
+    }));
+
+    // チャット（まだ受け取っていないものだけ。12/22）：「C〈タブ〉番号〈タブ〉印（Y＝自分・S＝お知らせ）〈タブ〉名前〈タブ〉文」
+    static string ChatLines(Room room, string key, string since)
+    {
+        int seen = int.TryParse(since, out int n) ? n : 0;
+        return string.Concat(room.Chat.Where(c => c.No > seen).Select(c =>
+            $"\nC\t{c.No}\t{(c.Key.Length == 0 ? "S" : c.Key == key ? "Y" : "")}\t{c.Name}\t{c.Text}"));
+    }
 
     // 参加：「ID〈タブ〉難易度（0〜4）〈タブ〉名前（16文字まで）」
     static Reply Ready(Room room, string key, string value, long now)

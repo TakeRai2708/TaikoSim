@@ -97,11 +97,17 @@ internal sealed class RoomClient
 
     public Task<string> List() => Text("list", "", "");
     public Task<string> Invite() => Text("invite", Id, token);
-    public Task<string> Status() => Text("status", Id, token);
+    // chat：もう受け取ったチャットの番号（それより新しいものだけもらう。12/22）
+    public Task<string> Status(int chat = 0) => Text("status", Id, token, chat.ToString());
     public Task<byte[]> Download(string hash) => Send("download", Id, token, hash);
     public Task Leave() => Text("leave", Id, token);
-    // ルームの画面に出す自分の名前（12/22）
-    public Task SetName(string name) => Text("name", Id, token, CleanName(name));
+    // ルームの画面に出す自分のネームプレート（12/22）
+    public Task SetPlate(string name, string title, string rank, bool gold, string plateId, int rankType)
+    {
+        static string Clean(string text) => new(text.Where(c => !char.IsControl(c)).Take(64).ToArray());
+        return Text("plate", Id, token, string.Join('\t', CleanName(name), Clean(title), Clean(rank), gold ? "1" : "0", Clean(plateId), rankType));
+    }
+    public Task Chat(string text) => Text("chat", Id, token, text);
 
     // ===== みんなで演奏（12/16 A） =====
     // ホスト：配布中の曲（digest）で準備を始める。答えは演奏の ID

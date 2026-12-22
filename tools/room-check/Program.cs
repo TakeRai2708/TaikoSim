@@ -190,6 +190,20 @@ foreach (var (label, Client) in transports)
         File.WriteAllText(tja, "TITLE:Ok\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
         File.WriteAllBytes(Path.Combine(root.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
         await host.Upload(SharedSong.Pack(tja, "テスト"));
+        // 12/22：ネームプレート（入った順・ホストと自分の印）とチャット（受け取った番号より新しいものだけ）
+        await Denied(a.Chat("名札の前"), HttpStatusCode.BadRequest);
+        await host.SetPlate("ホスト", "称号", "七段", true, "02", 1);
+        await a.SetPlate("エー", "", "", false, "", 0);
+        async Task<string[][]> Rows(RoomClient c, string kind, int since = 0) => (await c.Status(since)).Split('\n').Skip(4)
+            .Select(l => l.Split('\t')).Where(p => p[0] == kind).ToArray();
+        var rows = await Rows(a, "M");
+        Check(rows.Length == 3 && rows.All(r => r.Length == 11));
+        Check(rows[0][2] == "H" && rows[0][5] == "ホスト" && rows[0][7] == "七段" && rows[1][2] == "Y" && rows[1][3] == "-1");
+        await a.Chat("よろしく");
+        var talk = await Rows(a, "C");
+        Check(talk.Length == 3 && talk.All(r => r.Length == 5) && talk[0][2] == "S" && talk[2][2] == "Y" && talk[2][4] == "よろしく");
+        Check((await Rows(host, "C", int.Parse(talk[1][1]))).Single()[2] == "");
+        await Denied(a.Chat(new string('あ', RoomCore.ChatLimit + 1)), HttpStatusCode.BadRequest);
         async Task<string> State(RoomClient c) => (await c.Status()).Split('\n')[3].Split(' ')[1];
         string match = await host.StartMatch((await host.Status()).Split('\n')[1]);
         await Denied(a.Ok(match, true), HttpStatusCode.BadRequest);   // 難易度を選ぶ前は準備OKにできない
@@ -197,7 +211,7 @@ foreach (var (label, Client) in transports)
         await a.Ready(match, 1, "エー");
         await host.Ok(match, true);
         await a.Ok(match, true);
-        Check((await host.Status()).Split('\n').Skip(4).SequenceEqual(["ホスト\t3\t1\t0", "エー\t1\t1\t0"]));
+        Check((await host.Status()).Split('\n').Skip(4).Where(l => l.Split('\t').Length == 4).SequenceEqual(["ホスト\t3\t1\t0", "エー\t1\t1\t0"]));
         Check(await State(host) == "gathering");   // b がまだ
         await b.Ready(match, 0, "ビー");
         await a.Ok(match, false);                  // 取り消し

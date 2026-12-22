@@ -2112,7 +2112,8 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // 難易度の札を1つ(スキンの Difficulty_Panel.png があればそれ。数字はプログラムが書く)
-        private static void DrawChip(CourseType type, int level, Rectangle chip, float alpha)
+        //   オンラインのルームの画面でも使う（Online/RoomView.cs。12/22）
+        internal static void DrawChip(CourseType type, int level, Rectangle chip, float alpha)
         {
             Color color = CourseColor(type);
             Color ink = Fade(Raylib.ColorBrightness(color, -0.7f), alpha);
