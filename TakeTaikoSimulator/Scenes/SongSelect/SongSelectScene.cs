@@ -479,13 +479,15 @@ namespace TakeTaikoSimulator.Scenes
             if (count > 0) own.Insert(0, new Item { Kind = Kind.Random, Title = "ランダムにえらぶ", Color = RandomColor });
 
             // 開いたジャンルの板の代わりに入れる
+            //   ジャンルの一覧の「ランダムにえらぶ」は外す。残すと、先頭のジャンルを開いたときに中のランダムと2つ並ぶ。
+            //   開いている間はどちらを押しても中の曲から選ぶので、中の1つだけでよい（12/22 たけらい）
             songs.Clear();
             int genreIndex = OpenGenreIndex();
-            if (genreIndex >= 0) songs.AddRange(genres.Take(genreIndex));
+            if (genreIndex >= 0) songs.AddRange(genres.Take(genreIndex).Where(g => g.Kind != Kind.Random));
             songStart = songs.Count;
             ownCount = own.Count;
             songs.AddRange(own);
-            if (genreIndex >= 0) songs.AddRange(genres.Skip(genreIndex + 1));
+            if (genreIndex >= 0) songs.AddRange(genres.Skip(genreIndex + 1).Where(g => g.Kind != Kind.Random));
         }
 
         // ===== 段位道場の課題曲（11/14 たけらい。TaikøNauts と同じ） =====
