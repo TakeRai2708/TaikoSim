@@ -421,9 +421,8 @@ namespace TakeTaikoSimulator.Scenes
         //   リザルトの満タンでない魂は灰色だった（演奏画面は満タンでなくても白）
         //   showValue：false ならゲージの中身を出さない（枠だけ。リザルトで、中身が出る前）
         //   allowRainbow：false なら満タンでも虹にしない（リザルトで、中身が出た直後の 0.25秒）
-        //   flame：false なら、満タンの魂の後ろの炎を出さない（リザルトの順位の表。上の行の札にかぶるため）
         //   below：オンラインで2人のときの下の人（2P）。水色のゲージを上下逆にして、レーン（540〜804）の下に付ける。字は逆にしない
-        public void DrawGauge(PlayStats stats, bool dan = false, bool result = false, bool showValue = true, bool allowRainbow = true, bool below = false, bool flame = true)
+        public void DrawGauge(PlayStats stats, bool dan = false, bool result = false, bool showValue = true, bool allowRainbow = true, bool below = false)
         {
             bool isMax = showValue && stats.IsMax, isClear = showValue && stats.IsClear;
             if (SkinManager.GetTexture(GaugeBase) is not Texture2D frame
@@ -572,7 +571,7 @@ namespace TakeTaikoSimulator.Scenes
                     GaugeX + stepX - 7, below ? BelowFlip - GaugeY - 9 - height : GaugeY + 9);
             }
 
-            if (flame && isMax && SkinManager.GetTexture(SoulAnime) is Texture2D soul)
+            if (isMax && SkinManager.GetTexture(SoulAnime) is Texture2D soul)
             {
                 float width = soul.Width / 8f;
                 int frameIndex = (int)(elapsed / 0.05f) % 8;

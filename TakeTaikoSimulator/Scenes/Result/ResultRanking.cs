@@ -85,9 +85,9 @@ public sealed partial class ResultScene
         Gui.DrawCentered(row.Place == 0 ? "－" : $"{row.Place}位", new(area.X + 6, area.Y, 100, area.Height), tall ? 40 : 32, place);
 
         // 上の段：ネームプレート（自分は、いつものもの）・難易度・点数
-        float scale = tall ? 0.76f : 0.56f, left = area.X + 112, right = area.X + area.Width - 26;
+        float scale = tall ? 0.70f : 0.56f, left = area.X + 112, right = area.X + area.Width - 26;
         NamePlate.Draw(row.Plate == null ? SongHistory.ActiveProfile : PlayerDataStore.GuestSlot, 0, left - 4, area.Y + (tall ? 5 : 2), scale, 1f, row.Plate);
-        Rectangle chip = tall ? new(area.X + 386, area.Y + 11, 108.5f, 53) : new(area.X + 314, area.Y + 6, 78, 38);
+        Rectangle chip = tall ? new(area.X + 350, area.Y + 11, 98, 48) : new(area.X + 306, area.Y + 6, 74, 36);
         SongSelectScene.DrawChip(row.Data.Course, row.Data.Level, chip, 1f);
         void Right(string text, float y, float size, Color color) => FontManager.Draw(text, right - FontManager.Measure(text, size).X, y, size, color);
         if (row.Dropped) Right("切断", area.Y + (tall ? 16 : 8), tall ? 32 : 24, Gui.MutedTextColor);
@@ -105,17 +105,19 @@ public sealed partial class ResultScene
 
         // 下の段：いつもの魂ゲージ（演奏画面の絵を縮めたもの）と、良・可・不可・連打
         //   12/22 たけらい「魂ゲージと連打数も表示してほしい」「魂ゲージはいつもの奴使って」
-        float gauge = tall ? 0.32f : 0.26f, lower = area.Y + (tall ? 73 : 47), high = GaugeHeight * gauge, text = tall ? 20 : 16;
+        //   満タンの魂の炎も出す（「炎も出そうぜ」）。A-Style の炎は、ゲージの絵の (1052,−108)〜(1233,101) まで広がるので、
+        //   難易度の札を左へ寄せて、炎の上には何も置かない
+        float gauge = tall ? 0.325f : 0.26f, lower = area.Y + (tall ? 74 : 46), high = GaugeHeight * gauge, text = tall ? 20 : 16;
         Rlgl.PushMatrix();
         Rlgl.Translatef(left - PlayHUD.GaugeLeft * gauge, lower - PlayHUD.GaugeTop * gauge, 0);
         Rlgl.Scalef(gauge, gauge, 1);
-        row.Hud.DrawGauge(row.Data.Stats, result: true, flame: false);
+        row.Hud.DrawGauge(row.Data.Stats, result: true);
         Rlgl.PopMatrix();
         string counts = $"良 {row.Data.Good}　可 {row.Data.Ok}　不可 {row.Data.Bad}　連打 {row.Data.RollHits}";
-        float room = right - (left + GaugeWidth * gauge + 14), wide = FontManager.Measure(counts, text).X;
+        float room = right - (left + FlameRight * gauge + 10), wide = FontManager.Measure(counts, text).X;
         if (wide > room) text *= room / wide;
         Right(counts, lower + high * 0.62f - text * 0.68f, text, Gui.SubTextColor);
     }
 
-    private const float GaugeWidth = 1195f, GaugeHeight = 84f;   // 魂ゲージの絵の大きさ（PlayHUD.DrawGauge）
+    private const float GaugeHeight = 84f, FlameRight = 1233f;   // 魂ゲージの絵の高さと、炎の右はし（PlayHUD.DrawGauge）
 }
