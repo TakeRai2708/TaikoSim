@@ -103,8 +103,24 @@ namespace TakeTaikoSimulator.Charts
     //       (前は box.def の無いフォルダもフォルダ名でカテゴリにしていた。Songs に直接置いた曲は「その他」だった)
     public static class SongList
     {
-        // 曲を入れる場所(exe の横の Songs フォルダ)
-        public static string SongsFolder => Configs.DataPaths.Data("Songs");
+        // 曲を入れる場所(設定で指定したフォルダ。指定が無ければ exe の横の Songs フォルダ)
+        //   1曲ずつ何度も聞かれるので、指定が変わったときだけ作り直す
+        public static string SongsFolder
+        {
+            get
+            {
+                string setting = Configs.ConfigManager.Game.SongsFolder;
+                FolderCache? known = songsFolder;
+                if (known == null || known.Setting != setting)
+                    songsFolder = known = new FolderCache(setting, Configs.DataPaths.Folder(setting, "Songs"));
+                return known.Path;
+            }
+        }
+        private sealed record FolderCache(string Setting, string Path);
+        private static volatile FolderCache? songsFolder;
+
+        // 指定したフォルダが無いか(外付けのドライブを抜いているときなど)
+        public static bool FolderMissing => Configs.ConfigManager.Game.SongsFolder.Trim().Length > 0 && !Directory.Exists(SongsFolder);
 
         // カテゴリの一覧(フォルダの名前順。「その他」があれば一番下)
         public static List<SongCategory> Categories { get; private set; } = new();
@@ -242,7 +258,9 @@ namespace TakeTaikoSimulator.Charts
             // ----- 1. .tja を探す -----
             try
             {
-                Directory.CreateDirectory(root); // 無ければ作っておく
+                // 無ければ作っておく。設定で指定した場所は作らない(書きまちがいや、つながっていないドライブに空のフォルダを作らないように)
+                if (!FolderMissing) Directory.CreateDirectory(root);
+                else Console.WriteLine($"[Songs] 指定されたフォルダがありません: {root}");
 
                 // 1回の列挙でTJAと子フォルダを同時に取得する。
                 List<DirectoryInfo> topFolders = new();

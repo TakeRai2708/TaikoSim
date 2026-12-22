@@ -175,6 +175,7 @@ namespace TakeTaikoSimulator.Overlays
 
         // 「フォルダを選択」が押された(描画中に画面を出すと危ないので、次の Update で出す)
         private bool pickFolderRequested = false;
+        private bool pickSongsRequested = false;   // 曲の［フォルダ選択］
 
         // 選んでいるスキンのプレビュー(UI/SkinPreview.cs)
         private readonly SkinPreview skinPreview = new();
@@ -397,6 +398,13 @@ namespace TakeTaikoSimulator.Overlays
             UpdateSecret(dt);
 
             // 「フォルダを選択」が押されていたら、Windowsの選択画面を出す
+            if (pickSongsRequested)
+            {
+                pickSongsRequested = false;
+                if (Platform.FolderPicker.Pick("曲のフォルダ（曲やジャンルのフォルダが入っている、いちばん外側のフォルダ）を選んでください") is string songs)
+                    SetSongsFolder(songs);
+                return;
+            }
             if (pickFolderRequested)
             {
                 pickFolderRequested = false;
@@ -651,17 +659,26 @@ namespace TakeTaikoSimulator.Overlays
 
             float y = ToScreenY(cursorY);
             float buttonWidth = (RightEdge - LabelX - 10) / 2f;
-            if (Gui.Button(new Rectangle(LabelX, y, buttonWidth, 40), "曲の一覧を更新") && !SongList.IsScanning)
+            bool songsChosen = ConfigManager.Game.SongsFolder.Trim().Length > 0;
+            FontManager.Draw(FitText((songsChosen ? "" : "（初期）") + SongList.SongsFolder, RightEdge - LabelX, 20), LabelX, y, 20,
+                SongList.FolderMissing ? ErrorColor : Gui.SubTextColor);
+            cursorY += 34;
+            if (SongList.FolderMissing) NoteRow("このフォルダが見つかりません。ドライブがつながっているか確かめるか、選び直してください");
+            y = ToScreenY(cursorY);
+            float thirdWidth = (RightEdge - LabelX - 20) / 3f;
+            if (Gui.Button(new Rectangle(LabelX, y, thirdWidth, 40), "曲のフォルダを選ぶ", 22)) pickSongsRequested = true;
+            if (Gui.Button(new Rectangle(LabelX + thirdWidth + 10, y, thirdWidth, 40), "場所を開く")) OpenSongsFolder();
+            if (Gui.Button(new Rectangle(LabelX + (thirdWidth + 10) * 2, y, thirdWidth, 40), "初期に戻す") && songsChosen) SetSongsFolder("");
+            cursorY += 52;
+            y = ToScreenY(cursorY);
+            if (Gui.Button(new Rectangle(LabelX, y, RightEdge - LabelX, 40), "曲の一覧を更新") && !SongList.IsScanning)
             {
                 SongList.StartScan();
                 ShowMessage("曲を読み込み直しています", SuccessColor);
             }
-            if (Gui.Button(new Rectangle(LabelX + buttonWidth + 10, y, buttonWidth, 40), "Songs フォルダを開く"))
-            {
-                OpenSongsFolder();
-            }
             cursorY += 52;
             NoteRow("※ 曲を入れたり消したりしたら［曲の一覧を更新］を押してください");
+            NoteRow("※ フォルダを変えても曲は移動しません。中のフォルダの並びが同じなら、王冠やスコアも残ります");
 
             // ----- プレイヤーデータの初期化 -----
             SubHeader("プレイヤーデータ");
@@ -766,12 +783,30 @@ namespace TakeTaikoSimulator.Overlays
             ShowMessage(inUse ? $"データ{slot} を初期化しました（エントリー画面に戻ります）" : $"データ{slot} を初期化しました", SuccessColor);
         }
 
-        // Songs フォルダをエクスプローラーで開く(無ければ作る)
+        // 曲のフォルダを変える（"" なら初期の場所）。すぐ保存して、曲を読み直す（［適用］は要らない）
+        private void SetSongsFolder(string folder)
+        {
+            if (InPlay) { ShowMessage("演奏中は曲のフォルダを変えられません", ErrorColor); return; }
+            if (SongList.IsScanning) { ShowMessage("曲を読み込んでいる途中です。終わってからもう一度押してください", ErrorColor); return; }
+            if (folder.Length > 0 && string.Equals(Path.TrimEndingDirectorySeparator(folder),
+                Path.TrimEndingDirectorySeparator(DataPaths.Data("Songs")), StringComparison.OrdinalIgnoreCase)) folder = "";
+            ConfigManager.Game.SongsFolder = folder;
+            // 全画面の設定で、あとから［適用］したときに前の場所へ戻らないように
+            if (draftGame != null) draftGame.SongsFolder = folder;
+            if (savedGame != null) savedGame.SongsFolder = folder;
+            ConfigManager.SaveGame();
+            SongList.StartScan();
+            ShowMessage(folder.Length > 0 && File.Exists(Path.Combine(folder, "box.def"))
+                ? "ジャンル1つ分のフォルダみたいです。ジャンルに分けて出すには、1つ上のフォルダを選んでください"
+                : "曲のフォルダを変えました。読み込み直しています", SuccessColor);
+        }
+
+        // 曲のフォルダをエクスプローラーで開く(初期の Songs フォルダは、無ければ作る)
         private static void OpenSongsFolder()
         {
             try
             {
-                Directory.CreateDirectory(SongList.SongsFolder);
+                if (!SongList.FolderMissing) Directory.CreateDirectory(SongList.SongsFolder);
                 Process.Start(new ProcessStartInfo { FileName = SongList.SongsFolder, UseShellExecute = true });
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)

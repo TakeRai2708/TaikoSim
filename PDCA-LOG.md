@@ -1368,3 +1368,26 @@
 | --- | --- |
 | ビルド | NOT RUN（この環境に dotnet が入れられない） |
 | Windows：おすすめにする → 各画面の位置、元に戻す → 前の値 | NOT RUN |
+
+### PDCA-20261222-03 — 曲のフォルダを指定できるようにする
+- 日時 (JST)：2026-12-22 / Claude Code / P2 / 実機確認待ち
+- 基点 / 作業ブランチ：master（`0028bb6`）／ `claude/songs-folder`
+
+**P**
+- たけらい「スキンと曲のフォルダなんだけど指定できるようにしたい。config.json 側でもパスを指定できるようにしてほしい」。
+- スキンは前から指定できた（設定の「スキン」、`Config/SkinConfig.json` の `SkinsFolder`）。曲だけ exe の横の `Songs` に決め打ちだった。
+
+**D**
+- `Config/GameConfig.json` に `SongsFolder`（空なら今までどおり）。設定の「曲」に、今の場所・［曲のフォルダを選ぶ］［場所を開く］［初期に戻す］。変えたらすぐ保存して、曲を読み直す。
+- 曲もスキンも、書き方は `DataPaths.Folder` にまとめた：exe から見た場所（`../Songs`）・`%USERPROFILE%`・前後の `"` も使える。
+- JSON に `D:\曲` とそのまま書くと、設定ファイルが壊れたことになって全部初期値に戻っていた → `SongsFolder`・`SkinsFolder` だけ、読む前に直す（`DataPaths.FixFolderText`）。
+- 指定したフォルダが無いときは、作らずに設定画面で赤く知らせる。記録はフォルダから見た場所で覚えているので、中の並びが同じなら残る。
+
+**C**
+
+| 検証項目 | 結果 |
+| --- | --- |
+| パスの書き方 8通り（同じ式を Python で実行） | PASS |
+| C# の文法（tree-sitter） | PASS |
+| ビルド | NOT RUN（この環境に dotnet が入れられない） |
+| Windows：選ぶ・初期に戻す・JSON に直接書く・ドライブを抜く・記録が残る | NOT RUN |

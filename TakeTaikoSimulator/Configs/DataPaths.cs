@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace TakeTaikoSimulator.Configs;
 
 public static class DataPaths
@@ -6,6 +8,30 @@ public static class DataPaths
     public static string AppFolder => AppContext.BaseDirectory;
     public static string Root => AppFolder;
     public static string Data(params string[] parts) => Path.Combine(new[] { Root }.Concat(parts).ToArray());
+
+    // 設定で指定したフォルダの場所（曲・スキン）。空なら exe の横の name フォルダ
+    //   "..\\Songs" のように書いたら exe のフォルダから見た場所。%USERPROFILE% なども使える。前後の " は取る（パスのコピーで付くため）
+    public static string Folder(string? setting, string name)
+    {
+        string text = (setting ?? "").Trim().Trim('"').Trim();
+        if (text.Length == 0) return Data(name);
+        try { return Path.GetFullPath(Environment.ExpandEnvironmentVariables(text), Root); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+        {
+            Console.WriteLine($"[データ] フォルダの指定 {text} を読めないので、いつもの {name} を使います: {ex.Message}");
+            return Data(name);
+        }
+    }
+
+    // 設定ファイルのフォルダの所に、エクスプローラーのパス（D:\曲\太鼓）をそのまま書いても読めるようにする
+    //   JSON の決まりでは \ を \\ と書かないといけない。そのまま読むと「壊れている」ことになって、設定が全部初期値に戻ってしまう
+    //   ゲームが書いた \\ や、日本語の \u66F2 の形はそのまま
+    internal static string FixFolderText(string json) => Regex.Replace(json, "(\"(?:SongsFolder|SkinsFolder)\"\\s*:\\s*\")([^\"\\r\\n]*)(\")", match =>
+    {
+        string value = match.Groups[2].Value;
+        bool typed = Regex.Matches(value, @"(\\+)(u[0-9a-fA-F]{4})?").Any(run => run.Groups[1].Length % 2 == 1 && !run.Groups[2].Success);
+        return match.Groups[1].Value + (typed ? value.Replace("\\", "\\\\") : value) + match.Groups[3].Value;
+    });
 
     private static readonly string[] LegacyFolders = ["Config", "Songs", "Skins", "Cache", "Logs", "Screenshots", "HitSounds"];
 
