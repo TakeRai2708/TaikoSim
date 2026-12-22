@@ -6,7 +6,7 @@
         public const string FileName = "SkinConfig.json";
 
         // スキンを入れてるフォルダの場所。空なら exe の横の Skins フォルダを使う
-        // 例: "D:\\TaikoSkins"
+        // 例: "D:\\TaikoSkins"（書き方は GameConfig.SongsFolder と同じ。DataPaths.Folder）
         public string SkinsFolder { get; set; } = "";
 
         // 使うスキンのフォルダ名。例: "A-Style"
@@ -15,11 +15,7 @@
         // 実際に使う Skins フォルダの場所を返す
         public string GetSkinsFolderPath()
         {
-            if (string.IsNullOrWhiteSpace(SkinsFolder))
-            {
-                return DataPaths.Data("Skins");
-            }
-            return SkinsFolder;
+            return DataPaths.Folder(SkinsFolder, "Skins");
         }
 
         // Skins フォルダの中にあるスキン(サブフォルダ)の名前一覧を返す
@@ -70,6 +66,7 @@
         // おかしな値を直す
         public void Fix()
         {
+            SkinsFolder ??= "";
             // exeの隣の Skins フォルダが無ければ作っておく
             if (string.IsNullOrWhiteSpace(SkinsFolder))
             {

@@ -164,7 +164,7 @@ namespace TakeTaikoSimulator.Configs
 
             try
             {
-                string json = File.ReadAllText(path);
+                string json = DataPaths.FixFolderText(File.ReadAllText(path));
                 T? loaded = JsonSerializer.Deserialize(json, info);
 
                 if (loaded == null)

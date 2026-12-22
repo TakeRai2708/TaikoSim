@@ -25,6 +25,11 @@ namespace TakeTaikoSimulator.Configs
     {
         public const string FileName = "GameConfig.json";
 
+        // 曲を入れてるフォルダの場所。空なら exe の横の Songs フォルダを使う（12/22 たけらい「スキンと曲のフォルダを指定できるようにしたい。json でも」）
+        //   例: "D:\\TaikoSongs"。設定の「曲」でも変えられる。書き方は DataPaths.Folder
+        //   記録（王冠・スコア・お気に入り）は、このフォルダから見た場所で覚えている。中の並びが同じなら、場所を変えても残る
+        public string SongsFolder { get; set; } = "";
+
         // 選べる解像度(TaikoNautsと同じ)
         public static readonly (int Width, int Height)[] Resolutions =
         {
@@ -190,6 +195,7 @@ namespace TakeTaikoSimulator.Configs
         {
             Fast ??= new();
             Fast.Fix();
+            SongsFolder ??= "";
             if (!Enum.IsDefined(RecordGroup)) RecordGroup = RecordGroup.OniAndUra;
             if (!Enum.IsDefined(GraphicsBackend)) GraphicsBackend = Graphics.GraphicsBackendType.OpenGL;
             if (!float.IsFinite(HiSpeed) || HiSpeed < 0f) HiSpeed = 0f;
