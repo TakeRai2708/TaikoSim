@@ -125,14 +125,16 @@ public static class PuchiChara
     // Config.json に位置が無いときの置き場所（1コマの まん中の X・下の Y・大きさ）
     //   どんちゃんの左に、体に少し重なって前に立つ（12/23 たけらい「大体は左側に立つよ」。本家ニジイロのスクショ2枚を測った：
     //   まん中は、どんちゃんの幅の 30% 左。背の高さは、どんちゃんの約 76%。足は、どんちゃんの足より少し上）
+    //   メニューのどんちゃんは正面を向いているので、顔にかぶらないように、顔のすぐ左に小さめに立たせる
+    //   （12/23 たけらいの段位選択のスクショ：顔は x 125〜275・足は y 930 くらい。ほかの画面は、どんちゃんの位置と大きさから計算）
     //   どんちゃんの場所は CharaPositionPreset（どんちゃん・かつちゃん）の値。どんちゃんを出さない画面は、前のまま
     private static (float CenterX, float Bottom, float Size) Place(string scene, int side) => scene switch
     {
         "ensoGame" => (162f, 277f, 170f),
-        "songSelect" or "entry" => (side == 0 ? 113f : 1598f, 915f, 210f),
-        "result" => (side == 0 ? 153f : 1633f, 897f, 158f),
-        "danSelect" => (108f, 924f, 210f),
-        "sideSelect" => (849f, 574f, 210f),
+        "songSelect" or "entry" => (side == 0 ? 66f : 1553f, 922f, 150f),
+        "result" => (side == 0 ? 112f : 1592f, 902f, 125f),
+        "danSelect" => (66f, 930f, 150f),
+        "sideSelect" => (795f, 576f, 150f),
         "localResult" => (552f + side * 960, 909f, 124f),
         _ => (side == 0 ? 412f : 1512f, 870f, 124f)
     };

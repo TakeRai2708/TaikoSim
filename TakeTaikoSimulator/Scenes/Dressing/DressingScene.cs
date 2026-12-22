@@ -288,7 +288,7 @@ public sealed class DressingScene : Scene
                 float scale = Math.Min(Layout.CharacterMaxScale, Math.Min(max.X / src.Width, max.Y / src.Height));
                 float w = src.Width * scale, h = src.Height * scale;
                 Raylib.DrawTexturePro(tex, src, new Rectangle(Layout.CharacterCenterX - w / 2, Layout.CharacterBottom - h, w, h), Vector2.Zero, 0, Color.White);
-                puchiPlace = (Layout.CharacterCenterX - w * Layout.PairPuchiLeft, h * Layout.PairPuchiSize);
+                puchiPlace = (Layout.CharacterCenterX - h * Layout.PairPuchiLeft, h * Layout.PairPuchiSize);
             }
             if (category == 1)
             {
