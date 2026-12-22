@@ -391,14 +391,18 @@ internal sealed partial class RoomPanel
         float part = leaveHold.Progress;
         if (part > 0f) Raylib.DrawRing(ring, 13, 18, -90f, -90f + 360f * part, 48, Gui.AccentColor);
         Gui.DrawCentered(text, new(area.X + 58, area.Y, area.Width - 70, area.Height), 20, Gui.TextColor);
-        if (action != RoomLeaveHold.Action.Leave) return;
-        var room = client;
+        if (action == RoomLeaveHold.Action.Leave) QueueLeave(client);
+    }
+
+    void QueueLeave(RoomClient room)
+    {
         Run(async () =>
         {
-            bots?.Stop();
             await room.Leave();
             return () =>
             {
+                // 通信失敗でルームに残った場合は同じ AUTO で演奏を続ける。
+                bots?.Stop();
                 connector!.Closed(room);
                 Outside();
                 if (connector.CanList) Refresh();
@@ -661,7 +665,7 @@ internal sealed partial class RoomPanel
             {
                 if (Gui.PrimaryButton(prompt, "もう一度受け取る", 32)) { receiveFor = ""; message = ""; }
             }
-            else if (songPath == null || openDifficulty || needScan || SongList.IsScanning)
+            else if (songPath == null || openDifficulty || SongList.ScanRequested || SongList.IsScanning)
                 Loading(songPath == null ? "曲を受け取っています…" : "曲を準備しています…", 960, 848);
             else if (GlowButton(prompt, "ドンで難易度を選ぶ")) openDifficulty = true;
         }

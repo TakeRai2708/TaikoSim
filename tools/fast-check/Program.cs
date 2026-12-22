@@ -1,3 +1,4 @@
+using System.Reflection;
 // 本体の Release ビルド後に dotnet run --project tools/fast-check -c Release
 using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Online;
@@ -132,7 +133,54 @@ void CheckOnline(Scene scene, string property, object context)
 CheckOnline(new SongSelectScene(), "Sharing", lobby);
 CheckOnline(new SongSelectScene(), "Duel", duel);
 CheckOnline(new PlayScene(""), "Room", duel);
-CheckOnline(new PlayScene(""), "Match", match);
+const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+var early = new PlayScene("");
+CheckOnline(early, "Match", match);
+early.Exit();
+Check((bool)match.GetType().GetField("leaving", hidden)!.GetValue(match)!, "最初の Update 前の退出でも中断を通知");
+
+Type OnlineType(string name) => assembly.GetType("TakeTaikoSimulator.Online." + name, true)!;
+var panelType = OnlineType("RoomPanel");
+var panel = Activator.CreateInstance(panelType)!;
+var transport = (DelayedTransport)DispatchProxy.Create(OnlineType("IRoomTransport"), typeof(DelayedTransport));
+var client = Activator.CreateInstance(OnlineType("RoomClient"), transport)!;
+var runner = Activator.CreateInstance(OnlineType("BotRunner"), client, "test")!;
+panelType.GetField("bots", hidden)!.SetValue(panel, runner);
+panelType.GetMethod("QueueLeave", hidden)!.Invoke(panel, [client]);
+var queue = (Queue<Func<Task<Action>>>)panelType.GetField("queued", hidden)!.GetValue(panel)!;
+try { queue.Dequeue()().GetAwaiter().GetResult(); throw new Exception("通信失敗の再現"); }
+catch (HttpRequestException) { }
+Check(!(bool)runner.GetType().GetField("stopped", hidden)!.GetValue(runner)!, "解散要求の通信失敗で AUTO は停止しない");
+
+var oldRoot = game.SongsFolder;
+var transfer = Directory.CreateTempSubdirectory("taiko-receive-");
+try
+{
+    var tja = Path.Combine(transfer.FullName, "src.tja");
+    File.WriteAllText(tja, "TITLE:Test\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
+    File.WriteAllBytes(Path.Combine(transfer.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
+    var shared = OnlineType("SharedSong");
+    var pack = (byte[])shared.GetMethod("Pack")!.Invoke(null, [tja, "アニメ"])!;
+    var hash = shared.GetMethod("Hash")!.Invoke(null, [pack]);
+    var info = shared.GetMethod("Describe")!.Invoke(null, [pack]);
+    var root = Directory.CreateDirectory(Path.Combine(transfer.FullName, "Songs")).FullName;
+    var receive = (Task<string?>)panelType.GetMethod("Receive", BindingFlags.NonPublic | BindingFlags.Static)!
+        .Invoke(null, [client, hash, info, root, Array.Empty<string>()])!;
+    panelType.GetField("receiving", hidden)!.SetValue(panel, receive);
+    panelType.GetMethod("Outside", hidden)!.Invoke(panel, null);
+    game.SongsFolder = root;
+    SongList.StartScan();
+    transport.Download.SetResult(pack);
+    Check(File.Exists(receive.GetAwaiter().GetResult()) &&
+        (bool)typeof(SongList).GetProperty("ScanRequested", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!,
+        "退出後に受信が完了しても曲を保存して一覧の再読み込みを予約");
+    Check(SpinWait.SpinUntil(() =>
+    {
+        SongList.Update();
+        return !SongList.IsScanning && SongList.Categories.Any(c => c.Songs.Any(s => s.TjaPath == receive.Result));
+    }, 5000), "一覧の読み込み中でも受信した曲が選曲一覧に入る");
+}
+finally { game.SongsFolder = oldRoot; transfer.Delete(true); }
 CheckOnline(new ResultScene(new PlayResultData(), true, ""), "Online", match);
 
 var online = new Probe { Online = true };
@@ -180,4 +228,15 @@ sealed class Probe : Scene
     public override void Enter() => Entries++;
     public override void Exit() => Exits++;
     public override void Draw() { }
+}
+
+public class DelayedTransport : DispatchProxy
+{
+    public readonly TaskCompletionSource<byte[]> Download = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => args?[0] switch
+    {
+        "leave" => Task.FromException<byte[]>(new HttpRequestException("通信失敗")),
+        "download" => Download.Task,
+        _ => throw new InvalidOperationException(method?.Name)
+    };
 }

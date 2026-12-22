@@ -1775,3 +1775,11 @@
 - Do　オンライン入口からルーム、選曲、1対1・協力演奏、結果まで全8項目を一時停止。ルーム画面では Esc または右上のボタンを1.5秒長押しでホストは解散、参加者は退出。チャット、IME変換、AUTO選択、設定、フォーカス喪失時は長押しを中断する。
 - Check PASS　Linux .NET 10 Release（EOS SDK 無効、既存警告3件）。fast-check 51件、record-check 82件、room-check 22項目（ローカル HTTP、直接呼び出し、模擬パケット）、git diff --check。
 - Check NOT RUN / Act　Windows で進捗の輪、短押し時の準備取り消し、EOS 実機2台でホスト解散・参加者退出、通常モードへ戻った後の設定を確認する。
+
+### PDCA-20261222-25　オンラインの中断・受信後の再読み込み・解散失敗
+
+- Plan　Codex、claude/online-ui-v2 11771c2、master 0028bb6。レビューの3件を直し、途中退出時の通信と保存済みの曲を守る。
+- Do　演奏の最初の更新前もルームの試合を参照し、中断と二度押しの判定を行う。受信側から SongList へ再読み込みを予約し、読み込み中の予約は次回にまとめる。解散操作では成功後に AUTO を停止する。ルーム消滅時の停止は維持。
+- Check PASS　Linux .NET 10 Debug・Release（EOS SDK 無効、既存警告各3件）。fast-check 55項目。追加4項目は初回更新前の Exit、解散の通信失敗、退出後の遅延受信、読み込み中の曲一覧への反映。room-check 22項目と duel-check はローカルの通信回帰確認。git diff --check。
+- Check NOT RUN　Windows 実機、EOS 実通信。
+- Act　次回は Windows 2台でロード直後の Esc、配布中の退出、解散失敗後の AUTO の得点を確認する。

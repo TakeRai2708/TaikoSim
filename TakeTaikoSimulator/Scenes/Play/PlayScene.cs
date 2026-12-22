@@ -562,7 +562,8 @@ namespace TakeTaikoSimulator.Scenes
         // 画面から出るとき：曲と効果音を片付ける
         public override void Exit()
         {
-            if (!sentResult) online?.Leave();
+            // 最初の Update より前に Esc で戻っても、ロード中から動いているルームに中断を送る。
+            if (!sentResult) (online ?? Match)?.Leave();
             CharaBaker.Paused = false;
             // 演奏画面から離れたら必ずWindowsフックを解除する。
             windowsInput.Dispose();
@@ -1872,7 +1873,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (!IsOnline && HandlePauseBack()) return;
             // オンラインで始まったあとは、2秒以内にもう一度 Esc で退出（開始前はすぐ戻る）
-            if (IsOnline && online is { Started: true } && Environment.TickCount64 > escArmedUntil)
+            if (IsOnline && (online ?? Match) is { Started: true } && Environment.TickCount64 > escArmedUntil)
             {
                 escArmedUntil = Environment.TickCount64 + EscConfirmMs;
                 return;

@@ -243,11 +243,20 @@ namespace TakeTaikoSimulator.Charts
             Task.Run(ScanInBackground);
         }
 
+        // 受信後にルームを離れても、保存した曲を一覧に反映する。読み込み中の依頼は次の周回にまとめる。
+        private static int scanRequested;
+        internal static void RequestScan() => Interlocked.Exchange(ref scanRequested, 1);
+        internal static bool ScanRequested => Volatile.Read(ref scanRequested) != 0;
+
         // 毎フレーム呼ぶ(Game から)。裏の読み込みが終わっていたら、新しい一覧に入れ替える
         // 入れ替えはここ(メインの流れ)でだけやるので、画面を描いている途中で一覧が変わることはない
         public static void Update()
         {
-            if (!IsScanning) return;
+            if (!IsScanning)
+            {
+                if (ScanRequested && Interlocked.Exchange(ref scanRequested, 0) != 0) StartScan();
+                return;
+            }
 
             ScanResult? result = Volatile.Read(ref finished);
             if (result == null) return; // まだ読んでいる

@@ -52,8 +52,6 @@ internal sealed partial class RoomPanel
     bool readyOk;
     // いつもの難易度の画面を開くか（戻ってきたら false。「難易度を選ぶ」かドンでもう一度開く）
     bool openDifficulty;
-    // 受け取った曲を、曲の一覧に入れるための読み直しがまだか
-    bool needScan;
     public RoomSong? Choosing { get; private set; }
     public void ClearChoosing() => Choosing = null;
     public bool IsPreparing(string match) => matchState == "gathering" && matchId == match;
@@ -303,9 +301,10 @@ internal sealed partial class RoomPanel
             byte[] data = await room.Download(hash);
             if (!SharedSong.Describe(data).SequenceEqual(info)) throw new InvalidDataException();
             SharedSong.Save(root, library, data, hash);
-            path = Local();
         }
-        return path;
+        // 退出や選曲変更で画面が結果を待たなくなっても、保存した曲を一覧に入れる。
+        SongList.RequestScan();
+        return path ?? Local();
     }
 
     void UpdateReceive()
@@ -313,26 +312,21 @@ internal sealed partial class RoomPanel
         if (receiving is { IsCompleted: true } done)
         {
             receiving = null;
-            try
+            if (receiveFor == digest)
             {
-                string? path = done.GetAwaiter().GetResult();
-                if (receiveFor == digest && path != null)
-                {
-                    (songFor, songPath, needScan) = (digest, path, true);
-                }
-                else if (receiveFor == digest) message = "受け取った曲を読めませんでした";
-            }
-            catch (Exception)
-            {
-                // 受け取っている間に曲が変わったときは、新しい曲を受け取り直す
-                if (receiveFor == digest) message = "曲を受け取れませんでした";
+                if (done.GetAwaiter().GetResult() is string path) (songFor, songPath) = (digest, path);
+                else message = "曲を受け取れませんでした";
             }
         }
         if (receiving == null && Member && matchState == "gathering" && songPath == null && songFor == digest
             && receiveFor != digest && offer.Length == 4)
         {
             var (room, hash, info, root, library) = (client!, receiveFor = digest, offer, SongList.SongsFolder, Library());
-            receiving = Task.Run(() => Receive(room, hash, info, root, library));
+            receiving = Task.Run(async () =>
+            {
+                try { return await Receive(room, hash, info, root, library); }
+                catch (Exception) { return null; } // 退出後も受信失敗をここで回収する
+            });
         }
     }
 
@@ -362,7 +356,6 @@ internal sealed partial class RoomPanel
 
     void UpdateMatchInput(bool keys)
     {
-        if (needScan && !SongList.IsScanning) { SongList.StartScan(); needScan = false; }
         if (!keys || !Open || page != Page.Inside || matchState != "gathering" || songPath == null || chatting || offering) return;
         bool don = InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter);
         if (readyCourse >= 0)
@@ -372,7 +365,7 @@ internal sealed partial class RoomPanel
         }
         if (don) openDifficulty = true;
         // 受け取ったばかりの曲は、一覧の読み直しが終わってから
-        if (!openDifficulty || Busy || needScan || SongList.IsScanning) return;
+        if (!openDifficulty || Busy || SongList.ScanRequested || SongList.IsScanning) return;
         openDifficulty = false;
         if (FindSong(songPath) is var (song, category))
         {
