@@ -5,6 +5,9 @@ using TakeTaikoSimulator.UI;
 
 namespace TakeTaikoSimulator.Scenes
 {
+    // 読み込み画面の曲名の板を、box.def の色の板とスキンの難易度の札にするとき（オンライン。12/22 たけらい「それはロード画面も？」）
+    public sealed record LoadingBoard(Charts.SongCategory Category, Charts.CourseType Course, int Level);
+
     // 難易度を決めてから演奏が始まるまでの「曲の読み込み画面」(スキンの Image/03.SongLoading/)
     //
     // TaikøNauts の動画(10/29 の A.mp4。82.4〜87.9秒)を 1/60 秒ずつ測った値：
@@ -69,6 +72,7 @@ namespace TakeTaikoSimulator.Scenes
         private static Scene? target;      // 演奏画面
         private static bool requested;     // 画面の切り替えを頼んだか
         private static string title = "", subtitle = "";
+        private static LoadingBoard? board;   // null なら、いつもの板（Plate.png）
 
         // 選曲画面を操作させない・演奏画面を止めておく間(幕が開き始めたら、演奏画面は動く)
         public static bool IsBlocking => phase is Phase.Wait or Phase.Close or Phase.In or Phase.Show or Phase.Out;
@@ -77,8 +81,9 @@ namespace TakeTaikoSimulator.Scenes
         // 先に画像を読んでおく(選曲画面に入ったとき。決めた瞬間に止まらないように)
         public static void Preload() => MenuSkin.Preload(Folder, Images);
 
-        public static void Start(Scene scene, string songTitle, string songSubtitle, float? wait = null)
+        public static void Start(Scene scene, string songTitle, string songSubtitle, float? wait = null, LoadingBoard? songBoard = null)
         {
+            board = songBoard;
             waitSeconds = wait ?? WaitSeconds;
             target = scene;
             title = songTitle;
@@ -251,27 +256,49 @@ namespace TakeTaikoSimulator.Scenes
             float w = (tex?.Width ?? 1600) * PlateScale * sx;
             float h = (tex?.Height ?? 270) * PlateScale * sy;
             Rectangle dest = new Rectangle(960f - w / 2f, PlateCenterY - h / 2f, w, h);
-            if (tex is Texture2D t)
+            if (board != null) DrawBoard(board, dest, alpha);
+            else if (tex is Texture2D t)
                 Raylib.DrawTexturePro(t, new Rectangle(0, 0, t.Width, t.Height), dest, Vector2.Zero, 0f, MenuSkin.White(alpha));
             else
                 Raylib.DrawRectangleRec(dest, MenuDraw.Fade(new Color(248, 240, 244, 255), alpha * 0.8f));
 
             if (!text) return;
+            // 難易度の札があるときは、残りの右側の真ん中に曲名を書く
+            float centerX = 960f, maxWidth = TitleMaxWidth;
+            if (board != null)
+            {
+                SongSelectScene.DrawChip(board.Course, board.Level, new Rectangle(292f, PlateCenterY - 53.75f, 220f, 107.5f), 1f);
+                (centerX, maxWidth) = (1076f, 1060f);
+            }
             // 曲名(白い字に黒い縁。長いときは縮める)
             //   11/14 たけらい：曲名・サブタイトルはスキンのメインのフォント（細かい字のフォントは曲数・ジャンルなどの方）
             //   縁は真っ黒で 7px（録画 2026-11-11 23-44-20.mp4 106秒 の縁こみの高さ 356〜429、真ん中 x 960）。サブタイトルは真っ黒（縁なし）
             float size = TitleSize;
             Vector2 m = FontManager.MeasureSkinMain(title, size);
-            if (m.X > TitleMaxWidth) { size *= TitleMaxWidth / m.X; m = FontManager.MeasureSkinMain(title, size); }
+            if (m.X > maxWidth) { size *= maxWidth / m.X; m = FontManager.MeasureSkinMain(title, size); }
             // 12/21 たけらい「（輪郭の太さを演奏と同じに）ロードの時も」：演奏画面と同じ 6px にする（前は縁こみの録画に合わせた 8px）
             float outline = Math.Min(PlayTitleOutline, DynamicFont.MaxOutline(size));
-            FontManager.DrawSkinMainOutlined(title, 960f - m.X / 2f, TitleCenterY - m.Y / 2f, size, Color.White, Color.Black, outline);
+            FontManager.DrawSkinMainOutlined(title, centerX - m.X / 2f, TitleCenterY - m.Y / 2f, size, Color.White, Color.Black, outline);
 
             if (subtitle.Length == 0) return;
             float subSize = SubtitleSize;
             Vector2 sm = FontManager.MeasureSkinMain(subtitle, subSize);
-            if (sm.X > TitleMaxWidth) { subSize *= TitleMaxWidth / sm.X; sm = FontManager.MeasureSkinMain(subtitle, subSize); }
-            FontManager.DrawSkinMain(subtitle, 960f - sm.X / 2f, SubtitleCenterY - sm.Y / 2f, subSize, Color.Black);
+            if (sm.X > maxWidth) { subSize *= maxWidth / sm.X; sm = FontManager.MeasureSkinMain(subtitle, subSize); }
+            // 色の付いた板では黒い字が読みにくいので、曲名と同じ白い字に黒い縁
+            if (board != null)
+                FontManager.DrawSkinMainOutlined(subtitle, centerX - sm.X / 2f, SubtitleCenterY - sm.Y / 2f, subSize, Color.White, Color.Black, Math.Min(4f, DynamicFont.MaxOutline(subSize)));
+            else FontManager.DrawSkinMain(subtitle, centerX - sm.X / 2f, SubtitleCenterY - sm.Y / 2f, subSize, Color.Black);
+        }
+
+        // box.def の色の板（選曲画面と同じ絵を、板の大きさに伸ばす）
+        private static void DrawBoard(LoadingBoard b, Rectangle dest, float alpha)
+        {
+            if (SongSelectScene.GenreBar(SongSelectScene.CategoryBarType(b.Category), b.Category.Color) is Texture2D bar)
+                Raylib.DrawTextureNPatch(bar, new NPatchInfo
+                {
+                    Source = new(0, 0, bar.Width, bar.Height), Left = 40, Top = 40, Right = 40, Bottom = 40, Layout = NPatchLayout.NinePatch,
+                }, dest, Vector2.Zero, 0f, MenuSkin.White(alpha));
+            else SmoothShapes.Rectangle(dest, 24f, MenuDraw.Fade(b.Category.Color, alpha));
         }
     }
 }

@@ -79,7 +79,8 @@ internal sealed partial class RoomPanel
     static readonly BotLevel[] BotLevels = [BotLevel.Expert, BotLevel.Middle, BotLevel.Beginner, BotLevel.Novice];
 
     // 演奏を始める（OnlineScene が受け取って演奏画面へ）
-    public (string Path, int Course, string Match, string Title)? Launch { get; private set; }
+    //   Song は、曲の一覧にあるその曲（まだ一覧に無ければ null。そのときは Title を使う）
+    public (string Path, int Course, string Match, string Title, SongEntry? Song, SongCategory Category)? Launch { get; private set; }
     public void ClearLaunch() => Launch = null;
 
     static string[] Library() => SongList.Categories.SelectMany(c => c.Songs).Select(s => s.TjaPath).ToArray();
@@ -113,7 +114,9 @@ internal sealed partial class RoomPanel
         {
             launched = matchId;
             if (botsFor == matchId) bots?.Start();
-            Launch = (songPath, readyCourse, matchId, offer.Length == 4 ? offer[3] : "");
+            var (genre, title) = OfferName();
+            SongCategory category = Box(genre);   // boxSong もここで決まる
+            Launch = (songPath, readyCourse, matchId, title, boxSong, category);
         }
     }
 

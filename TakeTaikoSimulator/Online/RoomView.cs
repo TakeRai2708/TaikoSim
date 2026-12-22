@@ -18,8 +18,8 @@ namespace TakeTaikoSimulator.Online;
 //   ・ネームプレートもスキンの絵（NamePlate）
 internal sealed partial class RoomPanel
 {
-    // ルームにいる人（No：入った順の番号。Course：選んだ難易度。まだなら -1）
-    sealed record RoomMember(int No, bool Host, bool Me, int Course, bool Ok, NamePlateConfig Plate);
+    // ルームにいる人（No：入った順の番号。Picker：曲を選べる人。Course：選んだ難易度。まだなら -1）
+    sealed record RoomMember(int No, bool Host, bool Picker, bool Me, int Course, bool Ok, NamePlateConfig Plate);
     // チャットの1つ（Notice：「入りました」などのお知らせ）
     sealed record ChatLine(bool Notice, bool Me, string Name, List<string> Lines);
 
@@ -64,7 +64,7 @@ internal sealed partial class RoomPanel
             if (!named) plate.Name = "参加中…";
             // 相手のプレートを、自分のスキンに持っていないときは「おまかせ」のプレート
             if (!NamePlate.Exists(plate.NamePlateId)) plate.NamePlateId = "";
-            return new RoomMember(int.TryParse(p[1], out int no) ? no : 0, p[2].Contains('H'), p[2].Contains('Y'),
+            return new RoomMember(int.TryParse(p[1], out int no) ? no : 0, p[2].Contains('H'), p[2].Contains('P'), p[2].Contains('Y'),
                 int.TryParse(p[3], out int course) ? course : -1, p[4] == "1", plate);
         }).ToArray();
         foreach (var member in members) joinedAt.TryAdd(member.No, Raylib.GetTime());
@@ -391,7 +391,7 @@ internal sealed partial class RoomPanel
         bool again = matchState == "finished" && offer.Length == 4;
         FontManager.Draw(again ? "さっきの曲" : "つぎの曲", 104, 206, 26, Gui.SubTextColor);
         DrawPlayStyle(new(834, 196, 392, 48));
-        string picker = members.FirstOrDefault(m => m.Host)?.Plate.Name ?? "ホスト";
+        string picker = members.FirstOrDefault(m => m.Picker)?.Plate.Name ?? "ホスト";
 
         if (offering) Loading("曲を配っています…", middle, 350);
         else if (again)
@@ -461,19 +461,24 @@ internal sealed partial class RoomPanel
         return 1f + 2.7f * u * u * u + 1.7f * u * u;
     }
 
-    // プレイヤーの1マス：ネームプレートと、選曲担当の札
+    // 「ホスト」（ふちだけの札）と「選曲担当」（色の付いた札）。どちらでもなければ何も描かず false
+    static bool Roles(RoomMember member, float x, float y, float height)
+    {
+        if (member.Host) x = Pill("ホスト", x, y, height, false);
+        if (member.Picker) Pill("選曲担当", x, y, height, true);
+        return member.Host || member.Picker;
+    }
+
+    // プレイヤーの1マス：ネームプレートと、ホスト・選曲担当の札
     void DrawSeat(Rectangle slot, RoomMember member)
     {
         slot.Y += 44f * (1f - JoinMotion(member));
         SmoothShapes.Rectangle(slot, 26, Gui.BoxColor);
         SmoothShapes.Border(slot, 26, member.Me ? 3f : 1.5f, member.Me ? Gui.AccentColor : Gui.BorderColor);
         NamePlate.Draw(PlayerDataStore.GuestSlot, 0, slot.X + 6, slot.Y + 22, 0.8f, 1f, member.Plate);
-        if (!member.Host)
-        {
+        if (!Roles(member, slot.X + 18, slot.Y + 106, 30))
             FontManager.Draw(member.Me ? "あなた" : "参加中", slot.X + 24, slot.Y + 110, 22, Gui.SubTextColor);
-            return;
-        }
-        Pill("選曲担当", slot.X + 20, slot.Y + 104, 34, true);
+        if (!member.Picker) return;
         // 点滅する丸：外へ広がりながら消える輪
         Vector2 at = new(slot.X + slot.Width - 34, slot.Y + 121);
         float wave = (float)(Raylib.GetTime() % 1.6 / 1.6);
@@ -482,21 +487,25 @@ internal sealed partial class RoomPanel
     }
 
     // 準備の画面の1行：ネームプレート・選んだ難易度（スキンの札）・準備のようす
-    void DrawReady(int index, NamePlateConfig plate, bool me, int course, bool ok)
+    //   member は、AUTO のとき null。ホスト・選曲担当の札は、右はしの準備のようすの上に出す
+    void DrawReady(int index, RoomMember? member, NamePlateConfig plate, int course, bool ok)
     {
+        bool me = member?.Me == true;
         Rectangle area = new(260 + index % 2 * 708, 470 + index / 2 * 92, 692, 82);
         if (ok) Gui.Glow(area, 20, Gui.AccentColor, 0.3f);
         SmoothShapes.Rectangle(area, 20, Gui.BoxColor);
         SmoothShapes.Border(area, 20, me || ok ? 2.5f : 1.5f, me || ok ? Gui.AccentColor : Gui.BorderColor);
         NamePlate.Draw(PlayerDataStore.GuestSlot, 0, area.X + 14, area.Y + 7, 0.85f, 1f, plate);
+        bool roles = member != null && Roles(member, area.X + 494, area.Y + 8, 26);
+        float stateY = roles ? area.Y + 32 : area.Y, stateHeight = roles ? 48 : area.Height;
         if (course < 0)
         {
-            Gui.DrawCentered("曲・難易度を選んでいます…", new(area.X + 316, area.Y, 362, area.Height), 23, Gui.MutedTextColor);
+            Gui.DrawCentered("曲・難易度を選んでいます…", new(area.X + 316, stateY, 362, stateHeight), 23, Gui.MutedTextColor);
             return;
         }
         if (boxSong != null) SongSelectScene.DrawChip((CourseType)course, LevelOf(course), new(area.X + 330, area.Y + 7, 139, 68), 1f);
         else Gui.DrawCentered(Chart.GetCourseName((CourseType)course), new(area.X + 330, area.Y, 139, area.Height), 24, SongSelectScene.CourseColor((CourseType)course));
-        Gui.DrawCentered(ok ? "準備OK！" : "準備中…", new(area.X + 484, area.Y, 194, area.Height), 28, ok ? UiTheme.P.Success : Gui.SubTextColor);
+        Gui.DrawCentered(ok ? "準備OK！" : "準備中…", new(area.X + 484, stateY, 194, stateHeight), 28, ok ? UiTheme.P.Success : Gui.SubTextColor);
     }
 
     // 曲が決まってから演奏が始まるまで：曲を受け取る → 難易度（SongSelectScene）→ 準備OK
@@ -523,9 +532,9 @@ internal sealed partial class RoomPanel
         else if (room.Host && !readyOk && members.Length + autos.Length < RoomCore.MaxMembers) DrawAddBot(room);
 
         int index = 0;
-        foreach (var member in members.Take(RoomCore.MaxMembers)) DrawReady(index++, member.Plate, member.Me, member.Course, member.Ok);
+        foreach (var member in members.Take(RoomCore.MaxMembers)) DrawReady(index++, member, member.Plate, member.Course, member.Ok);
         foreach (var p in autos.Take(RoomCore.MaxMembers - index))
-            DrawReady(index++, new NamePlateConfig { Name = p[0] }, false, int.TryParse(p[1], out int c) ? c : 0, p[2] == "1");
+            DrawReady(index++, null, new NamePlateConfig { Name = p[0] }, int.TryParse(p[1], out int c) ? c : 0, p[2] == "1");
 
         // 次にすること
         Rectangle prompt = new(610, 854, 700, 74);

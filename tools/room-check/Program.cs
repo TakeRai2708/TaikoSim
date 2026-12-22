@@ -198,7 +198,7 @@ foreach (var (label, Client) in transports)
             .Select(l => l.Split('\t')).Where(p => p[0] == kind).ToArray();
         var rows = await Rows(a, "M");
         Check(rows.Length == 3 && rows.All(r => r.Length == 11));
-        Check(rows[0][2] == "H" && rows[0][5] == "ホスト" && rows[0][7] == "七段" && rows[1][2] == "Y" && rows[1][3] == "-1");
+        Check(rows[0][2] == "HP" && rows[0][5] == "ホスト" && rows[0][7] == "七段" && rows[1][2] == "Y" && rows[1][3] == "-1");
         await a.Chat("よろしく");
         var talk = await Rows(a, "C");
         Check(talk.Length == 3 && talk.All(r => r.Length == 5) && talk[0][2] == "S" && talk[2][2] == "Y" && talk[2][4] == "よろしく");

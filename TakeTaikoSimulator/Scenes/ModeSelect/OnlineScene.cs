@@ -34,22 +34,23 @@ internal sealed class OnlineScene : Scene
     {
         panel.Update();
         // みんなで演奏が始まった：その難易度で演奏画面へ（終わったら、このルームの画面に戻る）
-        if (panel.Launch is var (path, course, match, title) && panel.Client is { } client)
+        if (panel.Launch is var (path, course, match, title, song, category) && panel.Client is { } client)
         {
             panel.ClearLaunch();
             active = new RoomMatch(client, match, () => this);
             away = true;
             MenuSounds.Don();
-            // title は「ジャンル　曲名」。読み込み画面には曲名だけを出す（12/21）
-            SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active }, title.Split('　', 2)[^1], "");
+            // 曲名は、選曲画面と同じもの（TITLEJA が優先）。板は box.def の色、難易度はスキンの札（12/22）
+            SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active }, song?.Title ?? title, song?.Subtitle ?? "",
+                board: new LoadingBoard(category, (CourseType)course, song?.Courses.Find(c => (int)c.Type == course).Level ?? 0));
             return;
         }
         // 曲の準備ができた：いつもの難易度の画面へ
-        if (panel.Choosing is { } song)
+        if (panel.Choosing is { } choosing)
         {
             panel.ClearChoosing();
             away = true;
-            SceneManager.Simple(new SongSelectScene(returningFromDifficulty: true) { Sharing = this, RoomSong = song });
+            SceneManager.Simple(new SongSelectScene(returningFromDifficulty: true) { Sharing = this, RoomSong = choosing });
             return;
         }
         if (panel.Open) return;

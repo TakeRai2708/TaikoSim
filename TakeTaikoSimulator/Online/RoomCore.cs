@@ -267,14 +267,15 @@ internal sealed class RoomCore
 
     static string PlateName(string plate) => plate.Split('\t', 2)[0];
 
-    // ルームにいる人（入った順。12/22）：「M〈タブ〉番号〈タブ〉印（H＝ホスト・Y＝自分）〈タブ〉選んだ難易度（まだなら -1）〈タブ〉準備OKか〈タブ〉ネームプレートの6つ」
+    // ルームにいる人（入った順。12/22）：「M〈タブ〉番号〈タブ〉印（H＝ホスト・P＝選曲担当・Y＝自分）〈タブ〉選んだ難易度（まだなら -1）〈タブ〉準備OKか〈タブ〉ネームプレートの6つ」
+    //   今は、選曲担当はいつもホスト（交代できるようにするときは、ここの P を付ける人を変える）
     //   区切りは10こ。参加者の行（3こ）・チャットの行（4こ）とは数でも見分けられる
     static string MemberLines(Room room, string key) => string.Concat(room.Members.Keys.OrderBy(k => room.Order[k]).Select(k =>
     {
         Player? player = null;
         if (room.Match is { State: "gathering" } m) m.Players.TryGetValue(k, out player);
         string plate = room.Plates.TryGetValue(k, out string? p) ? p : "\t\t\t0\t\t0";
-        return $"\nM\t{room.Order[k]}\t{(k == room.Host ? "H" : "")}{(k == key ? "Y" : "")}\t{player?.Course ?? -1}\t{(player?.Ok == true ? 1 : 0)}\t{plate}";
+        return $"\nM\t{room.Order[k]}\t{(k == room.Host ? "HP" : "")}{(k == key ? "Y" : "")}\t{player?.Course ?? -1}\t{(player?.Ok == true ? 1 : 0)}\t{plate}";
     }));
 
     // チャット（まだ受け取っていないものだけ。12/22）：「C〈タブ〉番号〈タブ〉印（Y＝自分・S＝お知らせ）〈タブ〉名前〈タブ〉文」
