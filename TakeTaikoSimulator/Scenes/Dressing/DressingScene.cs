@@ -274,18 +274,26 @@ public sealed class DressingScene : Scene
             string title = $"{side + 1}P  {Current.Plate.Name}";
             FontManager.Draw(title, Layout.PreviewTitle.X, Layout.PreviewTitle.Y, 36 * Math.Min(1, 910 / Math.Max(1, FontManager.Measure(title, 36).X)), Gui.TextColor);
             NamePlate.Draw(Slot, side, Layout.PlatePosition.X, Layout.PlatePosition.Y, preview: Current.Plate);
-            string? rel = category == 0 && characters.Length > 0 ? "Image/99.Common/Chara/" + characters[cursor] + "/songselect_loop/0.png" : null;
+            // ぷちキャラのタブでは、今選んでいるどんちゃんと並べる。「なし」のときは、どんちゃんだけをまん中に
+            string? chara = characters.Length == 0 || category > 1 ? null : category == 0 ? characters[cursor]
+                : CosmeticCatalog.Choose(characters, Current.Appearance.DonchanId, Current.Appearance.DonchanType);
+            bool pair = category == 1 && Current.Appearance.IsUsePuchiChara && puchi.Length > 0;
+            float puchiX = Layout.CharacterCenterX;
+            string? rel = chara == null ? null : "Image/99.Common/Chara/" + chara + "/songselect_loop/0.png";
             if (rel != null && SkinManager.GetTexture(rel) is Texture2D tex)
             {
                 // 見えている部分だけを、ネームプレートの真上に（LayoutAdjustments.Dressing）
                 Rectangle src = VisibleArea(rel, tex);
-                float scale = Math.Min(Layout.CharacterMaxScale, Math.Min(Layout.CharacterMaxSize.X / src.Width, Layout.CharacterMaxSize.Y / src.Height));
+                Vector2 max = pair ? Layout.PairMaxSize : Layout.CharacterMaxSize;
+                float scale = Math.Min(Layout.CharacterMaxScale, Math.Min(max.X / src.Width, max.Y / src.Height));
                 float w = src.Width * scale, h = src.Height * scale;
-                Raylib.DrawTexturePro(tex, src, new Rectangle(Layout.CharacterCenterX - w / 2, Layout.CharacterBottom - h, w, h), Vector2.Zero, 0, Color.White);
+                float centerX = Layout.CharacterCenterX - (pair ? Layout.PairPuchiWidth / 2 : 0);
+                Raylib.DrawTexturePro(tex, src, new Rectangle(centerX - w / 2, Layout.CharacterBottom - h, w, h), Vector2.Zero, 0, Color.White);
+                puchiX = centerX + (w + Layout.PairPuchiWidth) / 2;
             }
             if (category == 1)
             {
-                PuchiChara.DrawAppearance(Current.Appearance, side, "preview");
+                PuchiChara.DrawAppearance(Current.Appearance, side, "preview", previewCenterX: puchiX);
                 FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選べます" : "上下で試着　ドン・Enterで適用", 890, 570, 28, Gui.SubTextColor);
             }
             if (category == 3)

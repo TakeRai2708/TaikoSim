@@ -70,7 +70,7 @@ public static class PuchiChara
     }
 
     internal static void DrawAppearance(PlayerAppearanceConfig cfg, int side, string scene,
-        double? beat = null, bool goGo = false, float reaction = 0)
+        double? beat = null, bool goGo = false, float reaction = 0, float? previewCenterX = null)
     {
         if (!cfg.IsUsePuchiChara || SkinManager.SystemSkin || SkinManager.CurrentPath == null) return;
         if (generation != SkinManager.Generation) { assets.Clear(); generation = SkinManager.Generation; }
@@ -104,7 +104,7 @@ public static class PuchiChara
         float scale = scene == "preview" ? 184 / Math.Max(width, height) :
             layout.Scale > 0 ? layout.Scale : Math.Min(1, size / Math.Max(width, height));
         float w = width * scale, h = height * scale;
-        float x = scene == "preview" ? LayoutAdjustments.Dressing.CharacterCenterX - w / 2 : layout.X;
+        float x = scene == "preview" ? (previewCenterX ?? LayoutAdjustments.Dressing.CharacterCenterX) - w / 2 : layout.X;
         float y = scene == "preview" ? LayoutAdjustments.Dressing.CharacterBottom - h : float.IsNaN(layout.Y) ? 870 - h : layout.Y;
 
         // 足元を軸にする。演奏中は譜面の時計を使うので一時停止・速度変更にも追従する。
