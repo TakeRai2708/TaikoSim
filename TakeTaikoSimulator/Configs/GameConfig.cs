@@ -51,7 +51,7 @@ namespace TakeTaikoSimulator.Configs
         //   12/20 たけらい「コードで -9 にして、そこから設定で変える。設定の表示は ±0 から」：
         //     土台はコード（BaseAudioOffsetMs）。12/21 たけらい「−3 のほうが音オフセットやりやすい」で -9 → -3、さらに 12/21「土台はー１４にして」で -14。設定の AudioOffsetMs は、そこからの調整分（初期値 0）
         //     判定に使うのは EffectiveAudioOffsetMs（= 土台 + 設定）
-        public const int BaseAudioOffsetMs = -14;
+        public const int BaseAudioOffsetMs = -12;   // 12/23 たけらい「音オフセットベースー12にして」（前は −14）
         public const int DefaultAudioOffsetMs = 0;
         public int AudioOffsetMs { get; set; } = DefaultAudioOffsetMs;
         [System.Text.Json.Serialization.JsonIgnore]
