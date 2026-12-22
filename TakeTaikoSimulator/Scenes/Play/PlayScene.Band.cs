@@ -180,7 +180,7 @@ public partial class PlayScene
         switch (row.Gauge)
         {
             case BandGauge.Below: effects.SetFlight(1833, 834 - row.Lane, -330, 1); break;
-            case BandGauge.Strip: effects.SetFlight(1834, row.Top + StripHeight / 2 - row.Lane, 40, 0.5f); break;
+            case BandGauge.Strip: effects.SetFlight(1834, row.Top + 22 - row.Lane, 40, 0.5f); break;
             default: effects.SetFlight(1833, 246, low, 1); break;
         }
     }
@@ -227,10 +227,7 @@ public partial class PlayScene
     // どれも「いつもの演奏画面の場所から、縦に何 px ずらすか」。Top・Height はその人の段（ゲージも入れて）、Plate はネームプレートの y
     private readonly record struct BandRow(float Top, float Height, float Lane, float Score, float Symbol, float Taiko, float Plate, BandGauge Gauge);
 
-    private const float BandCompact = 229f;   // 4人のときの、ほかの人の段の高さ（ゲージが出ている 29 ＋ レーン 200）
-    // 4人のときの、ほかの人のゲージの高さ。レーンの上 13px に重なる（音符はゲージの手前を通る）
-    //   12/22 たけらい「4人の魂ゲージの始まりは1pの同じにしよう。マス目もよろしく」→ いつものゲージを縦だけ半分にする
-    private const float StripHeight = 42f;
+    private const float BandCompact = 229f;   // 4人のときの、ほかの人の段の高さ（ゲージの横棒 29 ＋ レーン 200）
 
     private static float BandSelfShift(int total) => total switch { 3 => 144 - LaneY, 4 => 128 - LaneY, _ => 0 };
 
@@ -420,10 +417,8 @@ public partial class PlayScene
             if (row.Gauge == BandGauge.Below) player.Hud.DrawGauge(player.Stats, below: true);
             if (row.Gauge == BandGauge.Strip)
             {
-                DrawBandTile(GapColors[Math.Min(index + 1, GapColors.Length - 1)], LaneX + 5, row.Top, 1920 - LaneX - 5, 17);   // ゲージの左と、段差の上
-                BeginBandShift(row.Top - PlayHUD.GaugeTop);
-                player.Hud.DrawGauge(player.Stats, squeeze: StripHeight / 84f);
-                Rlgl.PopMatrix();
+                DrawBandTile(GapColors[Math.Min(index + 1, GapColors.Length - 1)], LaneX + 5, row.Top, PlayHUD.GaugeLeft - LaneX - 5, 17);   // ゲージの左
+                player.Hud.DrawGaugeStrip(player.Stats, row.Top);
             }
             BeginBandShift(row.Lane);
             int face = noteFace;
