@@ -63,8 +63,11 @@ COURSES = [(240, 120, 60), (110, 190, 80), (90, 150, 200), (200, 60, 150), (130,
 def course_tile(c, x, y, col):
     """曲の板の印（80×80）の後ろに敷く、難易度の色の角丸の四角。王冠とスコアランクで共通
        12/22 たけらい「難易度表記がちょっとダサい」「文字の後ろに配置してもいいかも」→ □。前は右下の丸に「か・ふ・む・お・裏」"""
-    c.rect(x + 9, y + 9, x + 71, y + 71, fill=INK + (255,), radius=15)
-    c.rect(x + 13.5, y + 13.5, x + 66.5, y + 66.5, fill=col + (255,), radius=11)
+    # 黒いふち・白い線・難易度の色。白い線が無いと、板の色と近い難易度が埋もれる
+    #   （12/22 たけらい「四角にする。でもゲームミュージックとか J-POP とかぶって見づらいかも」）
+    c.rect(x + 7, y + 7, x + 73, y + 73, fill=INK + (255,), radius=16)
+    c.rect(x + 11, y + 11, x + 69, y + 69, fill=(255, 255, 255, 255), radius=12.5)
+    c.rect(x + 15.5, y + 15.5, x + 64.5, y + 64.5, fill=col + (255,), radius=8.5)
 
 def paste_center(c, im, cx, cy):
     """im（SS倍の大きさ）の、色のある所の上下左右のまん中を (cx, cy) に合わせて重ねる
@@ -78,7 +81,7 @@ def clear_type_symbols():
     for row, col in enumerate(COURSES):
         for k, kind in enumerate(['silver', 'gold', 'rainbow']):
             course_tile(c, k * 80, row * 80, col)
-            im = crown(0, 0, 54, kind)
+            im = crown(0, 0, 50, kind)
             paste_center(c, im.resize((im.width * SS, im.height * SS), Image.LANCZOS), k * 80 + 40, row * 80 + 40)
     c.save(S + 'ClearType_Symbol.png')
 

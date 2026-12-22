@@ -46,7 +46,7 @@ def ranks():
         for i, (letter, _) in enumerate(RANKS):
             course_tile(c, i * 80, row * 80, col)
             one = Canvas(80, 80)
-            one.text(40, 40, letter, 34 if len(letter) == 2 else 46, WHITE, stroke=5)
+            one.text(40, 40, letter, 31 if len(letter) == 2 else 43, WHITE, stroke=4.5)
             paste_center(c, one.im, i * 80 + 40, row * 80 + 40)
     c.save(S + 'ScoreRank_Symbol.png')
     c = Canvas(350, 40)   # 難易度の板：50×40 が横7
