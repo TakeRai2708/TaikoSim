@@ -733,7 +733,8 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // ----- ミニ太鼓(縦に5コマ：太鼓・右面・左面・右縁・左縁) -----
-        private static readonly int[] MiniTaikoOrder = { (int)DrumPart.LeftKa, (int)DrumPart.RightKa, (int)DrumPart.LeftDon, (int)DrumPart.RightDon };
+        private static readonly int[] MiniTaikoKaTop = { (int)DrumPart.LeftDon, (int)DrumPart.RightDon, (int)DrumPart.LeftKa, (int)DrumPart.RightKa };   // カッが上
+        private static readonly int[] MiniTaikoDonTop = { (int)DrumPart.LeftKa, (int)DrumPart.RightKa, (int)DrumPart.LeftDon, (int)DrumPart.RightDon };
         private void DrawMiniTaiko()
         {
             if (SkinManager.GetTexture(MiniTaikoImage) is not Texture2D texture) return;
@@ -743,9 +744,9 @@ namespace TakeTaikoSimulator.Scenes
 
             // DrumPart(左縁・左面・右面・右縁) → コマの番号
             int[] frameOf = { 4, 2, 1, 3 };
-            // 縁（左右）→ 面（左右）の順に描く（面が上。逆だと、境目に緑がにじむ）。前は 左縁・左面・右面・右縁 の順だったので、4つ同時に叩くと、
+            // 左右で同じ順に描く（どちらを上にするかは設定。初めはドンが上）。前は 左縁・左面・右面・右縁 の順だったので、4つ同時に叩くと、
             //   左は面が上・右は縁が上になって、左右で見た目がちがった（12/23 たけらい「4つ同時に押した時を見て」）
-            foreach (int part in MiniTaikoOrder)
+            foreach (int part in ConfigManager.Game.MiniTaikoKaOnTop ? MiniTaikoKaTop : MiniTaikoDonTop)
             {
                 if (drumLight[part] <= 0f) continue;
                 float alpha = MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]) * MiniTaikoLightMax;

@@ -129,6 +129,9 @@ namespace TakeTaikoSimulator.Configs
         // 演奏画面の左下に、良・可・不可・連打数の板を出すか
         public bool ShowScoreboard { get; set; } = true;
 
+        // ミニ太鼓の光の重なり：ドンとカッが一緒に光ったとき、カッ（縁）を上に描くか。false ならドン（面）が上（12/23 たけらい「設定で変えれるように」）
+        public bool MiniTaikoKaOnTop { get; set; } = false;
+
         // ===== 演奏オプション（11/12 たけらい。UI/PlayOptionsPanel.cs） =====
         // ドロン：音符の絵を消す（下の文字「ドン・カッ・連打・ふうせん」だけ流れる）
         public bool Doron { get; set; } = false;

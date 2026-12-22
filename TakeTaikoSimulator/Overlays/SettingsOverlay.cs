@@ -1266,6 +1266,12 @@ namespace TakeTaikoSimulator.Overlays
 
             HelpTip("どちらもマイナスで早く、プラスで遅くなります");
 
+            // ミニ太鼓の光の重なり（演奏中に F1 で変えると、すぐ変わる）
+            cursorY += 10;
+            SubHeader("ミニ太鼓");
+            game.MiniTaikoKaOnTop = DropdownRow("miniTaikoOrder", "光の重なり", new[] { "ドンが上", "カッが上" }, game.MiniTaikoKaOnTop ? 1 : 0) == 1;
+            HelpTip("ドンとカッを一緒に叩いたとき、どちらの光を手前に出すか");
+
             // ----- オート演奏の精度(前は選曲画面の演奏オプションにあった) -----
             cursorY += 10;
             SubHeader("オート演奏の精度");
