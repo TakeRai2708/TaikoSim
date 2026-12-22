@@ -747,7 +747,7 @@ namespace TakeTaikoSimulator.Scenes
                 if (drumLight[part] <= 0f) continue;
                 float alpha = MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]) * MiniTaikoLightMax;
                 if (alpha <= 0f) continue;
-                DrawMiniTaikoFrame(texture, frameOf[part], frameHeight, alpha);
+                DrawMiniTaikoFrame(texture, frameOf[part], frameHeight, alpha, part < 2 ? -1 : 1);
             }
         }
 
@@ -769,10 +769,13 @@ namespace TakeTaikoSimulator.Scenes
             return 0f;
         }
 
-        private static void DrawMiniTaikoFrame(Texture2D texture, int frame, float frameHeight, float alpha)
+        // half：-1 なら左半分だけ、1 なら右半分だけ、0 なら全部
+        //   光の絵はまわりがぼけていて、そのまま描くと太鼓のまん中の線を 8px くらいこえて、反対側にはみ出す（12/23 たけらい「ちょっと左右でずれてる」）
+        private static void DrawMiniTaikoFrame(Texture2D texture, int frame, float frameHeight, float alpha, int half = 0)
         {
-            Rectangle source = new Rectangle(0, frame * frameHeight, texture.Width, frameHeight);
-            Rectangle dest = new Rectangle(MiniTaikoX, MiniTaikoY, texture.Width, frameHeight);
+            float width = half == 0 ? texture.Width : texture.Width / 2f, left = half > 0 ? width : 0f;
+            Rectangle source = new Rectangle(left, frame * frameHeight, width, frameHeight);
+            Rectangle dest = new Rectangle(MiniTaikoX + left, MiniTaikoY, width, frameHeight);
             Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, alpha));
         }
 
