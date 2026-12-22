@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Numerics;
 using Raylib_cs;
 using TakeTaikoSimulator.Charts;
@@ -267,34 +267,6 @@ namespace TakeTaikoSimulator.Scenes
             Rlgl.PopMatrix();
         }
 
-        // オンライン4人：ほかの人の魂ゲージ（Wii U の4人演奏のような、横幅いっぱいの細い帯）。マスはスキンの絵を引きのばす
-        public const float StripHeight = 29f;
-        public void DrawGaugeStrip(PlayStats stats, float x, float y, float width)
-        {
-            Raylib.DrawRectangleRec(new Rectangle(x, y, width, StripHeight), Color.Black);
-            float cell = (width - 71f) / Cells, cellY = y + 3, cellHeight = StripHeight - 6;
-            int filled = Math.Clamp((int)(stats.Gauge / 2), 0, Cells), border = stats.Norma / 2 - 1;
-            Texture2D? light = SkinManager.GetTexture(GaugeLight);
-            for (int i = 0; i < Cells; i++)
-            {
-                bool red = i < border;
-                Rectangle area = new(x + 4 + i * cell, cellY, cell, cellHeight);
-                if (i >= filled) Raylib.DrawRectangleRec(area, red ? new Color(74, 8, 6, 255) : new Color(92, 74, 0, 255));
-                else if (stats.IsMax) Raylib.DrawRectangleRec(area, Raylib.ColorFromHSV((i * 7f + 360f - elapsed * 180f % 360f) % 360f, 0.7f, 1f));
-                else if (light is Texture2D texture)
-                    DrawLightCell(texture, red ? new Rectangle(0, 33, 21, 33) : new Rectangle(84, 0, 21, 66), area.X, area.Y, Color.White, cell, cellHeight);
-                else Raylib.DrawRectangleRec(area, red ? new Color(248, 54, 12, 255) : Color.Yellow);
-                Raylib.DrawRectangleRec(new Rectangle(area.X + cell - 2, cellY, 2, cellHeight), new Color(0, 0, 0, i < filled ? 60 : 200));
-            }
-            if (SkinManager.GetTexture(ClearText) is Texture2D clear)
-            {
-                float height = clear.Height / 2f;
-                DrawPart(clear, new Rectangle(0, stats.IsClear ? height : 0, clear.Width, height), x + 8 + border * cell, y + 2, 58, 26);
-            }
-            if (SkinManager.GetTexture(SoulText) is Texture2D soul)
-                DrawPart(soul, new Rectangle(0, soul.Height / 3f, soul.Width, soul.Height / 3f), x + width - 52, y, 44, 44);
-        }
-
         private void DrawScoreNumber()
         {
             // 7桁まで元の大きさ。桁が増えても太鼓やパネルの外へはみ出さない。
@@ -420,7 +392,8 @@ namespace TakeTaikoSimulator.Scenes
         //   showValue：false ならゲージの中身を出さない（枠だけ。リザルトで、中身が出る前）
         //   allowRainbow：false なら満タンでも虹にしない（リザルトで、中身が出た直後の 0.25秒）
         //   below：オンラインで2人のときの下の人（2P）。水色のゲージを上下逆にして、レーン（540〜804）の下に付ける。字は逆にしない
-        public void DrawGauge(PlayStats stats, bool dan = false, bool result = false, bool showValue = true, bool allowRainbow = true, bool below = false)
+        //   squeeze：オンラインで4人のときの、ほかの人のゲージ。始まりの位置もマスの幅も同じまま、縦だけつぶす（上のはしは GaugeY のまま）。字はつぶさない
+        public void DrawGauge(PlayStats stats, bool dan = false, bool result = false, bool showValue = true, bool allowRainbow = true, bool below = false, float squeeze = 1f)
         {
             bool isMax = showValue && stats.IsMax, isClear = showValue && stats.IsClear;
             if (SkinManager.GetTexture(GaugeBase) is not Texture2D frame
@@ -440,6 +413,13 @@ namespace TakeTaikoSimulator.Scenes
                 Rlgl.PushMatrix();
                 Rlgl.Translatef(0, BelowFlip, 0);
                 Rlgl.Scalef(1, -1, 1);
+            }
+            if (squeeze != 1f)
+            {
+                Rlgl.PushMatrix();
+                Rlgl.Translatef(0, GaugeY, 0);
+                Rlgl.Scalef(1, squeeze, 1);
+                Rlgl.Translatef(0, -GaugeY, 0);
             }
             int side = below ? 3 : 0;   // Gauge_Base の4〜6段目が2P（水色）
 
@@ -550,6 +530,20 @@ namespace TakeTaikoSimulator.Scenes
                 Rlgl.PopMatrix();
                 Rlgl.DrawRenderBatchActive();
                 Rlgl.EnableBackfaceCulling();
+            }
+            if (squeeze != 1f)
+            {
+                Rlgl.PopMatrix();
+                float tall = 84 * squeeze;
+                if (SkinManager.GetTexture(ClearText) is Texture2D small)
+                {
+                    float half = small.Height / 2f, fit = tall * 0.6f / half;
+                    DrawPart(small, new Rectangle(0, isClear ? half : 0, small.Width, half), GaugeX + stepX, GaugeY + 6 * squeeze, small.Width * fit, half * fit);
+                }
+                if (SkinManager.GetTexture(SoulText) is Texture2D mark)
+                    DrawPart(mark, new Rectangle(0, mark.Height / 3f * (soulFlashAge < 0.16f ? 2 : 1), mark.Width, mark.Height / 3f),
+                        1834 - tall / 2, GaugeY, tall, tall);
+                return;
             }
 
             if (dan)

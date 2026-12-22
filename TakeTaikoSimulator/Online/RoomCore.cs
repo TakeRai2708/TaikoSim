@@ -44,8 +44,9 @@ internal sealed class RoomCore
 
     static string Token() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
-    sealed class Room(string name, string mode, string password)
+    sealed class Room(string name, string mode, string password, int max)
     {
+        public readonly int Max = max;   // 入れる人数（2〜8。12/22）
         public readonly string Host = Token(), Id = Token(), Name = name, Mode = mode, Password = password;
         public readonly Dictionary<string, long> Members = new();
         // ルームの画面に出すネームプレート（12/22。「名前〈タブ〉称号〈タブ〉段位〈タブ〉金か〈タブ〉プレートの番号〈タブ〉段位の飾り」）と、入った順の番号
@@ -99,7 +100,8 @@ internal sealed class RoomCore
         public byte[]? Song;
         public string Digest = "", Info = "";
         public Match? Match;
-        public string Summary => $"{Id} {Members.Count} {Name}";
+        // 一覧の1行：ID 人数 入れる人数 ようす（0 曲を選んでいる・1 準備中・2 演奏中） ルーム名
+        public string Summary => $"{Id} {Members.Count} {Max} {Match?.State switch { "gathering" => 1, "playing" => 2, _ => 0 }} {Name}";
         public string Session(string key) => $"{Id}\n{key}\n{Name}\n{Mode}";
     }
 
@@ -190,10 +192,14 @@ internal sealed class RoomCore
             return Reply.Text(string.Join("\n", rooms.Values.Where(r => r.Mode == "public").Select(r => r.Summary)));
         if (op == "create")
         {
+            // key：「入れる人の決め方 人数」（人数が無ければ8）
+            var kind = key.Split(' ', 2);
+            int max = MaxMembers;
             if (rooms.Count >= MaxRooms || arg.Trim().Length is < 1 or > 24 || arg.Any(char.IsControl)
-                || key is not ("public" or "password" or "invite")
-                || (key == "password" && value.Length != 64)) return Reply.BadRequest;
-            var created = new Room(arg.Trim(), key, value);
+                || kind[0] is not ("public" or "password" or "invite")
+                || kind.Length == 2 && (!int.TryParse(kind[1], out max) || max is < 2 or > MaxMembers)
+                || (kind[0] == "password" && value.Length != 64)) return Reply.BadRequest;
+            var created = new Room(arg.Trim(), kind[0], value, max);
             created.Enter(created.Host, now);
             rooms.Add(created.Id, created);
             return Reply.Text(created.Session(created.Host));
@@ -201,7 +207,7 @@ internal sealed class RoomCore
         if (!rooms.TryGetValue(arg, out var room)) return Reply.NotFound;
         if (op == "join")
         {
-            if (Seats(room) >= MaxMembers) return Reply.Conflict;
+            if (Seats(room) >= room.Max) return Reply.Conflict;
             if (room.Mode == "invite")
             {
                 if (room.Invite.Length == 0 || !Same(room.Invite, value)) return Reply.Unauthorized;
@@ -222,7 +228,7 @@ internal sealed class RoomCore
                 return Reply.Text(room.Id + "." + room.Invite);
             case "status":
                 StartIfReady(room, now);   // 準備中の人が抜けて、残りの全員が準備OKのときもここで始まる
-                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}{ChatLines(room, key, value)}\nR\t{(room.Rotate ? 1 : 0)}");
+                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}{ChatLines(room, key, value)}\nR\t{(room.Rotate ? 1 : 0)}\t{room.Max}");
             case "plate":
             {
                 var parts = value.Split('\t');
@@ -343,7 +349,7 @@ internal sealed class RoomCore
             || !int.TryParse(parts[1], out int course) || course is < 0 or > 4) return Reply.BadRequest;
         string name = parts[2].Trim();
         if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
-        if (!match.Players.ContainsKey(key) && match.Players.Count >= MaxMembers) return Reply.Conflict;
+        if (!match.Players.ContainsKey(key) && match.Players.Count >= room.Max) return Reply.Conflict;
         match.Players[key] = new Player(name, course, now) { No = room.Order[key] };
         return Reply.Ok;
     }
@@ -356,7 +362,7 @@ internal sealed class RoomCore
             || !int.TryParse(parts[1], out int course) || course is < 0 or > 4) return Reply.BadRequest;
         string name = parts[2].Trim();
         if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
-        if (Seats(room) >= MaxMembers) return Reply.Conflict;
+        if (Seats(room) >= room.Max) return Reply.Conflict;
         string bot = BotPrefix + Token();
         match.Players[bot] = new Player(name, course, now) { Ok = true, No = -++match.Bots };
         return Reply.Text(bot);

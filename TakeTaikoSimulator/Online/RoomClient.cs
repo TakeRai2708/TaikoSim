@@ -138,11 +138,11 @@ internal sealed class RoomClient
 
     static string Password(string value) => SharedSong.Hash(Encoding.UTF8.GetBytes(value));
 
-    public async Task Enter(bool create, string input, string mode, string secret)
+    public async Task Enter(bool create, string input, string mode, string secret, int max = RoomCore.MaxMembers)
     {
         var code = input.Trim().Split('.', 2);
         string result = create
-            ? await Text("create", input.Trim(), mode, mode == "password" ? Password(secret) : "")
+            ? await Text("create", input.Trim(), max == RoomCore.MaxMembers ? mode : $"{mode} {max}", mode == "password" ? Password(secret) : "")
             : await Text("join", code[0], "", code.Length == 2 ? code[1] : Password(secret));
         var fields = result.Split('\n');
         if (fields.Length != 4 || fields[0].Length != 32 || fields[1].Length != 32) throw new InvalidDataException();

@@ -41,6 +41,12 @@ foreach (string mode in new[] { "public", "password", "invite" })
     Check(guest.Name == host.Name && guest.Mode == mode);
     if (mode == "public")
     {
+        // 最大人数を決めて作る（3人の部屋に4人目は入れない）
+        var small = Client();
+        await small.Enter(true, "3人まで", mode, "", 3);
+        for (int i = 1; i < 3; i++) await Client().Enter(false, small.Id, "", "");
+        await Denied(Client().Enter(false, small.Id, "", ""), HttpStatusCode.Conflict);
+        Check((await small.Status()).EndsWith("\nR\t0\t3") && (await guest.List()).Contains($"{small.Id} 3 3 0 3人まで"));
         for (int i = 2; i < 8; i++) await Client().Enter(false, code, "", "");
         await Denied(Client().Enter(false, code, "", ""), HttpStatusCode.Conflict);
         Check((await host.Status()).StartsWith("8\n"));
@@ -134,13 +140,13 @@ foreach (var (label, Client) in transports)
         Check(!playHost.Started);
         await Until(() => playHost.Started && playA.Started, "start");
         playHost.Report(new MatchStats(1000, 50, 10, 9, 1, 0));
-        playA.Report(new MatchStats(2000, 60, 20, 18, 2, 0), new MatchDetail(7, 5, [4, 9, 14]) { TapCount = 30, Taps = [401, 406] });
+        playA.Report(new MatchStats(2000, 60, 20, 18, 2, 0), new MatchDetail(7, 5, [4, 9, 14]) { MaxCombo = 25, TapCount = 30, Taps = [401, 406] });
         await Until(() => playHost.Rivals.Count == 1 && playHost.Rivals[0].Stats.Score == 2000, "rival score");
         var rival = playHost.Rivals[0];
         Check(rival.Name == "エーさん" && rival.Course == "ふつう" && rival.Stats == new MatchStats(2000, 60, 20, 18, 2, 0));
         await Until(() => playHost.Status.Contains("2位"), "rank");
         Check(rival.No == 2 && rival.CourseNo == 1 && rival.Detail.Roll == 7 && rival.Detail.Branch == 5 && rival.Detail.Hits.SequenceEqual([4, 9, 14])
-            && rival.Detail.TapCount == 30 && rival.Detail.Taps.SequenceEqual([401, 406]));
+            && rival.Detail.MaxCombo == 25 && rival.Detail.TapCount == 30 && rival.Detail.Taps.SequenceEqual([401, 406]));
         playA.Finish(new MatchStats(3000, 80, 30, 28, 2, 0));
         playHost.Finish(new MatchStats(1500, 55, 12, 10, 2, 0));
         await Until(() => playHost.Status.StartsWith("2位（2人中）") && playA.Status.StartsWith("1位（2人中）"), "result");

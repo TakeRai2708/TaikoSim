@@ -15,7 +15,7 @@ internal static class RivalPanel
     private static readonly Color GaugeColor = new(240, 90, 60, 255);
     private static readonly Color GaugeClear = new(250, 200, 60, 255);
 
-    public static void Draw(IReadOnlyList<MatchRival> rivals, bool final = false)
+    public static void Draw(IReadOnlyList<MatchRival> rivals, bool final = false, int? selected = null)
     {
         if (rivals.Count == 0) return;
         var rows = rivals.OrderByDescending(r => r.Stats.Score).Take(MaxRows).ToArray();
@@ -28,6 +28,7 @@ internal static class RivalPanel
         {
             MatchRival rival = rows[i];
             int y = Top + 44 + i * Row;
+            if (rival.No == selected) Raylib.DrawRectangle(Left, y - 4, Width, Row, new Color(90, 150, 230, 90));   // リザルトで見ている人
             string name = rival.Course.Length > 0 ? $"{rival.Name}（{rival.Course}）" : rival.Name;
             Color nameColor = rival.Dropped ? Color.Gray : Color.White;
             FontManager.Draw(Fit(name, 22, 250), Left + 14, y, 22, nameColor);

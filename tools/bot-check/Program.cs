@@ -51,6 +51,7 @@ foreach (BotLevel level in Enum.GetValues<BotLevel>())
             && MatchDetail.Parse(detail.ToString()).Hits.SequenceEqual(detail.Hits), "detail text");
         Check(detail.TapCount == plan.Taps.Length && plan.Taps.Length >= last.Good + last.Ok + plan.RollTimes.Length && detail.Taps.Length == MatchDetail.KeepTaps
             && MatchDetail.Parse(detail.ToString()).Taps.SequenceEqual(detail.Taps), "taps");
+        Check(detail.MaxCombo == plan.Steps.Max(s => s.Stats.Combo) && MatchDetail.Parse(detail.ToString()).MaxCombo == detail.MaxCombo, "max combo");
         goodSum += (double)last.Good / regular;
         badSum += (double)last.Bad / regular;
         scoreSum += last.Score;

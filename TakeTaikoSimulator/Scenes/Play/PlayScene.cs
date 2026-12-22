@@ -1010,6 +1010,10 @@ namespace TakeTaikoSimulator.Scenes
                 Bad = badCount,
                 RollHits = totalRollHits,
                 MaxCombo = maxCombo,
+                // オンライン：リザルトで、ほかの人の結果も見られるように（カッで切り替え）
+                Rivals = Match == null || online == null ? null : online.Rivals.Select(r => new ResultRival(r.No,
+                    Plates != null && Plates.TryGetValue(r.No, out var plate) ? plate : new NamePlateConfig { Name = r.Name },
+                    chart?.Courses.Find(c => (int)c.Type == r.CourseNo))).ToList(),
             };
             if (!autoPlay && !isTraining && course != null)
             {

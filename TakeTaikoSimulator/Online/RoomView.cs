@@ -30,6 +30,7 @@ internal sealed partial class RoomPanel
     readonly TextInputBuffer chatInput = new();
     bool chatting;                                       // チャットを打っているか
     bool showId;                                         // ルーム ID を見せているか（ふだんは配信などに映らないように隠す）
+    int roomMax = RoomCore.MaxMembers;                   // このルームに入れる人数
     bool rotate;                                         // 選曲担当を1曲ごとに交代するか
     bool offering;                                       // 自分（選曲担当）が曲を配っている途中か
     bool leaveHeld;                                      // 「長押しで解散」を押しているか
@@ -48,13 +49,18 @@ internal sealed partial class RoomPanel
         chatInput.Reset("");
         chatting = showId = rotate = offering = leaveHeld = false;
         leaveHold = 0f;
+        roomMax = RoomCore.MaxMembers;
     }
 
     // status の行から、ルームにいる人とチャットを読む（RoomCore の MemberLines・ChatLines）
     void ReadRoom(string[][] lines)
     {
         bool could = CanPick, known = members.Length > 0;
-        rotate = lines.Any(p => p.Length == 2 && p[0] == "R" && p[1] == "1");
+        if (lines.FirstOrDefault(p => p.Length == 3 && p[0] == "R") is { } rule)
+        {
+            rotate = rule[1] == "1";
+            roomMax = int.TryParse(rule[2], out int max) ? Math.Clamp(max, 2, RoomCore.MaxMembers) : RoomCore.MaxMembers;
+        }
         members = lines.Where(p => p.Length == 11 && p[0] == "M").Select(p =>
         {
             var plate = new NamePlateConfig
@@ -324,7 +330,7 @@ internal sealed partial class RoomPanel
         RoomClient room = client!;
         FitText(room.Name, 64, 34, 1180, 54, Gui.TextColor);
         float x = Pill(Labels[Math.Max(0, Array.IndexOf(Modes, room.Mode))], 64, 110, 36, true);
-        x = Pill($"{count} / {RoomCore.MaxMembers} 人", x, 110, 36, false);
+        x = Pill($"{count} / {roomMax} 人", x, 110, 36, false);
         FitText(message, x + 10, 114, 1260 - x, 24, Gui.SakuraColor);
 
         Rectangle id = new(1290, 46, 310, 60);
@@ -453,7 +459,7 @@ internal sealed partial class RoomPanel
             }
         }
         else if (rotate) FontManager.Draw("選曲担当は、入った順に1曲ごとに交代します", 222, 634, 20, Gui.MutedTextColor);
-        for (int i = 0; i < RoomCore.MaxMembers; i++)
+        for (int i = 0; i < roomMax; i++)
         {
             Rectangle slot = new(64 + i % 4 * 298, 676 + i / 4 * 176, 282, 160);
             if (i < members.Length) DrawSeat(slot, members[i]);
@@ -580,11 +586,11 @@ internal sealed partial class RoomPanel
         // 曲名の下の段：選ぶ前は、この曲の難易度。選んだあとは、ホストだけ AUTO を入れるボタン
         var autos = players.Where(p => p[3] == "1").ToArray();
         if (readyCourse < 0) DrawCourses(960, 372);
-        else if (room.Host && !readyOk && members.Length + autos.Length < RoomCore.MaxMembers) DrawAddBot(room);
+        else if (room.Host && !readyOk && members.Length + autos.Length < roomMax) DrawAddBot(room);
 
         int index = 0;
-        foreach (var member in members.Take(RoomCore.MaxMembers)) DrawReady(index++, member, member.Plate, member.Course, member.Ok);
-        foreach (var p in autos.Take(RoomCore.MaxMembers - index))
+        foreach (var member in members.Take(roomMax)) DrawReady(index++, member, member.Plate, member.Course, member.Ok);
+        foreach (var p in autos.Take(roomMax - index))
             DrawReady(index++, null, new NamePlateConfig { Name = p[0] }, int.TryParse(p[1], out int c) ? c : 0, p[2] == "1");
 
         // 次にすること

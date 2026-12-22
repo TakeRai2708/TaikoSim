@@ -17,6 +17,7 @@ internal sealed record BotTimeline((double TimeMs, MatchStats Stats)[] Steps, do
         return new(RollTimes.Count(t => t <= chartMs), Branch,
             Hits.TakeWhile(h => h.TimeMs <= chartMs).TakeLast(MatchDetail.Keep).Select(h => h.Hit).ToArray())
         {
+            MaxCombo = Steps.TakeWhile(s => s.TimeMs <= chartMs).Select(s => s.Stats.Combo).DefaultIfEmpty().Max(),
             TapCount = taps, Taps = Taps.Take(taps).TakeLast(MatchDetail.KeepTaps).Select(t => t.Tap).ToArray(),
         };
     }

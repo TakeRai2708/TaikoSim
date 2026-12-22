@@ -10,7 +10,7 @@ using TakeTaikoSimulator.Scenes;
 
 namespace TakeTaikoSimulator.Online;
 
-// ルームの処理と、ルームに入る前の画面。ルームの中の画面は RoomView.cs（12/22 に分けた）
+// ルームの処理と、入力。ルームに入る前の画面は RoomEntry.cs、中の画面は RoomView.cs（12/22 に分けた）
 internal sealed partial class RoomPanel
 {
     enum Page { Home, Create, Join, Match, Inside }
@@ -19,8 +19,9 @@ internal sealed partial class RoomPanel
     bool secret;
     static readonly string[] Modes = ["public", "password", "invite"];
     static readonly string[] Labels = ["公開", "合言葉", "招待制"];
-    int mode, offset;
-    string[] rooms = [], offer = [];
+    int mode, offset, createMax = RoomCore.MaxMembers;
+    string[] offer = [];
+    PublicRoom[] rooms = [];
     string message = "", digest = "", count = "";
     RoomClient? client;
     // どの通信でルームを使うか（中継サーバー・EOS の P2P。12/16 B）。未設定なら null
@@ -151,8 +152,8 @@ internal sealed partial class RoomPanel
         Run(async () =>
         {
             var list = (await connector!.ForList().List()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.Split(' ', 3)).Where(p => p.Length == 3 && p[0].Length == 32)
-                .Select(p => p[0] + " " + p[1] + "/8  " + p[2]).ToArray();
+                .Select(line => line.Split(' ', 5)).Where(p => p.Length == 5 && p[0].Length == 32 && p.Skip(1).Take(3).All(n => int.TryParse(n, out _)))
+                .Select(p => new PublicRoom(p[0], int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), p[4])).ToArray();
             return () => { rooms = list; offset = 0; };
         });
     }
@@ -347,6 +348,12 @@ internal sealed partial class RoomPanel
                     connector?.Closed(client!);
                     Outside();
                 }
+                // 入口の「ID で参加」で合言葉が要るルームだった：合言葉を入れる画面へ
+                if (!Member && page == Page.Home && e.StatusCode == System.Net.HttpStatusCode.Unauthorized && input.Text.Length > 0)
+                {
+                    Form(Page.Join, input.Text);
+                    secret = true;
+                }
                 message = (int?)e.StatusCode switch
                 {
                     403 => "今の選曲担当ではないので、曲を決められませんでした",
@@ -398,10 +405,14 @@ internal sealed partial class RoomPanel
                 };
             });
         }
-        if (!Open || page is not (Page.Create or Page.Join or Page.Match)) return;
+        if (!Open || page == Page.Inside || connector == null) return;
+        if (page == Page.Home) secret = false;
         var field = secret ? password : input;
         int max = secret ? 32 : page == Page.Create ? 24 : MaxCode;
-        TypeInto(field, max, new Rectangle(540, secret ? 535 : 330, 840, 64), new(552, secret ? 546 : 342));
+        Rectangle place = FieldArea(secret);
+        bool enter = TypeInto(field, max, place, new(place.X + 24, place.Y + 14));
+        if ((Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl)) && Raylib.IsKeyPressed(KeyboardKey.V)) Paste();
+        if (enter && page == Page.Home && input.Text.Trim().Length > 0) Submit(false);
     }
 
     // 打った文字（日本語も）を field に入れる。Enter で決定したら true（日本語の変換を決める Enter は数えない）
@@ -418,25 +429,6 @@ internal sealed partial class RoomPanel
         return Raylib.IsKeyPressed(KeyboardKey.Enter);
     }
 
-    static void Label(string text, float y, float size = 30, float x = 540, float max = 840, Color? color = null)
-    {
-        float width = FontManager.Measure(text, size).X;
-        FontManager.Draw(text, x, y, width > max ? size * max / width : size, color ?? Gui.TextColor);
-    }
-
-    void Field(TextInputBuffer field, int y, bool hidden)
-    {
-        Rectangle area = new(540, y, 840, 62);
-        bool focused = secret == hidden;
-        if (focused) Gui.Glow(area, 12, Gui.AccentColor, 0.6f);
-        SmoothShapes.Rectangle(area, 12, Gui.BoxColor);
-        SmoothShapes.Border(area, 12, 1.5f, focused ? Gui.AccentColor : Gui.BorderColor);
-        if (Gui.Clicked(area)) secret = hidden;
-        string text = hidden ? new string('*', field.Text.Length) : field.Text;
-        if (focused) text += WindowsIme.CompositionText + "│";
-        Label(text, y + 14, 30, 560, 800);
-    }
-
     void Submit(bool create)
     {
         string name = input.Text.Trim(), pass = password.Text;
@@ -447,9 +439,10 @@ internal sealed partial class RoomPanel
         try { entering = create ? connector!.ForCreate() : connector!.ForJoin(name, out code); }
         catch (InvalidDataException) { message = "ルームID・招待コードを確認してください"; return; }
         NamePlateConfig me = MyPlate();
+        int size = createMax;
         Run(async () =>
         {
-            await entering.Enter(create, code, Modes[mode], pass);
+            await entering.Enter(create, code, Modes[mode], pass, size);
             // ルームの画面にネームプレートを出す（前の版の中継サーバーは知らない操作なので、失敗しても入るのは続ける）
             try { await entering.SetPlate(me.Name, me.Title, me.Rank, me.IsRankGold, me.NamePlateId, me.RankType); }
             catch (HttpRequestException) { }
@@ -471,104 +464,5 @@ internal sealed partial class RoomPanel
         receiveFor = matchId = matchState = "";
         ResetRoom();
         Form(Page.Home);
-    }
-
-    static void Panel(Rectangle area)
-    {
-        UiTheme.FillPanel(area, 24, 0.8f);
-        SmoothShapes.Border(area, 24, 1.5f, Gui.BorderColor);
-    }
-
-    public void Draw()
-    {
-        Gui.ResetClip();
-        Rectangle screen = new(0, 0, 1920, 1080);
-        DrawBackground(screen);
-        if (Member) { DrawInside(); return; }
-        Panel(new(470, 142, 980, 796));
-        MenuDraw.Text(page switch { Page.Create => "ルームを作る", Page.Join => "ルームに参加",
-            Page.Match => "1対1対戦", _ => "オンライン" }, 540, 184, 50, Gui.TextColor);
-        Label(message, 770, 26, color: Gui.SakuraColor);
-        if (page == Page.Home)
-        {
-            if (EosLogin.Status.Length > 0) Label(EosLogin.Status, 900, 22, color: Gui.SubTextColor);
-            if (EosLogin.CanRetry && Gui.Button(new(1090, 834, 290, 58), "EOSに再接続")) EosLogin.Start();
-        }
-        if (Gui.Button(new(540, 834, 260, 58), "戻る")) { Back(); return; }
-        if (Busy) { Label("通信中…", 370); return; }
-        if (connector == null)
-        {
-            Label(waitingEos ? "EOS にログインすると、ルームを使えます（状態は画面の下）"
-                : "ルーム・対戦には中継サーバーの設定が必要です。", 470, 26);
-            return;
-        }
-        if (page == Page.Match)
-        {
-            Label("対戦相手と同じ合言葉を入力してください（8文字以上）", 430, 26);
-            Field(password, 535, true);
-            if (Gui.PrimaryButton(new(980, 834, 400, 58), "曲を選ぶ"))
-            {
-                if (connector.DuelServer is not Uri server) { message = "この接続では1対1対戦は使えません"; return; }
-                Duel = DuelRoom.FromPassphrase(server, password.Text);
-                if (Duel == null) message = "合言葉は8文字以上必要です";
-                else { password.Reset(""); Open = false; }
-            }
-            return;
-        }
-        if (page == Page.Home && connector.DuelServer != null && Gui.Button(new(1090, 180, 290, 62), "1対1対戦"))
-        {
-            Form(Page.Match);
-            secret = true;
-            return;
-        }
-        if (page == Page.Home)
-        {
-            if (!connector.CanList)
-            {
-                if (Gui.PrimaryButton(new(540, 290, 840, 120), "ルームを作る", 40)) Form(Page.Create);
-                Label("曲を選んで、最大8人で同時に演奏できます（2人なら対戦に）", 424, 24, color: Gui.SubTextColor);
-                if (Gui.Button(new(540, 500, 840, 120), "ID・招待コードで参加", 40)) Form(Page.Join);
-                Label("ルームを作った人から「ルームID」をもらってください", 634, 24, color: Gui.SubTextColor);
-                return;
-            }
-            if (Gui.PrimaryButton(new(540, 275, 400, 64), "ルームを作る")) Form(Page.Create);
-            if (Gui.Button(new(980, 275, 400, 64), "ID・招待コードで参加")) Form(Page.Join);
-            Label("公開ルーム", 376);
-            if (Gui.Button(new(1120, 361, 260, 55), "更新")) Refresh();
-            foreach (var (line, i) in rooms.Skip(offset).Take(4).Select((v, i) => (v, i)))
-                if (Gui.Button(new(540, 430 + i * 65, 840, 58), line[33..]))
-                {
-                    Form(Page.Join, line[..32]);
-                    Submit(false);
-                }
-            if (offset > 0 && Gui.Button(new(540, 695, 160, 52), "前へ")) offset -= 4;
-            if (offset + 4 < rooms.Length && Gui.Button(new(1220, 695, 160, 52), "次へ")) offset += 4;
-        }
-        else if (page is Page.Create or Page.Join or Page.Match)
-        {
-            bool create = page == Page.Create;
-            Label(create ? "ルーム名（24文字まで）" : "ルームID または 招待コード", 276);
-            Field(input, 330, false);
-            if (create)
-            {
-                for (int i = 0; i < 3; i++)
-                {
-                    Rectangle area = new(540 + i * 285, 415, 270, 58);
-                    if (mode == i ? Gui.PrimaryButton(area, Labels[i]) : Gui.Button(area, Labels[i]))
-                    { mode = i; secret = mode == 1; }
-                }
-            }
-            else if (Gui.Button(new(540, 410, 300, 55), "貼り付け"))
-            {
-                string code = (Raylib.GetClipboardText_() ?? "").Trim();
-                if (code.Length <= MaxCode && !code.Any(char.IsControl)) input.Reset(code);
-            }
-            if (!create || mode == 1)
-            {
-                Label(create ? "合言葉" : "合言葉（必要な場合）", 492);
-                Field(password, 535, true);
-            }
-            if (Gui.PrimaryButton(new(980, 834, 400, 58), create ? "作成" : "参加")) Submit(create);
-        }
     }
 }
