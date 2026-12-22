@@ -62,9 +62,10 @@ def heart():
             pts.append((54 + 16 * math.sin(t) ** 3 * k, 52 - (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)) * k))
         return pts
     c = Canvas(108, 108)
-    c.poly([(x, y + 3) for x, y in shape(2.02)], fill=(0, 0, 0, 70))
-    c.poly(shape(2.02), fill=INK); c.poly(shape(1.80), fill=WHITE); c.poly(shape(1.56), fill=(255, 84, 120))
-    c.circle(42, 44, 5, fill=(255, 190, 205)); c.circle(37, 52, 2.6, fill=(255, 190, 205))
+    # ふちと1色だけ（12/22 たけらい「もう少しシンプルで」。前は白いふち・影・つや付きだった）
+    pts = shape(1.72)
+    for x, y in pts: c.circle(x, y, 4.5, fill=INK)   # どこも同じ太さのふち
+    c.poly(pts, fill=(255, 92, 124))
     c.save(S + 'Popup/Favorite.png')
 
 # ===== 演奏オプションのアイコン（1コマ 40×40。コマ0 は空） =====
@@ -86,8 +87,8 @@ def options():
         for col, w, g in ((INK, 9, 2.4), (color, 4.2, 0)):
             c.line([(x0, y0), (x1 - d * 5, y0)], col, w)
             c.poly([(x1 + d * g * 1.4, y0), (x1 - d * (7 + g), y0 - 6 - g), (x1 - d * (7 + g), y0 + 6 + g)], fill=col)
-    def doron(c, x):   # だんだん消える音符
-        for cx, a in ((13, 255), (22, 130), (30, 60)):
+    def doron(c, x):   # 左へ流れながら、だんだん消える音符（12/22 たけらい「左がどんどん見えなくならないといけない」）
+        for cx, a in ((10, 60), (18, 130), (27, 255)):
             c.circle(x + cx, 21, 7.6, fill=INK + (a,)); c.circle(x + cx, 21, 5.4, fill=WHITE + (a,))
     def swap(c, x): arrow(c, x + 9, 15, x + 32, DON); arrow(c, x + 31, 27, x + 8, (70, 180, 230))
     def dice(pips):
