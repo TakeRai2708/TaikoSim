@@ -1167,16 +1167,15 @@ namespace TakeTaikoSimulator.Scenes
         // 2〜5 番目の箱の難易度(おにの箱は、裏のときは裏)
         private CourseType CourseAt(int index) => index == 5 && ura ? CourseType.Edit : PanelCourses[index - 2];
 
+        private SongCategory? offerCategory;   // ルームで配る曲のカテゴリ
         private void OpenDifficulty(Item item)
         {
             SongEntry song = item.Song!;
             if (RoomSong == null) CountOpened(song);   // ルームで受け取った曲は、難易度を決めたとき（選び直すたびに数えないように）
-            if (Sharing != null && RoomSong == null)
-            {
-                Sharing.ReturnFromPicker(song, item.Category);
-                return;
-            }
-            if (!training && RoomSong == null && LocalSession.Count == 2)
+            // ルームの選曲担当も、いつもどおりこの画面のまま難易度へ（12/22 たけらい「一回暗転するのなんで。そのままいつも通り難易度に移行すればいい」）
+            //   曲を配るのは、難易度まで決めてから（StartSelectedCourse）。「もどる」なら、何も配らずに曲の一覧へ戻る
+            offerCategory = item.Category;
+            if (!training && Sharing == null && LocalSession.Count == 2)
             {
                 leavingForDifficulty = true;
                 preview.Dispose();
@@ -1398,6 +1397,7 @@ namespace TakeTaikoSimulator.Scenes
             SongHistory.AddPlayed(song.Key, RoomSong != null && song.AddedAt > 0 ? song.AddedStamp : 0);
             preview.Dispose();
             if (RoomSong != null) { Sharing!.ChooseCourse(type); return; }
+            if (Sharing != null) { Sharing.OfferSong(song, offerCategory, type); return; }
             // どんちゃんがジャンプする長さだけ待って幕（12/21 たけらい「オフだったら３～５秒ぐらいで」）
             //   前は TaikøNauts の録画どおり 2.53秒止めていた。決めてから演奏まで全体で4秒くらいになるように、いちばん長くても 1秒にする
             //   どんちゃんがいないスキン（シンプルなど）は、今までどおり 0.4秒で幕。ドパガキの画面移行の省略が ON なら待たない

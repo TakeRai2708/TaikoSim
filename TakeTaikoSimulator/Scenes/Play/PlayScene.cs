@@ -1937,7 +1937,7 @@ namespace TakeTaikoSimulator.Scenes
             // デバッグ記録：どこに何 ms かかったかを測る(PerfSection.Play〜)
             long t = DebugLog.Begin();
             // オンライン（ルームのみんなで演奏）：ほかの人の段（2〜4人）かカード（5人から）。PlayScene.Band.cs
-            int bandTotal = UpdateBand(viewMs - BandDelayMs);
+            int bandTotal = UpdateBand(viewMs);
             bool band = bandTotal > 0, bandLanes = bandTotal is >= 2 and <= BandLanes;
             float selfShift = BandSelfShift(bandTotal);   // 3人・4人は、自分の段が上に動く（どんちゃんは出さない）
             // システムのスキンのときは背景を描かない(背景のアニメは画像を先に持っているので)
@@ -1948,7 +1948,7 @@ namespace TakeTaikoSimulator.Scenes
                     foreach (Aup2 anime in danBackground) anime.Draw(anime.LoopedFrameAt(danBackgroundTime));
                 else background.Draw(localPlay ? localPlayer * 960 : 0, localPlay ? 270 : 0, localPlay ? .5f : 1, bandLanes ? bandOrder[0].Stats.IsClear : null);
             }
-            if (band) DrawBand(bandTotal, viewMs - BandDelayMs);
+            if (band) DrawBand(bandTotal, viewMs);
             if (localPlay) Screen.BeginScissorMode(localPlayer * 960, 270, 960, 540);
             if (selfShift == 0) chara.DrawNormal();   // どんちゃん（背景の上・レーンの下。足がレーンの枠に少し隠れる）
             // 段位のときは、下半分を条件パネルにする(下の背景・ダンサーの上に描く)
@@ -2039,7 +2039,7 @@ namespace TakeTaikoSimulator.Scenes
             t = DebugLog.Begin();
             if (!bandLanes) effects.DrawFront(); // ゴーゴー開始の火花（画面の下から出るので、ほかの人の段があるときは出さない）
             Rlgl.PopMatrix();   // BeginBandShift
-            if (bandLanes) DrawBandFront(bandTotal, viewMs - BandDelayMs);
+            if (bandLanes) DrawBandFront(bandTotal, viewMs);
             DebugLog.End(PerfSection.PlayEffects, t);
 
             t = DebugLog.Begin();

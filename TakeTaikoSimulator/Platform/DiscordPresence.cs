@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Scenes;
@@ -181,6 +182,10 @@ namespace TakeTaikoSimulator.Platform
         {
             for (int i = 0; i < 10 && !stopping; i++)
             {
+                // パイプが無い(Discord が起動していない)ときは、Connect を呼ばない
+                //   12/22：Connect(0) は無いと例外を投げる。15秒ごとに10回投げていて、VS のデバッグ実行では例外1回ごとに
+                //   ゲーム全体が止まり、15秒おきに 60〜250ms カクついていた(frames_124041.csv で確認)
+                if (!PipeExists(i)) continue;
                 NamedPipeClientStream client = new(".", $"discord-ipc-{i}", PipeDirection.InOut, PipeOptions.None);
                 try
                 {
@@ -203,6 +208,13 @@ namespace TakeTaikoSimulator.Platform
             }
             return false;
         }
+
+        // 空いている discord-ipc-i があるか(例外を出さずに調べる)
+        private static bool PipeExists(int i) => WaitNamedPipeW($@"\\.\pipe\discord-ipc-{i}", 1);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool WaitNamedPipeW(string name, uint timeoutMs);
 
         private static void Disconnect(bool clear)
         {

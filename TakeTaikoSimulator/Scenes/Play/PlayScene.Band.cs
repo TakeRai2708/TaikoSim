@@ -18,7 +18,9 @@ namespace TakeTaikoSimulator.Scenes;
 //     5人〜 下半分にカード
 //
 //   ほかの人の段：譜面は自分の PC にもあるので、どの音符が良・可・不可だったか・どこを叩いたかだけをもらって（MatchDetail）、自分で流す。
-//   届くまで少しかかるので、BandDelayMs だけ遅らせて流す（叩いた瞬間に音符が消えて見えるように）
+//   譜面は自分と同じ位置で流す（12/22 たけらい「ほかの人たちの譜面違う」。前は届くのを待って 0.6秒遅らせていたので、ずれて見えた）
+//     AUTO：先の結果まで先に届く（BotRunner）ので、ぴったり合う
+//     人　：判定が届くまで 0.3〜0.5秒かかる。音符は通りすぎたら叩けたことにして先に消し、良・可・不可とコンボは届いてから出す
 public partial class PlayScene
 {
     // みんなのネームプレート（ルームに入った順の番号ごと。OnlineScene が渡す）
@@ -51,10 +53,8 @@ public partial class PlayScene
     };
 
     // ===== みんなの表示 =====
-    private const double BandDelayMs = 600;      // 送る間隔 0.2秒 ＋ 受け取る間隔 0.2秒 ＋ 通信の遅れ
     private const int BandLanes = 4;             // この人数まで（自分も入れて）はレーン、それより多ければカード
     private const float BandTop = LaneY + LaneHeight, BandHeight = 1080 - BandTop;
-    private const long BandStatsDelayMs = 300;   // 点数・コンボ・ゲージも、流れる音符に合わせて少し遅らせる（届くまでの分を引いた、だいたいの値）
     private const float BandGaugeWidth = 1195f;  // 魂ゲージの絵の幅（PlayHUD）
 
     private sealed class BandPlayer
@@ -67,6 +67,9 @@ public partial class PlayScene
         public readonly Dictionary<int, int> Judged = new();     // 音符の番号 → 判定（MatchDetail の 0〜3）
         public readonly Dictionary<int, int> Branches = new();   // 何番目の分岐か → 分岐
         public int LastBranch;
+        public int[] Order = [];                                  // 叩く音符の番号（時刻の順）
+        public int Next;                                          // まだ通りすぎていない、いちばん前の音符（Order の場所）
+        public readonly HashSet<int> Gone = new();                // 叩けた（ことにした）ので、もう描かない音符
         public MatchStats Now;
         public int Roll;
         public bool Dropped;
@@ -77,20 +80,11 @@ public partial class PlayScene
         public int TapSeen;
         public int Shown = -1;                                    // いま出している判定（MatchDetail の 1〜3）
         public double ShownAt = double.NegativeInfinity;          // その音符の時刻
-        private readonly Queue<(long At, MatchStats Stats, int Roll)> waiting = new();
-        private (MatchStats Stats, int Roll) last;
+        public double ShownFrom;                                  // 判定の字を出し始めた時刻（遅れて届いたら、届いた時刻）
 
-        public void Set(MatchStats stats, int roll, bool dropped, float dt, long delay)
+        public void Set(MatchStats stats, int roll, bool dropped, float dt)
         {
-            Dropped = dropped;
-            long now = Environment.TickCount64;
-            if ((stats, roll) != last) waiting.Enqueue((now + delay, stats, roll));
-            last = (stats, roll);
-            while (waiting.TryPeek(out var next) && next.At <= now)
-            {
-                (Now, Roll) = (next.Stats, next.Roll);
-                waiting.Dequeue();
-            }
+            (Now, Roll, Dropped) = (stats, roll, dropped);
             if (Course == null) return;
             Stats.SetGauge(Now.Gauge);
             Hud.Update(dt, Now.Score);
@@ -116,7 +110,13 @@ public partial class PlayScene
     private BandPlayer NewBandPlayer(string name, int courseNumber, NamePlateConfig? plate)
     {
         var player = new BandPlayer { Name = name, Plate = plate, Course = chart?.Courses.Find(c => (int)c.Type == courseNumber) };
-        if (player.Course != null) { player.Stats.Reset(player.Course); player.Hud.Reset(player.Course); }
+        if (player.Course is Course data)
+        {
+            player.Stats.Reset(data);
+            player.Hud.Reset(data);
+            player.Order = Enumerable.Range(0, data.Notes.Count).Where(i => !data.Notes[i].IsRoll && !data.Notes[i].IsBalloon)
+                .OrderBy(i => data.Notes[i].TimeMs).ToArray();
+        }
         player.Effects.SoulArrived += player.Hud.OnSoulArrival;   // 飛んだ音符が着いたら、魂が光る
         return player;
     }
@@ -139,7 +139,7 @@ public partial class PlayScene
             foreach (int hit in rival.Detail.Hits) player.Judged[hit / 4] = hit % 4;
             player.LastBranch = rival.Detail.Branch % 4;
             player.Branches[rival.Detail.Branch / 4] = player.LastBranch;
-            player.Set(rival.Stats, rival.Detail.Roll, rival.Dropped, dt, lanes ? BandStatsDelayMs : 0);
+            player.Set(rival.Stats, rival.Detail.Roll, rival.Dropped, dt);
             player.ReceiveTaps(rival.Detail);
             bandOrder.Add(player);
             if (!lanes) { player.Taps.Clear(); continue; }
@@ -148,7 +148,7 @@ public partial class PlayScene
             player.Effects.Update(dt);   // 新しい打撃は、このあとに足す（足したフレームで進めない）
             while (player.Taps.TryPeek(out var tap) && tap.TimeMs <= viewMs)
             {
-                if (viewMs - tap.TimeMs < 500)
+                if (viewMs - tap.TimeMs < 900)
                 {
                     player.Effects.OnDrumHit(tap.Part);
                     // 連打は、1打ごとに音符が飛ぶ
@@ -164,7 +164,7 @@ public partial class PlayScene
         // 自分の音符も、3人・4人では画面の上にはみ出さないように低く飛ばす
         if (total is 3 or 4) effects.SetFlight(1833, 246, 100, 1);
         bandSelf ??= NewBandPlayer("", (int)course.Type, null);
-        bandSelf.Set(CurrentMatchStats(), totalRollHits, false, dt, 0);
+        bandSelf.Set(CurrentMatchStats(), totalRollHits, false, dt);
         if (total == 2) UpdateRivalChara(bandOrder[0], viewMs, dt);
         return total;
     }
@@ -185,25 +185,33 @@ public partial class PlayScene
         }
     }
 
-    // いちばん新しく通りすぎた音符の判定を見つけて、花火を出す。叩けた音符は魂へ飛ばす
+    // 通りすぎた音符を消して魂へ飛ばす。いちばん新しい判定を見つけて、花火を出す
     private void JudgeBand(BandPlayer player, Course data, double viewMs)
     {
+        for (; player.Next < player.Order.Length && data.Notes[player.Order[player.Next]].TimeMs <= viewMs; player.Next++)
+        {
+            int index = player.Order[player.Next];
+            Note passed = data.Notes[index];
+            if (!player.Passes(passed.Branch, passed.BranchIndex)) continue;
+            // 不可と分かっていれば、そのまま流す。まだ届いていなければ叩けたことにする（切断した人の分は流す）
+            if (player.Judged.TryGetValue(index, out int known) ? known == MatchDetail.Bad : player.Dropped) continue;
+            player.Gone.Add(index);
+            if (viewMs - passed.TimeMs < 300)
+                player.Effects.StartFlyingNote(passed.Type is NoteType.Don or NoteType.BigDon, passed.IsBig, (float)(viewMs - passed.TimeMs) / 1000f);
+        }
+
         int found = -1;
         foreach (var (index, result) in player.Judged)
         {
             if (result == MatchDetail.Popped || index >= data.Notes.Count) continue;
             double time = data.Notes[index].TimeMs;
-            if (time <= viewMs && time > player.ShownAt && result != MatchDetail.Bad && viewMs - time < 300)
-            {
-                Note hit = data.Notes[index];
-                player.Effects.StartFlyingNote(hit.Type is NoteType.Don or NoteType.BigDon, hit.IsBig, (float)(viewMs - time) / 1000f);
-            }
             if (time <= viewMs && time > (found < 0 ? player.ShownAt : data.Notes[found].TimeMs)) found = index;
         }
         if (found < 0) return;
         Note note = data.Notes[found];
-        (player.Shown, player.ShownAt) = (player.Judged[found], note.TimeMs);
-        if (player.Shown != MatchDetail.Bad && viewMs - note.TimeMs < 300)
+        double late = viewMs - note.TimeMs;
+        (player.Shown, player.ShownAt, player.ShownFrom) = (player.Judged[found], note.TimeMs, late < 60 ? note.TimeMs : viewMs);
+        if (player.Shown != MatchDetail.Bad && late < 1200)
             player.Effects.OnNoteHit(player.Shown == MatchDetail.Good, note.IsBig);
         rivalChara?.OnJudge(player.Shown == MatchDetail.Bad, player.Now.Combo, note.IsGoGo, player.Stats.IsClear, player.Stats.IsMax);
     }
@@ -325,7 +333,7 @@ public partial class PlayScene
             BeginBandShift(row.Lane);
             player.Effects.DrawHitEffects();
             player.Effects.DrawFlyingNotes();
-            float age = (float)(viewMs - player.ShownAt) / 1000f;
+            float age = (float)(viewMs - player.ShownFrom) / 1000f;
             if (player.Shown >= 0 && age >= 0)
                 DrawJudgeMark(player.Shown switch { MatchDetail.Good => Judge.Good, MatchDetail.Ok => Judge.Ok, _ => Judge.Bad },
                     age, NoteY - (row.Gauge == BandGauge.Strip ? 90 : 119));   // 帯のゲージには重ねない
@@ -462,6 +470,7 @@ public partial class PlayScene
         bandWords.Clear();
         for (int i = data.Notes.Count - 1; i >= 0; i--)
         {
+            if (player.Gone.Contains(i)) continue;
             Note note = data.Notes[i];
             if (!player.Passes(note.Branch, note.BranchIndex)) continue;
             bool passed = viewMs >= note.TimeMs;

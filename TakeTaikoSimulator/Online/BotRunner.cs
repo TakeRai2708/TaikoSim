@@ -41,6 +41,9 @@ internal sealed record BotTimeline((double TimeMs, MatchStats Stats)[] Steps, do
 internal sealed class BotRunner
 {
     const long RetryMs = 6000;
+    // 先に送る時間：判定・叩いた所は、届いた側が音符の時刻に合わせて出すので、余裕をもって先に送る。
+    //   点数・コンボ・ゲージは時刻が付いていないので、届くのにかかる分だけ（12/22：ほかの人の譜面を、自分と同じ位置で流すため）
+    const double DetailAheadMs = 1000, StatsAheadMs = 300;
     readonly RoomClient client;
     readonly string match;
     readonly List<(string Key, BotTimeline Plan)> bots = new();
@@ -80,10 +83,10 @@ internal sealed class BotRunner
                 // 譜面の時刻 = 開始からの時間 − 3秒 ＋ 最初の小節（0より前なら）
                 double chartMs = started ? now - start - 3000 + Math.Min(0, plan.FirstBarMs) : double.NegativeInfinity;
                 bool finished = started && chartMs > plan.EndMs + 1000;
-                MatchStats stats = started ? plan.At(chartMs) : default;
+                MatchStats stats = started ? plan.At(chartMs + StatsAheadMs) : default;
                 try
                 {
-                    string reply = await client.BotReport(match, key, finished, stats, started ? plan.DetailAt(chartMs) : MatchDetail.Empty);
+                    string reply = await client.BotReport(match, key, finished, stats, started ? plan.DetailAt(chartMs + DetailAheadMs) : MatchDetail.Empty);
                     lastOk = Environment.TickCount64;
                     var head = reply.Split(' ');
                     if (head.Length == 2 && long.TryParse(head[1], out long startIn) && head[0] != "gathering"

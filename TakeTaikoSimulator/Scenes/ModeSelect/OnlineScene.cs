@@ -89,15 +89,15 @@ internal sealed class OnlineScene : Scene
         SceneManager.Simple(this);
     }
 
-    internal void ReturnFromPicker(SongEntry? song = null, SongCategory? category = null)
+    // 選曲担当が曲と自分の難易度を決めた：曲を配って、ルームの画面へ
+    internal void OfferSong(SongEntry song, SongCategory? category, CourseType type)
     {
-        if (song != null)
-        {
-            string genre = string.IsNullOrWhiteSpace(category?.Genre) ? category?.Title ?? "その他" : category.Genre;
-            panel.Offer(song.TjaPath, genre);
-        }
+        string genre = string.IsNullOrWhiteSpace(category?.Genre) ? category?.Title ?? "その他" : category.Genre;
+        panel.Offer(song.TjaPath, genre, (int)type);
         SceneManager.Simple(this);
     }
+
+    internal void ReturnFromPicker() => SceneManager.Simple(this);
 
     public override void OnBack() => panel.Back();
     public override void Exit()

@@ -226,14 +226,14 @@ internal sealed partial class RoomPanel
     // 曲を選んでいる間に、担当がほかの人に変わった
     public void PickLost() => message = "選曲担当がほかの人に変わりました";
 
-    // 選曲担当が選曲で決めた曲を配って、みんなの準備を始める
-    public void Offer(string path, string genre)
+    // 選曲担当が選曲で決めた曲を配って、みんなの準備を始める。自分の難易度（course）も、もう決まっている
+    public void Offer(string path, string genre, int course)
     {
         offering = true;   // 配り終わるまで、前の曲の準備は動かさない
-        Run(() => SendSong(path, genre));
+        Run(() => SendSong(path, genre, course));
     }
 
-    async Task<Action> SendSong(string path, string genre)
+    async Task<Action> SendSong(string path, string genre, int course)
     {
         offering = true;
         byte[] song = SharedSong.Pack(path, genre);
@@ -251,8 +251,9 @@ internal sealed partial class RoomPanel
         {
             (digest, offer, songFor, songPath) = (hash, info, hash, path);
             NewMatch(id);
-            next = 0;
+            openDifficulty = false;
             message = "";
+            ChooseCourse(course);
         };
     }
 
