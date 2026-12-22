@@ -191,7 +191,7 @@ public partial class PlayScene
         if (mine) SmoothShapes.Border(BatonBoard, 10, 5f, BatonTurnColor);
 
         void Label(string text, float centerX, Color color) =>
-            MenuDraw.OutlinedAt(text, centerX - FontManager.MeasureSkinMain(text, 24).X / 2f, 106, 24, color, Color.Black);
+            MenuDraw.OutlinedAt(text, centerX - FontManager.MeasureSkinMain(text, 24).X / 2f, 110, 24, color, Color.Black);   // 枠と名札のまん中（12/23 スクショを測って 4px 下げた）
         Label(mine ? "あなたの番！" : "いまの担当", BatonNowX + 118, mine ? BatonTurnColor : Color.White);
 
         // 交代したら、次の人の名札が右から左へすべってくる
@@ -203,16 +203,16 @@ public partial class PlayScene
         Color count = last || left == 1 ? BatonTurnColor : Color.White;
         void Middle(string text, float x, float y, float size, Color color) =>
             MenuDraw.OutlinedAt(text, x - FontManager.MeasureSkinMain(text, size).X / 2f, y, size, color, Color.Black);
-        if (last) Middle(number, 960, 140, 36, count);
+        if (last) Middle(number, 960, 137, 36, count);   // 「あと 6 小節」と一緒に 3px 上げて、板のまん中へ
         else
         {
-            Middle("あと", 895, 144, 30, Color.White);
-            Middle(number, 957, 130, 48, count);
-            Middle("小節", 1022, 144, 30, Color.White);
+            Middle("あと", 896, 141, 30, Color.White);
+            Middle(number, 959, 127, 48, count);
+            Middle("小節", 1023, 141, 30, Color.White);
         }
         if (last || slide < 1f) return;
         Label(nextMine && !secret ? "つぎ、あなた！" : "つぎの担当", BatonNextX + 118, nextMine && !secret ? BatonTurnColor : Color.White);
-        if (secret) Middle("？？？", BatonNextX + 118, 142, 36, Color.White);
+        if (secret) Middle("？？？", BatonNextX + 118, 144, 36, Color.White);
         else DrawBatonPlate(plan.Owner(turn + 1), BatonNextX, BatonPlateY, BatonPlateScale);
     }
 
@@ -228,19 +228,21 @@ public partial class PlayScene
             BarLine bar = plan.Starts[i];
             float x = GetX(bar.TimeMs, bar.Bpm, bar.Scroll, viewMs);
             if (x < LaneX || x > Screen.Width) continue;
-            SmoothShapes.Line(new Vector2(x, LaneY + 12), new Vector2(x, LaneY + 212), 8, BatonTurnColor);
+            SmoothShapes.Line(new Vector2(x, LaneY - 2), new Vector2(x, LaneY + 212), 8, BatonTurnColor);
         }
     }
 
     // 交代の小節線に、その番の人のネームプレートを付けて、小節線と一緒に流す（音符の上。12/23 たけらい「ネームプレートをノーツの上に持ってきて」「小節同じように動く」）
     //   左の端が小節線＝ここからこの人。自分の番は黄色いふちで囲む。「次の人を隠す」のときは、残り1小節まで「？？？」
-    private const float BatonFlagScale = 0.58f, BatonFlagY = LaneY + 9, BatonFlagWidth = 340 * BatonFlagScale, BatonFlagHeight = 79 * BatonFlagScale;
+    //   高さは魂ゲージのところ（12/23 たけらい「魂被っていいからそこらへんの高さに」）。上の板（〜y198）とレーンの間に入る大きさ
+    private const float BatonFlagScale = 0.8f, BatonFlagY = 211, BatonFlagWidth = 340 * BatonFlagScale, BatonFlagHeight = 79 * BatonFlagScale;
 
     private void DrawBatonFlags(double viewMs, double gameMs)
     {
         if (Baton == null || batonPlan is not { } plan || end.Started) return;
         int turn = plan.TurnAt(gameMs);
         bool secret = HideNext && plan.BarsLeft(gameMs) > 1;
+        Screen.BeginScissorMode((int)LaneX, 0, 1920 - (int)LaneX, (int)(LaneY + LaneHeight));   // 通りすぎた名札が、左のどんちゃんにかぶらないように
         for (int i = plan.Turns - 1; i >= 0; i--)   // 手前に来ているほうを上に描く
         {
             bool hidden = HideNext && (i > turn + 1 || i == turn + 1 && secret);
@@ -253,12 +255,13 @@ public partial class PlayScene
             {
                 SmoothShapes.Rectangle(area, BatonFlagHeight / 2, new Color(20, 20, 26, 235));
                 const string text = "？？？";
-                MenuDraw.OutlinedAt(text, x + (BatonFlagWidth - FontManager.MeasureSkinMain(text, 28).X) / 2f, BatonFlagY + 8, 28, Color.White, Color.Black);
+                MenuDraw.OutlinedAt(text, x + (BatonFlagWidth - FontManager.MeasureSkinMain(text, 38).X) / 2f, BatonFlagY + 11, 38, Color.White, Color.Black);
                 continue;
             }
             if (plan.Owner(i) == MyNo)
                 SmoothShapes.Rectangle(new(area.X - 6, area.Y - 6, area.Width + 12, area.Height + 12), BatonFlagHeight / 2 + 6, BatonTurnColor);
             DrawBatonPlate(plan.Owner(i), x, BatonFlagY, BatonFlagScale);
         }
+        Raylib.EndScissorMode();
     }
 }
