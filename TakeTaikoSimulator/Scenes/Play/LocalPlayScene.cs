@@ -93,7 +93,7 @@ public sealed class LocalPlayScene : Scene
                 try
                 {
                     SongHistory.SelectProfile(LocalSession.Profiles[p]);
-                    SongHistory.AddPlayed(song.Key, song.WriteTime);
+                    SongHistory.AddPlayed(song.Key, p == LocalSession.MenuPlayer ? 0 : song.AddedStamp);   // メニューを動かす人は、曲を開いたときに数えてある
                     LocalSession.WithOptions(p, players[p].SaveLocalRecord);
                     if (players[p].LocalResult?.RecordUpdate is SongRecordUpdate update && !update.Saved)
                         error += $" {p + 1}Pの記録を保存できませんでした。";

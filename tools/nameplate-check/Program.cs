@@ -105,74 +105,60 @@ try
     Check(CharaBaker.CacheFor(2) == CharaBaker.CacheFor(3), "同じキャラのキャッシュを共有");
     Check(CharaBaker.CacheFor(1) != CharaBaker.CacheFor(2), "異なるキャラのキャッシュを混ぜない");
     CharaBaker.Stop();
-    // 実際のデータ確定処理を呼ぶ。暗転中も元のエントリー画面は描かれる。
-    // GPU描画は呼ばず、その描画が参照する参加者番号が有効なことを確認する。
+    // データ選択（Scenes/Entry/PlayerJoin.cs）の、本物の確定・移動の処理を呼ぶ。画面は描かない。
+    //   12/22：前は、もう無い「人数を決める → データを選ぶ」の手順を確かめていて、コンパイルもできなかった
     Directory.Delete(path);
     PlayerDataStore.Save(2, new NamePlateConfig { Name = "2Pの人" });
-    PlayerDataStore.Save(3, new NamePlateConfig { Name = "3番目" });
-    FieldInfo Field(string name) => typeof(EntryScene).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
-    var decide = typeof(EntryScene).GetMethod("Decide", BindingFlags.NonPublic | BindingFlags.Instance)!;
-    int PlatePlayer(EntryScene scene) => LocalSession.Players[(int)Field("dataPlayerIndex").GetValue(scene)!];
-    foreach (int[] order in new[] { new[] { 0 }, new[] { 1 }, new[] { 0, 1 }, new[] { 1, 0 } })
+    if (File.Exists(PlayerDataStore.NamePath(3))) File.Delete(PlayerDataStore.NamePath(3));
+    FieldInfo Field(string name) => typeof(PlayerJoin).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+    object? Call(PlayerJoin join, string name, params object[] values) =>
+        typeof(PlayerJoin).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)!.Invoke(join, values);
+    foreach (int slot in new[] { 1, 2 })
     {
         LocalSession.Reset();
-        foreach (int side in order) LocalSession.Don(side);
-        int[] joined = LocalSession.Players;
-        var scene = new EntryScene(selectData: true);
-        for (int i = 0; i < joined.Length; i++)
-        {
-            Field("opened").SetValue(scene, .3f);
-            Field("cursor").SetValue(scene, i);
-            decide.Invoke(scene, null);
-            Check(LocalSession.Profiles[joined[i]] == i + 1, "各参加者のデータ確定");
-            Check((float)Field("communication").GetValue(scene)! == 0, "確定時に通信演出を開始");
-            int beforePlayer = (int)Field("dataPlayerIndex").GetValue(scene)!;
-            decide.Invoke(scene, null);
-            scene.OnBack();
-            Check((int)Field("dataPlayerIndex").GetValue(scene)! == beforePlayer, "演出中の再決定と戻るは無効");
-            var advance = typeof(EntryScene).GetMethod("AdvanceCommunication", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            advance.Invoke(scene, new object[] { 1f });
-            Check(!(bool)Field("communicationDone").GetValue(scene)!, "通信中に次の画面へ進まない");
-            advance.Invoke(scene, new object[] { 3.5f });
-            Check((bool)Field("communicationDone").GetValue(scene)!, "成功表示の後に一度だけ確定処理");
-
-            Check(PlatePlayer(scene) == joined[Math.Min(i + 1, joined.Length - 1)], "確定後の暗転中もネームプレートの参加者が範囲内");
-        }
-        Check((bool)Field("leaving").GetValue(scene)!, "最後の参加者の確定でモード選択へ移行");
-        scene.OnBack();
-        Check(PlatePlayer(scene) == joined[^1], "移行中のEscで確定済み参加者を失わない");
+        SongHistory.SelectProfile(slot == 1 ? 2 : 1);
+        var join = new PlayerJoin();
+        join.Open(0, 0, Array.Empty<int>(), overlay: false);
+        Field("cursor").SetValue(join, slot - 1);
+        Call(join, "Decide");
+        Check((float)Field("communication").GetValue(join)! < 0, "開いた直後の決定は受け付けない");
+        Field("opened").SetValue(join, .3f);
+        Call(join, "Decide");
+        Check((float)Field("communication").GetValue(join)! == 0 && join.Busy, "確定時に通信演出を開始");
+        Check(SongHistory.ActiveProfile == slot, "最初に入る人のデータを、今のデータにする");
+        Field("cursor").SetValue(join, 2 - slot);
+        Call(join, "Decide");
+        Check(SongHistory.ActiveProfile == slot, "演出中の再決定は無効");
+        Check(!join.Back() && join.Busy, "演出中の戻るは無効");
     }
-    // 未作成のデータへカーソルを移しても、作成や入力画面を始めない。
-    File.Delete(PlayerDataStore.NamePath(3));
-    LocalSession.Reset(); LocalSession.Don(0);
-    var browsing = new EntryScene(selectData: true);
-    Field("opened").SetValue(browsing, .3f);
-    var move = typeof(EntryScene).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!;
-    move.Invoke(browsing, new object[] { 1 });
-    move.Invoke(browsing, new object[] { 1 });
-    Check((int)Field("cursor").GetValue(browsing)! == 2, "未作成のデータ枠へ移動できる");
-    Check(!(bool)Field("naming").GetValue(browsing)!, "選択しただけでは名前入力を開かない");
-    Check(!PlayerDataStore.HasName(3), "選択しただけではデータを作らない");
-    decide.Invoke(browsing, null);
-    Check(!(bool)Field("naming").GetValue(browsing)!, "選択移動と同じフレームの決定は受け付けない");
-    Check(!(bool)Field("leaving").GetValue(browsing)!, "選択だけではモード選択へ移行しない");
-    Field("selectionChanged").SetValue(browsing, false);
-    PlayerDataStore.Save(3, new NamePlateConfig { Name = "3番目" });
-    decide.Invoke(browsing, null);
-    Check((bool)Field("leaving").GetValue(browsing)!, "次の入力で決定した場合は確定する");
-    // 見た目を変えても、人数確定→データ選択という手順は維持する。
-    var clickStart = typeof(EntryScene).GetMethod("ClickStart", BindingFlags.NonPublic | BindingFlags.Instance)!;
-    foreach (int count in new[] { 1, 2 })
+    // ほかの人が使っているデータは選べない
     {
         LocalSession.Reset();
-        var entry = new EntryScene();
-        clickStart.Invoke(entry, new object[] { count });
-        Check(LocalSession.Count == count && (float)Field("joiningTransition").GetValue(entry)! < 0, "最初のクリックは参加だけ");
-        clickStart.Invoke(entry, new object[] { count });
-        Check((float)Field("joiningTransition").GetValue(entry)! == 0, "次のクリックで人数確定");
-        entry.Update(.6f);
-        Check((bool)Field("choosing").GetValue(entry)! && !(bool)Field("naming").GetValue(entry)!, "人数確定後は名前入力ではなくデータ選択へ");
+        var join = new PlayerJoin();
+        join.Open(1, 1, new[] { 1 }, overlay: false);
+        Field("opened").SetValue(join, .3f);
+        Field("cursor").SetValue(join, 0);
+        Call(join, "Decide");
+        Check(!join.Busy && (string)Field("error").GetValue(join)! != "", "使用中のデータは断る");
     }
+    // 未作成のデータへカーソルを移しても、作成や入力画面を始めない
+    {
+        LocalSession.Reset();
+        var join = new PlayerJoin();
+        join.Open(0, 0, Array.Empty<int>(), overlay: false);
+        Field("opened").SetValue(join, .3f);
+        Field("cursor").SetValue(join, 1);
+        Call(join, "Move", 1);
+        Check((int)Field("cursor").GetValue(join)! == 2, "未作成のデータ枠へ移動できる");
+        Call(join, "Decide");
+        Check(!join.Naming && !join.Busy, "選択移動と同じフレームの決定は受け付けない");
+        Check(!PlayerDataStore.HasName(3), "選択しただけではデータを作らない");
+        PlayerDataStore.Save(3, new NamePlateConfig { Name = "3番目" });
+        Field("selectionChanged").SetValue(join, false);
+        Call(join, "Decide");
+        Check(join.Busy && SongHistory.ActiveProfile == 3, "次の入力で決定した場合は確定する");
+    }
+    LocalSession.Reset();
     // コンフィグの表示段位だけでは解禁しない。合格記録から、プレイヤー別に選ぶ。
     SongHistory.SelectProfile(1);
     Check(SongHistory.GetEarnedDanRanks(1).Count == 0, "コンフィグで付けた段位は獲得済みにしない");
@@ -212,7 +198,7 @@ try
     Check(SongHistory.GetEarnedDanRanks(2).Single() == new EarnedDanRank(5, false, 0), "実際の手動合格の保存経路から解禁");
     SongHistory.SelectProfile(1);
 
-    LocalSession.Reset(); LocalSession.Don(0); LocalSession.Profiles[0] = 1;
+    LocalSession.Reset(); LocalSession.Join(0, 0); LocalSession.Profiles[0] = 1;
     var dressing = new DressingScene(); dressing.Enter();
     var choices = (System.Collections.IDictionary)typeof(DressingScene).GetField("rankChoices", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(dressing)!;
     Check(((Array)choices[1]!).Length == 7, "獲得した金合格・虹までと非表示だけを選択肢にする");

@@ -1,48 +1,45 @@
 using Raylib_cs;
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.Online;
+using TakeTaikoSimulator.UI;
 
 namespace TakeTaikoSimulator.Scenes;
 
-// オンラインの相手の様子（12/16 たけらい C「相手のゲージ・コンボも見せる」）
+// 1対1対戦の相手の様子（12/16 たけらい C「相手のゲージ・コンボも見せる」。12/22 にルームの画面と同じ見た目へ）
 //   画面の右下に、1人1行：名前（難易度）・点数・ゲージの棒・コンボ。点数の高い順
 //   演奏画面では今の様子、結果画面では最後の結果（final = true のとき見出しを「結果」にする）
+//   ルームのみんなで演奏では使わない（演奏中は PlayScene.Band.cs、リザルトは ResultRanking.cs）
 internal static class RivalPanel
 {
-    private const int Left = 1490, Top = 560, Width = 410, Row = 58, MaxRows = 7;
-    private static readonly Color Back = new(15, 23, 44, 215);
-    private static readonly Color GaugeBack = new(60, 70, 90, 255);
-    private static readonly Color GaugeColor = new(240, 90, 60, 255);
-    private static readonly Color GaugeClear = new(250, 200, 60, 255);
+    private const float Left = 1480, Top = 560, Width = 420, Row = 66;
+    private const int MaxRows = 7;
 
     public static void Draw(IReadOnlyList<MatchRival> rivals, bool final = false)
     {
         if (rivals.Count == 0) return;
         var rows = rivals.OrderByDescending(r => r.Stats.Score).Take(MaxRows).ToArray();
-        int height = 40 + rows.Length * Row;
-        Raylib.DrawRectangle(Left, Top, Width, height, Back);
-        Raylib.DrawRectangle(Left, Top + 37, Width, 2, Color.SkyBlue);
-        FontManager.Draw(final ? "結果" : "ほかの人", Left + 14, Top + 6, 24, Color.White);
+        Rectangle panel = new(Left, Top, Width, 56 + rows.Length * Row);
+        UiTheme.FillPanel(panel, 24, 0.94f);
+        SmoothShapes.Border(panel, 24, 1.5f, Gui.AccentColor);
+        FontManager.Draw(final ? "結果" : "ほかの人", Left + 24, Top + 12, 24, Gui.SakuraColor);
 
         for (int i = 0; i < rows.Length; i++)
         {
             MatchRival rival = rows[i];
-            int y = Top + 44 + i * Row;
+            float y = Top + 52 + i * Row;
             string name = rival.Course.Length > 0 ? $"{rival.Name}（{rival.Course}）" : rival.Name;
-            Color nameColor = rival.Dropped ? Color.Gray : Color.White;
-            FontManager.Draw(Fit(name, 22, 250), Left + 14, y, 22, nameColor);
+            FontManager.Draw(Fit(name, 22, 240), Left + 24, y, 22, rival.Dropped ? Gui.MutedTextColor : Gui.TextColor);
             string score = rival.Dropped ? "切断" : $"{rival.Stats.Score:N0}";
-            float scoreWidth = FontManager.Measure(score, 22).X;
-            FontManager.Draw(score, Left + Width - 14 - scoreWidth, y, 22, rival.Done ? Color.Gold : Color.White);
+            FontManager.Draw(score, Left + Width - 24 - FontManager.Measure(score, 24).X, y - 1, 24, rival.Dropped ? Gui.MutedTextColor : Gui.TextColor);
 
             // ゲージ（0〜100）とコンボ
-            int barY = y + 30, barWidth = 260;
-            Raylib.DrawRectangle(Left + 14, barY, barWidth, 12, GaugeBack);
-            int filled = barWidth * Math.Clamp(rival.Stats.Gauge, 0, 100) / 100;
-            Raylib.DrawRectangle(Left + 14, barY, filled, 12, rival.Stats.Gauge >= 80 ? GaugeClear : GaugeColor);
-            Raylib.DrawRectangle(Left + 14 + barWidth * 80 / 100, barY - 2, 2, 16, Color.White);   // クリアの目安（80%）
+            Rectangle bar = new(Left + 24, y + 35, 250, 10);
+            SmoothShapes.Rectangle(bar, 5, Gui.TrackColor);
+            float filled = bar.Width * Math.Clamp(rival.Stats.Gauge, 0, 100) / 100f;
+            if (filled > 0) SmoothShapes.Rectangle(new(bar.X, bar.Y, Math.Max(bar.Height, filled), bar.Height), 5, rival.Stats.Gauge >= 80 ? new Color(250, 200, 60, 255) : Gui.AccentColor);
+            SmoothShapes.Rectangle(new(bar.X + bar.Width * 0.8f, bar.Y - 3, 2, 16), 0, Gui.TextColor);   // クリアの目安（80%）
             string combo = $"{rival.Stats.Combo} コンボ";
-            FontManager.Draw(combo, Left + Width - 14 - FontManager.Measure(combo, 18).X, barY - 4, 18, Color.LightGray);
+            FontManager.Draw(combo, Left + Width - 24 - FontManager.Measure(combo, 18).X, bar.Y - 9, 18, Gui.SubTextColor);
         }
     }
 

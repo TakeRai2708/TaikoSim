@@ -84,6 +84,7 @@ namespace TakeTaikoSimulator.Scenes
         private DanCourse? confirming;
         private int confirmChoice = 1;   // 0＝スパナ（演奏オプション。A-Style のときだけ）・1＝挑戦する・2＝挑戦しない
         private float confirmAge;
+        public override bool IsWaitingKey => options.IsTyping;
         private readonly PlayOptionsPanel options = new();   // 確認のスパナから開く演奏オプション
 
         private string toast = "";
@@ -126,7 +127,7 @@ namespace TakeTaikoSimulator.Scenes
         private float slideTime = 99f;
 
         /// <param name="intro">モード選択から来たときは true（入りの演出を出す）。段位から戻ってきたときは false</param>
-        public DanSelectScene(bool intro = false) => withIntro = intro;
+        public DanSelectScene(bool intro = false) => withIntro = intro && !SceneManager.SkipTransitions;
 
         // aup2 が無いスキン（シンプル）の入り：本家みたいな扉や文字の演出はしないで、
         //   画面が明るくなってきたら（0.2秒）札が左から出て（0.7秒）、パネルがすべりこむ（0.2秒）だけ。合わせて約1.1秒
@@ -234,7 +235,7 @@ namespace TakeTaikoSimulator.Scenes
             if (deciding != null)
             {
                 decideTimer += dt;
-                if (decideTimer < DecideBlink) return;
+                if (!SceneManager.SkipTransitions && decideTimer < DecideBlink) return;
                 DanCourse course = deciding;
                 deciding = null;
                 Start(course);
@@ -319,7 +320,7 @@ namespace TakeTaikoSimulator.Scenes
             MenuVoice.Play(ConfirmVoice);
             confirming = course;
             confirmChoice = 2;   // 11/22 TaikøNauts の録画：最初は「挑戦しない」にカーソル
-            confirmAge = 0f;
+            confirmAge = SceneManager.SkipTransitions ? 1f : 0f;
         }
 
         private void CloseConfirm()

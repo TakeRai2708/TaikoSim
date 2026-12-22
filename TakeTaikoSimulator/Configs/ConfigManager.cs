@@ -37,19 +37,21 @@ namespace TakeTaikoSimulator.Configs
         private static bool SameJson<T>(T left, T right, JsonTypeInfo<T> info) =>
             JsonSerializer.Serialize(left, info) == JsonSerializer.Serialize(right, info);
 
-        public static void Replace(GameConfig game, SoundConfig sound, KeyConfig key, SkinConfig skin)
+        /// <returns>ファイルにも保存できたか</returns>
+        public static bool Replace(GameConfig game, SoundConfig sound, KeyConfig key, SkinConfig skin)
         {
             Game = game;
             UI.UiTheme.Apply(game);
             Sound = sound;
             Key = key;
             Skin = skin;
-            SaveAll();
+            return SaveAll();
         }
 
         // 全部の設定を読み込む(起動時に1回呼ぶ)
         public static void LoadAll()
         {
+            unreadable.Clear();
             Sound = Load(SoundConfig.FileName, AppJsonContext.Default.SoundConfig);
             Game = Load(GameConfig.FileName, AppJsonContext.Default.GameConfig);
             Key = Load(KeyConfig.FileName, AppJsonContext.Default.KeyConfig);
@@ -87,8 +89,22 @@ namespace TakeTaikoSimulator.Configs
             SaveAll();
         }
 
-        // 全部の設定を保存する
-        public static void SaveAll()
+        // 全部の設定を保存する。保存できなくても、ゲームは止めない（右上にお知らせを出す）
+        public static bool SaveAll()
+        {
+            try
+            {
+                SaveFiles();
+                return unreadable.Count == 0;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                SafeFile.Tell($"設定を保存できませんでした：{ex.Message}");
+                return false;
+            }
+        }
+
+        private static void SaveFiles()
         {
             Save(SoundConfig.FileName, Sound, AppJsonContext.Default.SoundConfig);
             Save(GameConfig.FileName, Game, AppJsonContext.Default.GameConfig);
@@ -164,34 +180,53 @@ namespace TakeTaikoSimulator.Configs
 
             try
             {
-                string json = File.ReadAllText(path);
-                T? loaded = JsonSerializer.Deserialize(json, info);
-
-                if (loaded == null)
-                {
-                    throw new JsonException("中身が空です");
-                }
-
+                string json = SafeFile.Read(path);
+                T loaded = Parse(json, info);
+                SafeFile.KeepGood(path, json);   // 読めた中身を控えに残す（次にこわれていたら、ここから戻す）
                 return loaded;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // ほかのソフトが使っているなどで読めない → 控え（無ければ初期値）で動かす。
+                //   中身は無事かもしれないので、今回の起動では上書きしない
+                unreadable.Add(fileName);
+                SafeFile.Tell($"{fileName} を読めませんでした（この設定は、今回は保存しません）：{ex.Message}");
+                return LoadGood(path, info) ?? new T();
             }
             catch (Exception ex) when (ex is JsonException || ex is NotSupportedException)
             {
-                // ファイルが壊れてる → .bak に退避して初期値で作り直す
-                string backupPath = path + ".bak";
-                File.Copy(path, backupPath, true);
-                Console.WriteLine($"[Config] {fileName} が壊れていたので {fileName}.bak に退避して初期値で作り直します");
-                Console.WriteLine($"[Config] 理由: {ex.Message}");
-                return new T();
+                // ファイルが壊れてる → .bak に退避して、控えから戻す（控えも無ければ初期値）
+                try { File.Copy(path, SafeFile.BrokenPath(path), true); }
+                catch (Exception copy) when (copy is IOException || copy is UnauthorizedAccessException)
+                { Console.WriteLine($"[Config] {fileName} を退避できませんでした: {copy.Message}"); }
+                Console.WriteLine($"[Config] {fileName} が壊れていました。理由: {ex.Message}");
+                T? good = LoadGood(path, info);
+                SafeFile.Tell($"{fileName} が壊れていたので、{(good != null ? "前に起動したときの控えから戻しました" : "初期値にしました")}");
+                return good ?? new T();
+            }
+        }
+
+        // 起動したときに読めなかった設定ファイル（中身を消さないように、この起動では保存しない）
+        private static readonly HashSet<string> unreadable = new();
+
+        private static T Parse<T>(string json, JsonTypeInfo<T> info) where T : class =>
+            JsonSerializer.Deserialize(DataPaths.FixFolderText(json), info) ?? throw new JsonException("中身が空です");
+
+        private static T? LoadGood<T>(string path, JsonTypeInfo<T> info) where T : class
+        {
+            try { return File.Exists(SafeFile.GoodPath(path)) ? Parse(SafeFile.Read(SafeFile.GoodPath(path)), info) : null; }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is NotSupportedException)
+            {
+                Console.WriteLine($"[Config] {Path.GetFileName(path)} の控えも読めませんでした: {ex.Message}");
+                return null;
             }
         }
 
         // 1つの設定ファイルを保存する(共通処理)
         private static void Save<T>(string fileName, T config, JsonTypeInfo<T> info)
         {
-            Directory.CreateDirectory(ConfigFolder);
-            string path = Path.Combine(ConfigFolder, fileName);
-            string json = JsonSerializer.Serialize(config, info);
-            File.WriteAllText(path, json);
+            if (unreadable.Contains(fileName)) return;
+            SafeFile.Write(Path.Combine(ConfigFolder, fileName), JsonSerializer.Serialize(config, info));
         }
     }
 }

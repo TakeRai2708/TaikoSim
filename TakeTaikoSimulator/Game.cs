@@ -24,6 +24,12 @@ namespace TakeTaikoSimulator
         // 設定パネルを開く(モード選択の「設定」から)
         public static void OpenSettings() => settings.Open(fullScreen: true);
 
+        // 設定パネルを横に開く(F1 と同じ。オンラインの画面の「設定」ボタンから)
+        public static void OpenSettingsPanel() { if (!settings.IsOpen) settings.Open(); }
+
+        // 設定パネルを、すぐ閉じる(ルームの演奏が始まったとき)
+        public static void ForceCloseSettings() => settings.ForceClose();
+
         // 右上に少しだけ出すお知らせ(スクショ保存したよ、とか)
         private string toastText = "";
         private float toastTimer = 0f;
@@ -106,6 +112,7 @@ namespace TakeTaikoSimulator
             SceneManager.ChangeScene(new LoadingScene());
 
             // ウィンドウの×が押されるか、ShouldExit が true になるまで繰り返す
+            bool enteredPlay = false;
             while (!Raylib.WindowShouldClose() && !ShouldExit)
             {
                 DebugLog.BeginFrame();
@@ -119,10 +126,20 @@ namespace TakeTaikoSimulator
                     toastText = keyMessage;
                     toastTimer = 8f;
                 }
+                if (SafeFile.TakeMessage() is string fileMessage)   // 設定・記録を控えから戻した・保存できない
+                {
+                    toastText = fileMessage;
+                    toastTimer = 8f;
+                }
                 Screen.ApplyIfRequested(); // 設定でウィンドウの大きさなどが変わっていたら反映
                 SceneManager.Update(dt);   // 画面の切り替えの、暗くする・明るくする
+                Scene? previous = SceneManager.Current;
                 SceneManager.ApplyChange();
-                Update(dt);
+                // 幕を省いた場合も、前フレームの読み込み時間で演奏開始位置が飛ばないようにする。
+                bool firstFrame = SceneManager.SkipTransitions && previous != SceneManager.Current
+                    && SceneManager.Current is PlayScene or LocalPlayScene or TrainingScene;
+                Update(enteredPlay || firstFrame ? 0f : dt);
+                enteredPlay = firstFrame;
                 MenuBgm.Update(SceneManager.Current, dt);
                 WindowsIme.EndFrame(); // このフレームで文字の入力を頼まれていなければ IME を切る
                 Draw();
@@ -221,6 +238,11 @@ namespace TakeTaikoSimulator
             // スクリーンショットはどこでも反応する(設定パネル中・演奏中も)
             // ただしキー入力待ちのとき(設定パネル・セットアップ画面)は、登録の方を優先するので無視
             bool waitingKey = settings.IsWaitingKey || (SceneManager.Current?.IsWaitingKey ?? false);
+            if (InputManager.UpdateEscape(!waitingKey && !Gui.IsEditing && !settings.ShowingFastHelp))
+            {
+                ShouldExit = true;
+                return;
+            }
             if (!waitingKey && InputManager.IsSystemPressed(SystemAction.Screenshot))
             {
                 Screen.RequestScreenshot();
@@ -237,6 +259,8 @@ namespace TakeTaikoSimulator
             // 設定パネルが開いているときは、後ろの画面は操作させない
             if (settings.IsOpen)
             {
+                if (!SceneManager.IsBlocking) SceneManager.Current?.UpdateBehindSettings();
+                if (!settings.IsOpen) { settingsClosedThisFrame = true; return; }   // 演奏が始まるので閉じた
                 t = DebugLog.Begin();
                 settings.Update(dt);
                 DebugLog.End(PerfSection.SettingsUpdate, t);
@@ -293,6 +317,7 @@ namespace TakeTaikoSimulator
                 settings.Draw();
                 DebugLog.End(PerfSection.SettingsDraw, t);
             }
+            ImeCandidateList.Draw();   // 日本語入力の候補（画面いっぱいのときだけ。どの入力欄でも同じ）
 
             t = DebugLog.Begin();
             DebugLog.PauseTextCount(true); // この表示の文字は「文字の数」に入れない

@@ -27,6 +27,11 @@ namespace TakeTaikoSimulator.Charts
         // .tja の更新日時(UTC の Ticks。「最近追加された曲」に使う。取れなかったら 0)
         public long WriteTime { get; init; }
 
+        // ゲームがこの曲を初めて見つけた日時(UTC の Ticks。NEW の印に使う)。はじめからあった曲・分からない曲は 0
+        public long AddedAt { get; init; }
+        // 「最近追加された曲」の並びと、開いた回数を数えるときの目印。見つけた日時が分からない曲は、今までどおり更新日時
+        public long AddedStamp => AddedAt > 0 ? AddedAt : WriteTime;
+
         // Songs フォルダから見た .tja の場所(遊んだ曲・お気に入りの記録に使う)
         public string Key => Path.GetRelativePath(SongList.SongsFolder, TjaPath);
 
@@ -103,8 +108,24 @@ namespace TakeTaikoSimulator.Charts
     //       (前は box.def の無いフォルダもフォルダ名でカテゴリにしていた。Songs に直接置いた曲は「その他」だった)
     public static class SongList
     {
-        // 曲を入れる場所(exe の横の Songs フォルダ)
-        public static string SongsFolder => Configs.DataPaths.Data("Songs");
+        // 曲を入れる場所(設定で指定したフォルダ。指定が無ければ exe の横の Songs フォルダ)
+        //   1曲ずつ何度も聞かれるので、指定が変わったときだけ作り直す
+        public static string SongsFolder
+        {
+            get
+            {
+                string setting = Configs.ConfigManager.Game.SongsFolder;
+                FolderCache? known = songsFolder;
+                if (known == null || known.Setting != setting)
+                    songsFolder = known = new FolderCache(setting, Configs.DataPaths.Folder(setting, "Songs"));
+                return known.Path;
+            }
+        }
+        private sealed record FolderCache(string Setting, string Path);
+        private static volatile FolderCache? songsFolder;
+
+        // 指定したフォルダが無いか(外付けのドライブを抜いているときなど)
+        public static bool FolderMissing => Configs.ConfigManager.Game.SongsFolder.Trim().Length > 0 && !Directory.Exists(SongsFolder);
 
         // カテゴリの一覧(フォルダの名前順。「その他」があれば一番下)
         public static List<SongCategory> Categories { get; private set; } = new();
@@ -126,6 +147,34 @@ namespace TakeTaikoSimulator.Charts
         // 読み終わった .tja の数
         public static int ScanDone => Volatile.Read(ref scanDone);
 
+        // 曲を探している間の文字。フォルダの総数は探し終わるまで分からないので、前に探したときの数を「約」で出す(12/22)
+        public static string SearchText
+        {
+            get
+            {
+                int folders = Volatile.Read(ref scanFolders), guess = Volatile.Read(ref scanFolderGuess);
+                return folders == 0 ? "曲ファイルを探しています…"
+                    : guess >= folders ? $"曲ファイルを探しています…　{folders} / 約{guess} フォルダ"
+                    : $"曲ファイルを探しています…　{folders} フォルダ";
+            }
+        }
+
+        // 全体の進み具合(0〜1)：曲を探すので7割、情報を読むので3割(ほとんどはキャッシュから読むので、探す方が長い)
+        public static double ScanProgress
+        {
+            get
+            {
+                const double search = 0.7;
+                int total = ScanTotal;
+                if (total == 0) return 1;
+                if (total > 0) return search + (1 - search) * Math.Min(1.0, (double)ScanDone / total);
+                int folders = Volatile.Read(ref scanFolders), guess = Volatile.Read(ref scanFolderGuess);
+                // 初めて探すときは目安が無いので、だんだんゆっくり進める(300フォルダで約6割)
+                double part = guess > 0 ? (double)folders / guess : 1 - Math.Exp(-folders / 300.0);
+                return search * Math.Min(0.98, part);
+            }
+        }
+
         // 読めなかった曲の数(最後に読み終わったときの数)
         public static int ErrorCount { get; private set; } = 0;
 
@@ -133,6 +182,8 @@ namespace TakeTaikoSimulator.Charts
         // ※2つの流れから同時に触るので、Volatile / Interlocked で読み書きする
         private static int scanTotal = -1;
         private static int scanDone = 0;
+        private static int scanFolders = 0;     // 探し終わったフォルダの数
+        private static int scanFolderGuess = 0; // 前に探したときのフォルダの数(分からなければ 0)
         private static ScanResult? finished = null; // 裏の係が読み終わったら、ここに結果を置く
 
         private sealed record ScanResult(List<SongCategory> Categories, int ErrorCount);
@@ -185,16 +236,27 @@ namespace TakeTaikoSimulator.Charts
             IsScanning = true;
             Volatile.Write(ref scanTotal, -1);
             Volatile.Write(ref scanDone, 0);
+            Volatile.Write(ref scanFolders, 0);
+            Volatile.Write(ref scanFolderGuess, 0);
             Volatile.Write(ref finished, null);
 
             Task.Run(ScanInBackground);
         }
 
+        // 受信後にルームを離れても、保存した曲を一覧に反映する。読み込み中の依頼は次の周回にまとめる。
+        private static int scanRequested;
+        internal static void RequestScan() => Interlocked.Exchange(ref scanRequested, 1);
+        internal static bool ScanRequested => Volatile.Read(ref scanRequested) != 0;
+
         // 毎フレーム呼ぶ(Game から)。裏の読み込みが終わっていたら、新しい一覧に入れ替える
         // 入れ替えはここ(メインの流れ)でだけやるので、画面を描いている途中で一覧が変わることはない
         public static void Update()
         {
-            if (!IsScanning) return;
+            if (!IsScanning)
+            {
+                if (ScanRequested && Interlocked.Exchange(ref scanRequested, 0) != 0) StartScan();
+                return;
+            }
 
             ScanResult? result = Volatile.Read(ref finished);
             if (result == null) return; // まだ読んでいる
@@ -239,10 +301,17 @@ namespace TakeTaikoSimulator.Charts
             int searchedFolders = 0;
             string root = SongsFolder;
 
+            // キャッシュは先に読む(前に探したときのフォルダの数を、進み具合の目安に使う)
+            Dictionary<string, SongCacheItem> cache = LoadCache(out string cacheRoot, out int cachedFolders);
+            bool sameRoot = cacheRoot.Length == 0 || string.Equals(cacheRoot, root, StringComparison.OrdinalIgnoreCase);
+            if (sameRoot) Volatile.Write(ref scanFolderGuess, cachedFolders);
+
             // ----- 1. .tja を探す -----
             try
             {
-                Directory.CreateDirectory(root); // 無ければ作っておく
+                // 無ければ作っておく。設定で指定した場所は作らない(書きまちがいや、つながっていないドライブに空のフォルダを作らないように)
+                if (!FolderMissing) Directory.CreateDirectory(root);
+                else Console.WriteLine($"[Songs] 指定されたフォルダがありません: {root}");
 
                 // 1回の列挙でTJAと子フォルダを同時に取得する。
                 List<DirectoryInfo> topFolders = new();
@@ -285,7 +354,9 @@ namespace TakeTaikoSimulator.Charts
             Volatile.Write(ref scanTotal, found.Count);
 
             // ----- 2. 1曲ずつ読む(CPU のコアを使って何曲か同時に読む。1コアは画面用に残す) -----
-            Dictionary<string, SongCacheItem> cache = LoadCache();
+            // 前に読んだときに無かった曲を「追加された曲」にする（12/22 たけらい「追加した曲に new ってつけたい」）
+            //   初めて読むとき・曲のフォルダを変えたときは、全部が新しく見えるので付けない
+            long addedNow = cache.Count > 0 && sameRoot ? DateTime.UtcNow.Ticks : 0;
             SongEntry[] entries = new SongEntry[found.Count];
             SongCacheItem?[] newCache = new SongCacheItem?[found.Count];
             int cachedCount = 0;
@@ -293,7 +364,7 @@ namespace TakeTaikoSimulator.Charts
             ParallelOptions options = new() { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) };
             Parallel.For(0, found.Count, options, i =>
             {
-                entries[i] = LoadEntry(root, found[i].Tja, cache, out newCache[i], out bool fromCache, found[i].Info);
+                entries[i] = LoadEntry(root, found[i].Tja, cache, addedNow, out newCache[i], out bool fromCache, found[i].Info);
                 if (fromCache) Interlocked.Increment(ref cachedCount);
                 Interlocked.Increment(ref scanDone);
             });
@@ -316,7 +387,8 @@ namespace TakeTaikoSimulator.Charts
                 category.Songs.Sort((a, b) => string.Compare(a.TjaPath, b.TjaPath, StringComparison.OrdinalIgnoreCase));
             }
 
-            SaveCache(newCache);
+            // フォルダが見つからないとき（ドライブを抜いているなど）は、覚えている分を消さない
+            if (!FolderMissing) SaveCache(newCache, root, searchedFolders);
 
             errorCount = entries.Count(e => e.HasError);
             Console.WriteLine($"[Songs] {found.Count}曲を {watch.Elapsed.TotalSeconds:F2} 秒で読みました"
@@ -354,6 +426,7 @@ namespace TakeTaikoSimulator.Charts
             Action<DirectoryInfo> addFolder, ref int searchedFolders)
         {
             searchedFolders++;
+            Volatile.Write(ref scanFolders, searchedFolders);
             try
             {
                 // 11/22 たけらい「段位道場フォルダの箱が曲選択に出るのはおかしい」：
@@ -428,7 +501,7 @@ namespace TakeTaikoSimulator.Charts
         // 1曲分を用意する。キャッシュが使えればキャッシュから、使えなければ .tja を読む(裏の係から何曲か同時に呼ばれる)
         //   newItem   … 次に保存するキャッシュ(保存しないときは null)
         //   fromCache … キャッシュから作ったか
-        private static SongEntry LoadEntry(string root, string tja, Dictionary<string, SongCacheItem> cache,
+        private static SongEntry LoadEntry(string root, string tja, Dictionary<string, SongCacheItem> cache, long addedNow,
             out SongCacheItem? newItem, out bool fromCache, FileInfo? metadata = null)
         {
             string key = Path.GetRelativePath(root, tja); // キャッシュの見出し(Songs から見た場所)
@@ -450,8 +523,11 @@ namespace TakeTaikoSimulator.Charts
                 // 読むときにもう一度失敗するので、ここでは何もしない
             }
 
+            // 前からある曲は、中身を直しても「追加された曲」にはしない
+            long addedAt = cache.TryGetValue(key, out SongCacheItem? known) ? known.AddedAt : addedNow;
+
             // ----- キャッシュが使えるか(日時も大きさも同じ＝中身は変わっていない) -----
-            if (size >= 0 && cache.TryGetValue(key, out SongCacheItem? item) && item.WriteTime == writeTime && item.Size == size)
+            if (size >= 0 && known is SongCacheItem item && item.WriteTime == writeTime && item.Size == size)
             {
                 newItem = item;
                 fromCache = true;
@@ -464,17 +540,19 @@ namespace TakeTaikoSimulator.Charts
                     Courses = item.Courses.Select(c => (c.Type, c.Level)).ToList(),
                     Error = item.Error,
                     WriteTime = writeTime,
+                    AddedAt = addedAt,
                 };
             }
 
             // ----- 読み直す -----
-            SongEntry entry = ReadEntry(tja, relativeFolder, writeTime);
+            SongEntry entry = ReadEntry(tja, relativeFolder, writeTime, addedAt);
             if (size >= 0 && entry.Error != ReadFailedMessage)
             {
                 newItem = new SongCacheItem
                 {
                     Path = key,
                     WriteTime = writeTime,
+                    AddedAt = addedAt,
                     Size = size,
                     Title = entry.Title,
                     Subtitle = entry.Subtitle,
@@ -486,7 +564,7 @@ namespace TakeTaikoSimulator.Charts
         }
 
         // .tja を1つ読んで、一覧に出す情報だけ取り出す
-        private static SongEntry ReadEntry(string tja, string relativeFolder, long writeTime)
+        private static SongEntry ReadEntry(string tja, string relativeFolder, long writeTime, long addedAt)
         {
             try
             {
@@ -503,6 +581,7 @@ namespace TakeTaikoSimulator.Charts
                         .ToList(),
                     Error = chart.Courses.Count == 0 ? "譜面（#START〜#END）がありません" : "",
                     WriteTime = writeTime,
+                    AddedAt = addedAt,
                 };
             }
             catch (Exception ex)
@@ -516,6 +595,7 @@ namespace TakeTaikoSimulator.Charts
                     Title = Path.GetFileNameWithoutExtension(tja),
                     Error = ReadFailedMessage,
                     WriteTime = writeTime,
+                    AddedAt = addedAt,
                 };
             }
         }
@@ -523,8 +603,10 @@ namespace TakeTaikoSimulator.Charts
         // ===== キャッシュの読み書き =====
 
         // キャッシュを読む(無い・壊れている・版が違う → 空。全部読み直しになるだけ)
-        private static Dictionary<string, SongCacheItem> LoadCache()
+        private static Dictionary<string, SongCacheItem> LoadCache(out string root, out int folders)
         {
+            root = "";
+            folders = 0;
             Dictionary<string, SongCacheItem> result = new(StringComparer.OrdinalIgnoreCase); // Windows は大文字小文字を区別しない
             try
             {
@@ -533,10 +615,14 @@ namespace TakeTaikoSimulator.Charts
                 SongCacheFile? file = JsonSerializer.Deserialize(File.ReadAllText(CacheFile), AppJsonContext.Default.SongCacheFile);
                 if (file == null || file.Version != CacheVersion) return result;
 
+                root = file.Root ?? "";
                 foreach (SongCacheItem item in file.Songs)
                 {
                     result[item.Path] = item;
                 }
+                // 数を残していない前の版のキャッシュは、曲が入っているフォルダの数を目安にする
+                folders = file.Folders > 0 ? file.Folders
+                    : file.Songs.Select(s => Path.GetDirectoryName(s.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
             {
@@ -546,13 +632,15 @@ namespace TakeTaikoSimulator.Charts
         }
 
         // キャッシュを保存する(今ある曲の分だけ。消した曲の分は残らない)
-        private static void SaveCache(SongCacheItem?[] items)
+        private static void SaveCache(SongCacheItem?[] items, string root, int folders)
         {
             try
             {
                 SongCacheFile file = new SongCacheFile
                 {
                     Version = CacheVersion,
+                    Root = root,
+                    Folders = folders,
                     Songs = items.Where(i => i != null).Select(i => i!).ToList(),
                 };
 
@@ -597,6 +685,8 @@ namespace TakeTaikoSimulator.Charts
     internal sealed class SongCacheFile
     {
         public int Version { get; set; }
+        public string Root { get; set; } = "";     // どの曲のフォルダを読んだか
+        public int Folders { get; set; }           // 探したフォルダの数(次に探すときの、進み具合の目安)
         public List<SongCacheItem> Songs { get; set; } = new();
     }
 
@@ -605,6 +695,7 @@ namespace TakeTaikoSimulator.Charts
     {
         public string Path { get; set; } = "";     // Songs フォルダから見た .tja の場所
         public long WriteTime { get; set; }        // .tja の更新日時(UTC。Ticks という細かい単位)
+        public long AddedAt { get; set; }          // 初めて見つけた日時(UTC の Ticks。はじめからあった曲は 0)
         public long Size { get; set; }             // .tja の大きさ(バイト)
         public string Title { get; set; } = "";
         public string Subtitle { get; set; } = "";

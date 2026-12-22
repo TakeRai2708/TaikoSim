@@ -89,6 +89,13 @@ public static class NamePlate
         string folder = Path.Combine(root, Root, "Plates", id);
         return File.Exists(Path.Combine(folder, "Base.png")) || File.Exists(Path.Combine(folder, "Anime.aup2")) ? id : "00";
     }
+    // 今のスキンに、その番号のプレートがあるか（オンラインで、相手のプレートを持っていないときに「おまかせ」で出すため。12/22）
+    public static bool Exists(string id)
+    {
+        if (!CosmeticCatalog.SafeId(id) || SkinManager.CurrentPath is not string root) return false;
+        string folder = Path.Combine(root, Root, "Plates", id);
+        return File.Exists(Path.Combine(folder, "Base.png")) || File.Exists(Path.Combine(folder, "Anime.aup2"));
+    }
     public static string ResolveId(string? id, int side) => CosmeticCatalog.SafeId(id) ? id! : DefaultId(side);
 
     public static void Preload()

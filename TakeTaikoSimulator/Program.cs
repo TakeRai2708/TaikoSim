@@ -12,6 +12,9 @@ namespace TakeTaikoSimulator
                 return;
             using var gameLock = applicationLock;
 
+            // 予想していないエラーで落ちるとき、理由をログに残す
+            Diagnostics.CrashLog.Install();
+
             // データは exe の横に置く。旧保存先からは必要なフォルダーだけ引き継ぐ。
             Configs.DataPaths.Prepare();
 

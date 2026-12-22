@@ -60,18 +60,7 @@ namespace TakeTaikoSimulator.Scenes
             PointsPerGood = CalculatePointsPerGood(course);
             long[] borders = { 500_000, 600_000, 700_000, 800_000, 900_000, 950_000, CalculateCeilingScore(course, PointsPerGood) };
             Array.Copy(borders, ScoreRankBorders, ScoreRankCount);
-            Norma = course.Level switch
-            {
-                11 => 88,
-                12 => 92,
-                >= 13 => 96,
-                _ => course.Type switch
-                {
-                    CourseType.Easy => 60,
-                    CourseType.Normal or CourseType.Hard => 70,
-                    _ => 80,
-                },
-            };
+            Norma = NormaOf(course.Type, course.Level);
 
             Array.Clear(goodGain);
             Array.Clear(okGain);
@@ -94,6 +83,20 @@ namespace TakeTaikoSimulator.Scenes
                 badGain[b] = TruncateGain(-gain * damage);
             }
         }
+
+        /// <summary>クリアになる魂ゲージ（%）</summary>
+        public static int NormaOf(CourseType type, int level) => level switch
+        {
+            11 => 88,
+            12 => 92,
+            >= 13 => 96,
+            _ => type switch
+            {
+                CourseType.Easy => 60,
+                CourseType.Normal or CourseType.Hard => 70,
+                _ => 80,
+            },
+        };
 
         /// <summary>branch の分岐をずっと通ったときの、ふつうの音符(ドン・カッ・大ドン・大カッ)の数</summary>
         public static int CountRegularNotes(Course course, BranchType branch) =>

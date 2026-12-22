@@ -13,7 +13,8 @@ namespace TakeTaikoSimulator.Graphics
         private const string Root = "Image/04.EnsoGame/";
         private static BackgroundSet skin = new();
         private double elapsed, clearElapsed;
-        private bool wasClear;
+        private bool wasClear, belowWasClear;
+        private double belowClearFrom;
         // 魂ゲージ MAX の演出(Mob)：-1 = 出ていない。MAX になったら In → Loop をくり返す、MAX でなくなったら End まで流して消える
         private double mobFrame = -1;
         private readonly PlayDancers dancers = new();
@@ -25,7 +26,8 @@ namespace TakeTaikoSimulator.Graphics
         public void Reset()
         {
             elapsed = clearElapsed = 0;
-            wasClear = false;
+            wasClear = belowWasClear = false;
+            belowClearFrom = 0;
             mobFrame = -1;
             mobLeaving = false;
             dancers.Reset();
@@ -69,7 +71,9 @@ namespace TakeTaikoSimulator.Graphics
             if (mobLeaving && mobFrame >= clip.FrameCount) mobFrame = -1;
         }
 
-        public void Draw(int viewportX = 0, int viewportY = 0, float scale = 1)
+        // belowClear：null でなければ、下半分に2P用の上の背景を敷く（相手がクリアしているか）。踊り子・群衆・帯は出さない
+        //   オンラインで2人のとき（12/22 たけらい「下の背景は上の背景と同じでいいよ」＋ニジイロの2人プレイの画面）
+        public void Draw(int viewportX = 0, int viewportY = 0, float scale = 1, bool? belowClear = null)
         {
             // 通常のAlpha合成は描画先のAにもSRC_ALPHAを掛け、半透明の重ね描きで
             // キャンバス自体が透けてしまう。RGBは通常のまま、Aだけ正しく積み重ねる。
@@ -80,14 +84,20 @@ namespace TakeTaikoSimulator.Graphics
 
             // キャンバスの外へ出るアニメ素材が、レーンや別の背景を覆わないようにする。
             Screen.BeginScissorMode(viewportX, viewportY, (int)(1920 * scale), (int)(276 * scale));
-            DrawParts(skin.UpperNormal, elapsed, 0);
-            if (wasClear)
-            {
-                float fade = (float)Math.Clamp(clearElapsed / UpperClearFadeSeconds, 0, 1);
-                fade = 1f - (1f - fade) * (1f - fade); // はじめ速く、あとゆっくり
-                foreach (Aup2Clip part in skin.UpperClear) part.Draw(elapsed, 0, fade);
-            }
+            DrawUpper(skin.UpperNormal, skin.UpperClear, 0, wasClear, clearElapsed);
             Screen.EndScissorMode();
+
+            if (belowClear is bool other)
+            {
+                const int Below = 1080 - 276;   // 画面の下のはしにそろえる
+                if (other != belowWasClear) (belowWasClear, belowClearFrom) = (other, elapsed);
+                bool own = skin.SecondNormal.Length > 0;   // 2P用の絵が無いスキンは、上と同じ絵
+                Screen.BeginScissorMode(viewportX, viewportY + (int)(Below * scale), (int)(1920 * scale), (int)(276 * scale));
+                DrawUpper(own ? skin.SecondNormal : skin.UpperNormal, own ? skin.SecondClear : skin.UpperClear, Below, other, elapsed - belowClearFrom);
+                Screen.EndScissorMode();
+                Raylib.EndBlendMode();
+                return;
+            }
 
             Screen.BeginScissorMode(viewportX, viewportY + (int)(540 * scale), (int)(1920 * scale), (int)(540 * scale));
             DrawParts(skin.LowerNormal, elapsed, 540);
@@ -115,6 +125,15 @@ namespace TakeTaikoSimulator.Graphics
                 Screen.EndScissorMode();
             }
             Raylib.EndBlendMode();
+        }
+
+        private void DrawUpper(Aup2Clip[] normal, Aup2Clip[] clear, float y, bool isClear, double clearSeconds)
+        {
+            DrawParts(normal, elapsed, y);
+            if (!isClear) return;
+            float fade = (float)Math.Clamp(clearSeconds / UpperClearFadeSeconds, 0, 1);
+            fade = 1f - (1f - fade) * (1f - fade); // はじめ速く、あとゆっくり
+            foreach (Aup2Clip part in clear) part.Draw(elapsed, y, fade);
         }
 
         private static void DrawParts(Aup2Clip[] parts, double seconds, float y)
@@ -171,7 +190,8 @@ namespace TakeTaikoSimulator.Graphics
             PickPreset(Root + "Mob"),
             PickPreset(Root + "Footer"));
 
-        internal static void Randomize()
+        // second：2P用の上の背景（Normal_2P・Clear_2P）も読む（オンラインで2人のときに下半分に敷く）
+        internal static void Randomize(bool second = false)
         {
             skin = new BackgroundSet();
             if (SkinManager.CurrentPath is not string skinPath) return;
@@ -198,6 +218,11 @@ namespace TakeTaikoSimulator.Graphics
                 if (skin.UpperNormal.Length == 0) skin.UpperNormal = LoadParts(upper, "Normal");
                 skin.UpperClear = LoadParts(upper, "Clear_1P");
                 if (skin.UpperClear.Length == 0) skin.UpperClear = LoadParts(upper, "Clear");
+                if (second)
+                {
+                    skin.SecondNormal = LoadParts(upper, "Normal_2P");
+                    skin.SecondClear = LoadParts(upper, "Clear_2P");
+                }
                 skin.LowerNormal = LoadParts(normal);
                 skin.LowerClear = LoadParts(clear);
                 skin.NormalUseFooter = ReadBool(normal, "useFooter", true);
@@ -379,6 +404,7 @@ namespace TakeTaikoSimulator.Graphics
         private sealed class BackgroundSet
         {
             public Aup2Clip[] UpperNormal = Array.Empty<Aup2Clip>(), UpperClear = Array.Empty<Aup2Clip>();
+            public Aup2Clip[] SecondNormal = Array.Empty<Aup2Clip>(), SecondClear = Array.Empty<Aup2Clip>();   // 2P用
             public Aup2Clip[] LowerNormal = Array.Empty<Aup2Clip>(), LowerClear = Array.Empty<Aup2Clip>();
             public bool NormalUseFooter = true, ClearUseFooter = true;
             public Aup2Clip[] Mob = Array.Empty<Aup2Clip>();
@@ -513,7 +539,7 @@ namespace TakeTaikoSimulator.Graphics
                 public int Id, Layer, First, Last, TargetLayers;
                 public bool IsGroup;
                 public Texture2D? Texture;
-                public Curve X, Y, Rotation, Transparency, Scale = new(100), Aspect;
+                public Curve X, Y, CenterX, CenterY, Rotation, Transparency, Scale = new(100), Aspect;
                 public Curve ExtraScale = new(100), ExtraX = new(100), ExtraY = new(100);
                 public Curve CropTop, CropBottom, CropLeft, CropRight;
                 public bool Active(int frame) => frame >= First && frame <= Last;
@@ -526,7 +552,11 @@ namespace TakeTaikoSimulator.Graphics
                     float aspect = Math.Clamp(Aspect.At(t) / 100f, -1f, 1f);
                     float sx = scale * ExtraX.At(t) / 100f * (aspect < 0 ? 1f + aspect : 1f);
                     float sy = scale * ExtraY.At(t) / 100f * (aspect > 0 ? 1f - aspect : 1f);
-                    return Matrix3x2.CreateScale(sx, sy)
+                    // 「中心」：絵の真ん中から (中心X, 中心Y) の所を軸にして、そこを (X, Y) に置く。
+                    //   12/22 たけらい「踊り子の出かたがおかしい」：これを読んでいなくて、A-Style の魚の踊り子（中心Y=315＝足もと）が
+                    //   着地してつぶれる所だけ 315px 下に出て、頭しか見えなかった
+                    return Matrix3x2.CreateTranslation(-CenterX.At(t), -CenterY.At(t))
+                        * Matrix3x2.CreateScale(sx, sy)
                         * Matrix3x2.CreateRotation(Rotation.At(t) * MathF.PI / 180f)
                         * Matrix3x2.CreateTranslation(X.At(t), Y.At(t));
                 }
@@ -591,6 +621,8 @@ namespace TakeTaikoSimulator.Graphics
                         throw new NotSupportedException("3D回転は未対応です");
                     target.X = Track(effect, "X", 0);
                     target.Y = Track(effect, "Y", 0);
+                    target.CenterX = Track(effect, "中心X", 0);
+                    target.CenterY = Track(effect, "中心Y", 0);
                     target.Rotation = Track(effect, "Z軸回転", 0);
                     target.Scale = Track(effect, "拡大率", 100);
                 }

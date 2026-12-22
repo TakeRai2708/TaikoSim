@@ -64,12 +64,14 @@ internal static class PacketFraming
     {
         readonly byte[]?[] parts = new byte[count][];
         int received, size;
-        public long Started { get; } = Environment.TickCount64;
+        // 最後に届いた時刻（大きい曲でも、届き続けている間は時間切れにしない。12/22）
+        public long Last { get; private set; } = Environment.TickCount64;
         public int Size => size;
 
         // 全部そろったら、つないだバイト列を返す
         public byte[]? Add(int index, byte[] packet)
         {
+            Last = Environment.TickCount64;
             if (parts[index] != null) return null;
             var part = packet.AsSpan(HeaderSize).ToArray();
             // 最後以外は、ちょうど PartSize のはず
@@ -131,6 +133,7 @@ internal sealed class RoomHostService(RoomCore core, IPacketChannel channel)
     const int PartialCountLimit = 64;
     readonly Dictionary<(string Peer, uint Id), PacketFraming.Assembly> partial = new();
     volatile bool stopped;
+    int dropped;   // 捨てた要求の数（ログは最初の5つだけ）
 
     public void Start() => _ = Task.Run(async () =>
     {
@@ -150,14 +153,17 @@ internal sealed class RoomHostService(RoomCore core, IPacketChannel channel)
         {
             any = true;
             try { Receive(peer, packet); }
-            catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentException or IOException)
+            catch (Exception e)
             {
                 // こわれた要求は捨てる（その要求は相手側で時間切れになる）
+                //   どんなエラーでも、ここで止める。1つのパケットで受付ごと止まると、ルームの全員が答えをもらえなくなる
+                //   （12/22：文字列の長さがこわれた要求で FormatException が出て、本当に止まった）
+                if (dropped++ < 5) Console.WriteLine($"[Room] こわれた要求を捨てました: {e.GetType().Name}");
             }
         }
         long now = Environment.TickCount64;
         foreach (var (key, assembly) in partial)
-            if (now - assembly.Started > PartialTimeoutMs) partial.Remove(key);
+            if (now - assembly.Last > PartialTimeoutMs) partial.Remove(key);
         return any;
     }
 
@@ -265,12 +271,13 @@ internal sealed class PacketRoomTransport : IRoomTransport
         return any;
     }
 
-    async Task<RoomCore.Reply> Call(byte[] message, TimeSpan timeout)
+    async Task<RoomCore.Reply> Call(byte[] message, TimeSpan timeout, Action<Pending>? started = null)
     {
         uint id = (uint)Interlocked.Increment(ref nextId);
         var pending = new Pending();
         var done = pending.Done.Task;
         waiting[id] = pending;
+        started?.Invoke(pending);
         foreach (var part in PacketFraming.Split(PacketFraming.Request, id, message)) channel.Send(host, part);
         while (true)
         {
@@ -292,8 +299,30 @@ internal sealed class PacketRoomTransport : IRoomTransport
     public async Task<byte[]> Send(string op, string arg, string key, string value) =>
         Check(await Call(PacketFraming.EncodeOp(op, arg, key, value), op == "download" ? longTimeout : ShortTimeout));
 
-    public async Task<string> Upload(string id, string hostToken, string info, byte[] song) =>
-        Encoding.UTF8.GetString(Check(await Call(PacketFraming.EncodeUpload(id, hostToken, info, song), longTimeout)));
+    // 曲を送っている間は、送り終わるまでホストから何も返ってこない。5秒ごとに様子を聞いて、
+    //   ホストがいる間は待ち続ける（ホスト側でも、送っている人が「いなくなった」あつかいにならない。12/22）
+    public async Task<string> Upload(string id, string hostToken, string info, byte[] song)
+    {
+        using var stop = new CancellationTokenSource();
+        var sending = Call(PacketFraming.EncodeUpload(id, hostToken, info, song), longTimeout,
+            pending => _ = KeepAlive(id, hostToken, pending, stop.Token));
+        try { return Encoding.UTF8.GetString(Check(await sending)); }
+        finally { stop.Cancel(); }
+    }
+
+    async Task KeepAlive(string id, string token, Pending pending, CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(5000, stop);
+                Check(await Call(PacketFraming.EncodeOp("status", id, token, int.MaxValue.ToString()), ShortTimeout));
+                Interlocked.Exchange(ref pending.Last, Environment.TickCount64);
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { }
+        }
+    }
 }
 
 // ルームを作る・入るときに、どの通信を使うかを決める（12/16 B）

@@ -16,8 +16,11 @@ internal sealed class OnlineScene : Scene
     // みんなで演奏の通信（戻ってきたら止める）
     private RoomMatch? active;
 
-    public override string? MenuBgmFile => MenuBgm.EntryFile;
-    public override bool CanOpenSettings => false;
+    // BGM は流さない（12/22 たけらい「オンラインはbgm無くてもいいかも」）
+    public override string? MenuBgmFile => null;
+    public override bool IsOnline => true;
+    public bool InRoom => panel.Member;
+    public override bool CanOpenSettings => panel.AllowSettingsKey;
     public override bool IsWaitingKey => true;
 
     public override void Enter()
@@ -34,22 +37,23 @@ internal sealed class OnlineScene : Scene
     {
         panel.Update();
         // みんなで演奏が始まった：その難易度で演奏画面へ（終わったら、このルームの画面に戻る）
-        if (panel.Launch is var (path, course, match, title) && panel.Client is { } client)
+        if (panel.Launch is var (path, course, match, title, song, category) && panel.Client is { } client)
         {
             panel.ClearLaunch();
             active = new RoomMatch(client, match, () => this);
             away = true;
             MenuSounds.Don();
-            // title は「ジャンル　曲名」。読み込み画面には曲名だけを出す（12/21）
-            SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active }, title.Split('　', 2)[^1], "");
+            // 曲名は、選曲画面と同じもの（TITLEJA が優先）。板は box.def の色、難易度はスキンの札（12/22）
+            SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active, Plates = panel.Plates() }, song?.Title ?? title, song?.Subtitle ?? "",
+                board: new LoadingBoard(category, (CourseType)course, song?.Courses.Find(c => (int)c.Type == course).Level ?? 0));
             return;
         }
         // 曲の準備ができた：いつもの難易度の画面へ
-        if (panel.Choosing is { } song)
+        if (panel.Choosing is { } choosing)
         {
             panel.ClearChoosing();
             away = true;
-            SceneManager.Simple(new SongSelectScene(returningFromDifficulty: true) { Sharing = this, RoomSong = song });
+            SceneManager.Simple(new SongSelectScene(returningFromDifficulty: true) { Sharing = this, RoomSong = choosing });
             return;
         }
         if (panel.Open) return;
@@ -63,11 +67,21 @@ internal sealed class OnlineScene : Scene
         else SceneManager.Simple(new ModeSelectScene());
     }
 
-    // Keep the room alive while the host browses the song library.
+    // 設定を開いている間も、ルームの通信は続ける（12/22 たけらい「オンライン画面で設定開けないの致命的」）
+    //   前は設定を開くと通信が止まって、ルームから外されてしまうので、開けないようにしていた
+    public override void UpdateBehindSettings()
+    {
+        panel.Update(keys: false);
+        if (panel.Launch != null) Game.ForceCloseSettings();   // 演奏が始まる：設定を閉じて、次の Update で演奏画面へ
+    }
+
+    // Keep the room alive while the picker browses the song library.
     //   match：難易度を選んでいる演奏。ホストが曲を変えた・先に始めたときは、ルームの画面に戻る
     internal void UpdatePicker(string? match = null)
     {
         panel.Update();
+        // 選曲中に、選曲担当がほかの人に変わった（ホストが取り戻した・指名した）
+        if (match == null && panel.Member && !panel.CanPick) { panel.PickLost(); ReturnFromPicker(); return; }
         if (!panel.Member || match != null && !panel.IsPreparing(match)) ReturnFromPicker();
     }
 
@@ -77,19 +91,20 @@ internal sealed class OnlineScene : Scene
         SceneManager.Simple(this);
     }
 
-    internal void ReturnFromPicker(SongEntry? song = null, SongCategory? category = null)
+    // 選曲担当が曲と自分の難易度を決めた：曲を配って、ルームの画面へ
+    internal void OfferSong(SongEntry song, SongCategory? category, CourseType type)
     {
-        if (song != null)
-        {
-            string genre = string.IsNullOrWhiteSpace(category?.Genre) ? category?.Title ?? "その他" : category.Genre;
-            panel.Offer(song.TjaPath, genre);
-        }
+        string genre = string.IsNullOrWhiteSpace(category?.Genre) ? category?.Title ?? "その他" : category.Genre;
+        panel.Offer(song.TjaPath, genre, (int)type);
         SceneManager.Simple(this);
     }
+
+    internal void ReturnFromPicker() => SceneManager.Simple(this);
 
     public override void OnBack() => panel.Back();
     public override void Exit()
     {
+        panel.CancelLeaveHold();
         if (!away) panel.Exit();
     }
 

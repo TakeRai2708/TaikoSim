@@ -103,6 +103,7 @@ namespace TakeTaikoSimulator.Audio
         /// <summary>毎フレーム（Game から）</summary>
         public static void Update(float dt)
         {
+            if (ConfigManager.Game.EnabledFast?.MuteGuidance == true) { Stop(); return; }
             if (pending != null)
             {
                 pendingLeft -= dt;
@@ -137,6 +138,7 @@ namespace TakeTaikoSimulator.Audio
         // 声を鳴らす（前の声は止める）。鳴らせたら true
         private static bool Start(string file)
         {
+            if (ConfigManager.Game.EnabledFast?.MuteGuidance == true) return false;
             playing?.Sound.Stop();
             playing = null;
             left = 0;

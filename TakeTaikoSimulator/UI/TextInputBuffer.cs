@@ -8,6 +8,7 @@ internal sealed class TextInputBuffer
 {
     public string Text { get; private set; } = "";
     public int Caret { get; private set; }
+    public bool Multiline { get; init; }   // 改行も入れられるか（フィードバック）
     private int[]? boundaries;
 
     private int[] Boundaries => boundaries ??= StringInfo.ParseCombiningCharacters(Text).Append(Text.Length).ToArray();
@@ -59,7 +60,7 @@ internal sealed class TextInputBuffer
         bool changed = false;
         foreach (Rune rune in text.EnumerateRunes())
         {
-            if (Rune.IsControl(rune)) continue;
+            if (Rune.IsControl(rune) && !(Multiline && rune.Value == '\n')) continue;
             string part = rune.ToString();
             string candidate = Text.Insert(Caret, part);
             if (StringInfo.ParseCombiningCharacters(candidate).Length > maxElements) break;

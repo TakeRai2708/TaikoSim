@@ -178,7 +178,10 @@ namespace TakeTaikoSimulator.Scenes
         //               0.22秒から薄くなって、0.33秒で消える
         //   音符：白い光(Note_Flush)が0.17秒かけて重なって真っ白になり、そのあと0.15秒で消える
         private const float FlightSeconds = 0.50f;
-        private const float SoulX = 1833f, SoulY = 246f, FlightHeight = 330f;
+        // 魂の場所・山なりの高さ（マイナスなら下へ）・着いたときの大きさ。ふだんは1人で遊ぶときの値
+        //   オンラインの3〜4人では、ほかの人の段を通らないように低く飛ばす（12/22 たけらい。PlayScene.Band.cs の BandFlight）
+        private float soulX = 1833f, soulY = 246f, flightHeight = 330f, soulScale = 1f;
+        public void SetFlight(float x, float y, float height, float scale) => (soulX, soulY, flightHeight, soulScale) = (x, y, height, scale);
         private const float ArrivalSeconds = 0.33f;
         private const float SoulRingYellowAt = 0.075f, SoulRingRedAt = 0.22f;
         private const float SoulRingFadeStart = 0.22f, SoulRingFadeEnd = 0.33f;
@@ -419,8 +422,8 @@ namespace TakeTaikoSimulator.Scenes
         private Vector2 FlightPosition(float age)
         {
             float progress = Math.Clamp(age / FlightSeconds, 0f, 1f);
-            return new Vector2(judgeX + (SoulX - judgeX) * progress,
-                judgeY + (SoulY - judgeY) * progress - MathF.Sin(progress * MathF.PI) * FlightHeight);
+            return new Vector2(judgeX + (soulX - judgeX) * progress,
+                judgeY + (soulY - judgeY) * progress - MathF.Sin(progress * MathF.PI) * flightHeight);
         }
 
         // 通常音符も連打も同じ軌道。魂の到着演出は飛翔が終わった瞬間に開始する。
@@ -438,7 +441,8 @@ namespace TakeTaikoSimulator.Scenes
                 }
                 Raylib.EndBlendMode();
             }
-            foreach (FlyingNote note in flyingNotes) DrawMovingNote(note, FlightPosition(note.Age));
+            foreach (FlyingNote note in flyingNotes) DrawMovingNote(note, FlightPosition(note.Age),
+                1f + (soulScale - 1f) * Math.Clamp(note.Age / FlightSeconds, 0f, 1f));
             if (arrivals.Count == 0) return;
             // 輪と中央の光をフェードしても、キャンバス自体のAを下げない。
             Rlgl.SetBlendFactorsSeparate(Rlgl.SRC_ALPHA, Rlgl.ONE_MINUS_SRC_ALPHA,
@@ -447,13 +451,13 @@ namespace TakeTaikoSimulator.Scenes
             for (int iNote = 0; iNote < arrivals.Count; iNote++)
             {
                 FlyingNote note = arrivals[iNote];
-                Vector2 center = new Vector2(SoulX, SoulY);
+                Vector2 center = new Vector2(soulX, soulY);
                 float ringProgress = Math.Clamp(note.Age / ArrivalSeconds, 0f, 1f);
                 float ringAlpha = 1f - Math.Clamp((note.Age - SoulRingFadeStart)
                     / (SoulRingFadeEnd - SoulRingFadeStart), 0f, 1f);
                 if (ringAlpha > 0f && SkinManager.GetSoulExplosionDot() is Texture2D dot)
                 {
-                    float scale = SoulRingRadiusFrom + (SoulRingRadiusTo - SoulRingRadiusFrom) * ringProgress;
+                    float scale = (SoulRingRadiusFrom + (SoulRingRadiusTo - SoulRingRadiusFrom) * ringProgress) * soulScale;
                     float radius = SkinManager.SoulExplosionRadius * scale;
                     float rotation = (-27f + 82f * ringProgress) * MathF.PI / 180f;
                     // 色：白 → 黄色(青を減らす) → 赤(緑を減らす)
@@ -471,28 +475,28 @@ namespace TakeTaikoSimulator.Scenes
                 // 前の音符の白い光が次の音符に透けて重ならないようにする。
                 if (iNote != arrivals.Count - 1) continue;
                 // 音符は真っ白になるまで描く(そのあとは白い光だけが消えていく)
-                if (note.Age < SoulFlushPeak) DrawMovingNote(note, center);
+                if (note.Age < SoulFlushPeak) DrawMovingNote(note, center, soulScale);
                 if (SkinManager.GetTexture(NoteFlushImage) is Texture2D flush)
                 {
                     float size = flush.Height;
                     float alpha = note.Age < SoulFlushPeak
                         ? note.Age / SoulFlushPeak
                         : 1f - (note.Age - SoulFlushPeak) / (SoulFlushEnd - SoulFlushPeak);
-                    DrawCentered(flush, new Rectangle(note.Big ? size : 0, 0, size, size), center, 1f,
+                    DrawCentered(flush, new Rectangle(note.Big ? size : 0, 0, size, size), center, soulScale,
                         Raylib.ColorAlpha(Color.White, Math.Clamp(alpha, 0f, 1f)));
                 }
             }
             Raylib.EndBlendMode();
         }
 
-        private static void DrawMovingNote(FlyingNote note, Vector2 center)
+        private static void DrawMovingNote(FlyingNote note, Vector2 center, float scale)
         {
             string file = (note.Big ? note.Don ? "2.png" : "3.png" : note.Don ? "0.png" : "1.png");
             Texture2D? image = SkinManager.GetTexture(Dir + "Notes/Normal/1/" + file)
                 ?? SkinManager.GetTexture(Dir + "Notes/Normal/0/" + file);
             if (image is Texture2D texture)
-                DrawCentered(texture, new Rectangle(0, 0, texture.Width, texture.Height), center, 1f, Color.White);
-            else SmoothShapes.Circle(center, note.Big ? 72 : 48, note.Don ? Color.Red : Color.SkyBlue);
+                DrawCentered(texture, new Rectangle(0, 0, texture.Width, texture.Height), center, scale, Color.White);
+            else SmoothShapes.Circle(center, (note.Big ? 72 : 48) * scale, note.Don ? Color.Red : Color.SkyBlue);
         }
 
         private static void DrawCentered(Texture2D texture, Rectangle source, Vector2 center, float scale, Color tint,

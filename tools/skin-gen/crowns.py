@@ -57,21 +57,33 @@ def difficulty_crowns():
         out.alpha_composite(im, (i * 50 + (50 - im.width) // 2, (40 - im.height) // 2))
     save_image(out, S + 'Difficulty_Select/Crown.png')
 
-COURSES = [('か', (240, 120, 60)), ('ふ', (110, 190, 80)), ('む', (90, 150, 200)), ('お', (200, 60, 150)), ('裏', (130, 70, 200))]
+# 難易度の色（かんたん・ふつう・むずかしい・おに・裏おに）
+COURSES = [(240, 120, 60), (110, 190, 80), (90, 150, 200), (200, 60, 150), (130, 70, 200)]
+
+def course_tile(c, x, y, col):
+    """曲の板の印（80×80）の後ろに敷く、難易度の色の角丸の四角。王冠とスコアランクで共通
+       12/22 たけらい「難易度表記がちょっとダサい」「文字の後ろに配置してもいいかも」→ □。前は右下の丸に「か・ふ・む・お・裏」"""
+    # 黒いふち・白い線・難易度の色。白い線が無いと、板の色と近い難易度が埋もれる
+    #   （12/22 たけらい「四角にする。でもゲームミュージックとか J-POP とかぶって見づらいかも」）
+    c.rect(x + 7, y + 7, x + 73, y + 73, fill=INK + (255,), radius=16)
+    c.rect(x + 11, y + 11, x + 69, y + 69, fill=(255, 255, 255, 255), radius=12.5)
+    c.rect(x + 15.5, y + 15.5, x + 64.5, y + 64.5, fill=col + (255,), radius=8.5)
+
+def paste_center(c, im, cx, cy):
+    """im（SS倍の大きさ）の、色のある所の上下左右のまん中を (cx, cy) に合わせて重ねる
+       12/22 たけらい「文字とか王冠をど真ん中に配置してね」。フォントや絵の余白にたよらず、描いたあとの形を測る"""
+    x0, y0, x1, y1 = im.getchannel('A').point(lambda v: 255 if v > 127 else 0).getbbox()
+    c.im.alpha_composite(im.crop((x0, y0, x1, y1)), (round(cx * SS - (x1 - x0) / 2), round(cy * SS - (y1 - y0) / 2)))
 
 def clear_type_symbols():
-    # 曲のバーの王冠：80×80 が 横3（銀・金・虹）× 縦5（かんたん〜おに裏）。右下に難易度の丸
-    out = Image.new('RGBA', (240, 400), (0, 0, 0, 0))
-    for row, (ch, col) in enumerate(COURSES):
+    # 曲のバーの王冠：80×80 が 横3（銀・金・虹）× 縦5（かんたん〜おに裏）
+    c = Canvas(240, 400)
+    for row, col in enumerate(COURSES):
         for k, kind in enumerate(['silver', 'gold', 'rainbow']):
-            im = crown(0, 0, 66, kind)
-            cell = Canvas(80, 80)
-            cell.im.alpha_composite(im.resize((im.width * SS, im.height * SS), Image.LANCZOS), (int(4 * SS), int(12 * SS)))
-            cell.circle(62, 60, 14, fill=INK + (255,))
-            cell.circle(62, 60, 11.5, fill=col + (255,))
-            cell.text(62, 60.5, ch, 15, (255, 255, 255, 255), bold=True)
-            out.alpha_composite(cell.image(), (k * 80, row * 80))
-    save_image(out, S + 'ClearType_Symbol.png')
+            course_tile(c, k * 80, row * 80, col)
+            im = crown(0, 0, 50, kind)
+            paste_center(c, im.resize((im.width * SS, im.height * SS), Image.LANCZOS), k * 80 + 40, row * 80 + 40)
+    c.save(S + 'ClearType_Symbol.png')
 
 def credit_bar():
     # エントリーの「太鼓をたたいてスタート!」の板：1172×190 が縦に2つ（1P・2P）

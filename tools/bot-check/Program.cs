@@ -43,6 +43,15 @@ foreach (BotLevel level in Enum.GetValues<BotLevel>())
             if (s1.Score - s0.Score == 100 && s1.Good == s0.Good && s1.Ok == s0.Ok && s1.Bad == s0.Bad && t1 > t0)
                 maxRate = Math.Max(maxRate, 1000.0 / (t1 - t0));
         }
+        // 演奏画面に送るくわしい中身（12/22）：判定の数・連打の数が成績と合う
+        Check(plan.Hits.Count(h => h.Hit % 4 == MatchDetail.Good) == last.Good && plan.Hits.Count(h => h.Hit % 4 == MatchDetail.Ok) == last.Ok
+            && plan.Hits.Count(h => h.Hit % 4 == MatchDetail.Bad) == last.Bad, "details match stats");
+        var detail = plan.DetailAt(plan.EndMs + 1000);
+        Check(detail.Roll == plan.RollTimes.Length && detail.Hits.Length == MatchDetail.Keep && MatchDetail.IsValid(detail.ToString())
+            && MatchDetail.Parse(detail.ToString()).Hits.SequenceEqual(detail.Hits), "detail text");
+        Check(detail.TapCount == plan.Taps.Length && plan.Taps.Length >= last.Good + last.Ok + plan.RollTimes.Length && detail.Taps.Length == MatchDetail.KeepTaps
+            && MatchDetail.Parse(detail.ToString()).Taps.SequenceEqual(detail.Taps), "taps");
+        Check(detail.MaxCombo == plan.Steps.Max(s => s.Stats.Combo) && MatchDetail.Parse(detail.ToString()).MaxCombo == detail.MaxCombo, "max combo");
         goodSum += (double)last.Good / regular;
         badSum += (double)last.Bad / regular;
         scoreSum += last.Score;

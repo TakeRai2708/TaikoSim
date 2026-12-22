@@ -5,6 +5,23 @@ namespace TakeTaikoSimulator.Online;
 // 成績の移り変わり（譜面の時刻 → その時点の成績）。時刻の順
 internal sealed record BotTimeline((double TimeMs, MatchStats Stats)[] Steps, double EndMs, double FirstBarMs)
 {
+    // 連打した時刻・1つずつの判定（時刻の順。MatchDetail の番号）・通る譜面分岐（12/22）
+    public double[] RollTimes { get; init; } = [];
+    public (double TimeMs, int Hit)[] Hits { get; init; } = [];
+    public (double TimeMs, int Tap)[] Taps { get; init; } = [];   // 叩いた所（MatchDetail.Taps の番号）
+    public int Branch { get; init; }
+
+    public MatchDetail DetailAt(double chartMs)
+    {
+        int taps = Taps.TakeWhile(t => t.TimeMs <= chartMs).Count();
+        return new(RollTimes.Count(t => t <= chartMs), Branch,
+            Hits.TakeWhile(h => h.TimeMs <= chartMs).TakeLast(MatchDetail.Keep).Select(h => h.Hit).ToArray())
+        {
+            MaxCombo = Steps.TakeWhile(s => s.TimeMs <= chartMs).Select(s => s.Stats.Combo).DefaultIfEmpty().Max(),
+            TapCount = taps, Taps = Taps.Take(taps).TakeLast(MatchDetail.KeepTaps).Select(t => t.Tap).ToArray(),
+        };
+    }
+
     public MatchStats At(double chartMs)
     {
         MatchStats result = default;
@@ -24,6 +41,9 @@ internal sealed record BotTimeline((double TimeMs, MatchStats Stats)[] Steps, do
 internal sealed class BotRunner
 {
     const long RetryMs = 6000;
+    // 先に送る時間：判定・叩いた所は、届いた側が音符の時刻に合わせて出すので、余裕をもって先に送る。
+    //   点数・コンボ・ゲージは時刻が付いていないので、届くのにかかる分だけ（12/22：ほかの人の譜面を、自分と同じ位置で流すため）
+    const double DetailAheadMs = 1000, StatsAheadMs = 300;
     readonly RoomClient client;
     readonly string match;
     readonly List<(string Key, BotTimeline Plan)> bots = new();
@@ -63,10 +83,10 @@ internal sealed class BotRunner
                 // 譜面の時刻 = 開始からの時間 − 3秒 ＋ 最初の小節（0より前なら）
                 double chartMs = started ? now - start - 3000 + Math.Min(0, plan.FirstBarMs) : double.NegativeInfinity;
                 bool finished = started && chartMs > plan.EndMs + 1000;
-                MatchStats stats = started ? plan.At(chartMs) : default;
+                MatchStats stats = started ? plan.At(chartMs + StatsAheadMs) : default;
                 try
                 {
-                    string reply = await client.BotReport(match, key, finished, stats);
+                    string reply = await client.BotReport(match, key, finished, stats, started ? plan.DetailAt(chartMs + DetailAheadMs) : MatchDetail.Empty);
                     lastOk = Environment.TickCount64;
                     var head = reply.Split(' ');
                     if (head.Length == 2 && long.TryParse(head[1], out long startIn) && head[0] != "gathering"

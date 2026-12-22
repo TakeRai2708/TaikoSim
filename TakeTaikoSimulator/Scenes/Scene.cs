@@ -4,6 +4,9 @@
     // 新しい画面を作るときは、これを継承して Draw などを書く
     public abstract class Scene
     {
+        // オンラインの入口、選曲、演奏、結果で共通の設定を一時停止する。
+        public virtual bool IsOnline => false;
+
         // この画面で設定パネルを開けるか(演奏画面では false にする)
         public virtual bool CanOpenSettings => true;
 
@@ -30,6 +33,9 @@
         // 画面を切り替える途中(押しても反応しない間)に、Update のかわりに呼ばれる。見た目の動きだけ進める
         //   例：曲を決めてから幕が閉じるまで、選曲画面のどんちゃんのジャンプを動かす
         public virtual void UpdateBlocked(float dt) { }
+
+        // 設定パネルを開いている間、Update のかわりに呼ばれる。止めてはいけないものだけ進める(ルームの通信。12/22)
+        public virtual void UpdateBehindSettings() { }
 
         // 戻るキー(Esc)が押されたとき
         public virtual void OnBack() { }

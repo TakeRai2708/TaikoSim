@@ -3,6 +3,16 @@
 作成：2026-12-20（Claude Code）。`tools/` のテストは、準備がそれぞれ違う。ここにまとめる。
 どれも「画面・音・入力の実機確認」ではない。Windows での確認は別に行い、PDCA-LOG では PASS / FAIL / NOT RUN を区別して書く。
 
+## まとめて流す（12/22〜。NuGet につながらない環境でもよい）
+
+```sh
+apt-get install -y dotnet-sdk-10.0   # 無ければ
+bash tools/run-checks.sh             # 本体のコンパイル＋テスト13本。最後に合格・不合格の数が出る
+```
+
+`tools/build-check` で本体をコンパイルして、一時フォルダのコピーでテストを流す（リポジトリは変えない）。
+EOS の部分・Windows の画面と音・AOT は確かめられない。下は、1本ずつ流すときの説明。
+
 ## 0. 最初に1回だけ
 
 ```sh
@@ -36,12 +46,11 @@ dotnet run --project tools/duel-check    # 1対1対戦（v2 の成績・v1 の�
 dotnet run --project tools/room-check    # ルーム・配布・みんなで演奏・AUTO（中継サーバー／RoomCore 直接／パケットの3通り）
 ```
 
-## D. 今は流せないもの（2026-12-20 時点）
+## D. 今は流せないもの（2026-12-22 時点）
 
 | テスト | 理由 |
 | --- | --- |
-| `training-check`・`font-check`・`nameplate-check`・`record-check`・`record-render-check`・`resolution-check`・`search-check`・`ui-aa-check` | `tools/build-check/.bin` を使う。`tools/build-check/setup.sh` が GitHub から Raylib-cs・ManagedBass のソースを取るが、クラウドの環境では github.com につながらないことがある |
-| `dan-check` | master でもビルドエラー（テストのコードが本体の変更に追いついていない。SongHistory.ActiveProfile など） |
+| `font-check`・`record-render-check`・`resolution-check`・`ui-aa-check`・`dancer-check` | 画面を描くので、Linux 用の raylib と Mesa の EGL が要る |
 | `rename-check` | 前後2つの dll を引数で渡す道具（単体のテストではない） |
 | `latency-check`・`takeaudio` | Windows の音の機器が要る |
 

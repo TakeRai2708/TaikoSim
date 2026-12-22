@@ -44,11 +44,13 @@ public sealed class DressingScene : Scene
     private static readonly string[] Categories = { "どんちゃん", "ぷちキャラ", "ネームプレート", "名前・段位" };
     public override bool CanOpenSettings => false;
     public override bool IsWaitingKey => naming;
-    public override string? MenuBgmFile => MenuBgm.EntryFile;
+    private string bgmFile = MenuBgm.EntryFile;   // 画面に入ったときに決める（毎フレーム、ファイルがあるか調べないように）
+    public override string? MenuBgmFile => bgmFile;
     private int Slot => LocalSession.Profiles[side];
     private Draft Current => drafts[Slot];
     public override void Enter()
     {
+        bgmFile = MenuBgm.CustomizeFile;
         side = LocalSession.Controller;
         if (LocalSession.Count == 0) LocalSession.Join(side, side);
         try

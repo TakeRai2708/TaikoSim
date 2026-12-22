@@ -13,6 +13,8 @@ internal interface IOnlineMatch
     // 相手の様子（順位表・相手のゲージ表示に使う）
     IReadOnlyList<MatchRival> Rivals { get; }
     void Report(MatchStats stats);
+    // くわしい中身も送る（ルームのみんなで演奏だけ。1対1対戦では使わない）
+    void Report(MatchStats stats, MatchDetail detail) => Report(stats);
     void Finish(MatchStats stats);
     // 途中でやめた（Esc・画面を離れた）
     void Leave();

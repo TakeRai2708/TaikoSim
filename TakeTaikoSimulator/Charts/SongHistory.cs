@@ -50,7 +50,42 @@ namespace TakeTaikoSimulator.Charts
             if (PlayerDataStore.IsGuest(slot)) return new SongHistoryFile();   // ゲスト：いつも空
             string path = ProfilePath(slot);
             if (!File.Exists(path)) return new SongHistoryFile();
-            var loaded = JsonSerializer.Deserialize(File.ReadAllText(path), AppJsonContext.Default.SongHistoryFile)
+            string text = SafeFile.Read(path);
+            SongHistoryFile loaded;
+            try { loaded = Parse(text); }
+            catch (JsonException) when (ReadGood(path) is { } good)
+            {
+                // 壊れていたら、前に起動したときの控えから戻す。壊れたほうは .bak に残す（12/22）
+                File.Copy(path, SafeFile.BrokenPath(path), overwrite: true);
+                SafeFile.Write(path, good.Text, flush: true);
+                SafeFile.Tell($"データ{slot} の記録が壊れていたので、前に起動したときの控えから戻しました");
+                return good.File;
+            }
+            // 控えは、1回の起動で1つ。記録が空のときは作らない（前の控えを空で消さないように）
+            if ((loaded.Records.Count > 0 || loaded.DanRecords.Count > 0) && kept.Add(slot)) SafeFile.KeepGood(path, text);
+            return loaded;
+        }
+
+        private static readonly HashSet<int> kept = new();   // この起動で控えを作ったデータ
+
+        private static (string Text, SongHistoryFile File)? ReadGood(string path)
+        {
+            try
+            {
+                if (!File.Exists(SafeFile.GoodPath(path))) return null;
+                string text = SafeFile.Read(SafeFile.GoodPath(path));
+                return (text, Parse(text));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                Console.WriteLine($"[History] 記録の控えも読めませんでした: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static SongHistoryFile Parse(string text)
+        {
+            var loaded = JsonSerializer.Deserialize(text, AppJsonContext.Default.SongHistoryFile)
                 ?? throw new JsonException("プレイヤーの記録が空です");
             if (loaded.Records == null || loaded.DanRecords == null || loaded.Recent == null || loaded.Favorites == null
                 || loaded.Records.Any(e => e == null) || loaded.DanRecords.Any(e => e == null))
@@ -64,6 +99,7 @@ namespace TakeTaikoSimulator.Charts
             SongHistoryFile loaded = ReadProfile(slot);
             ActiveProfile = slot;
             data = loaded;
+            loadFailed = false;
             profileViews[slot] = loaded;
             InvalidateGroups(slot);
             summary = null;
@@ -92,8 +128,7 @@ namespace TakeTaikoSimulator.Charts
 
         public static (SongClearType Clear, long Score, int Rank) GetRecord(int profile, string key, CourseType course)
         {
-            var entry = ProfileView(profile).Records.FirstOrDefault(r => r.Course == (int)course
-                && string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
+            var entry = ProfileView(profile).Find(key, course);
             return entry == null ? (SongClearType.None, 0L, 0) : ((SongClearType)entry.Clear, entry.Score, entry.Rank);
         }
 
@@ -109,24 +144,34 @@ namespace TakeTaikoSimulator.Charts
         public static IReadOnlyList<string> Favorites => Data.Favorites;
 
         // 遊んだ曲を記録する(一番上に入れる。同じ曲が前にあったら消す)
-        //   writeTime：その曲の .tja の更新日時（「最近追加された曲」から外すための回数を数える。0 なら数えない）
-        public static void AddPlayed(string key, long writeTime = 0)
+        //   added：曲を開くところを通らないときだけ、SongEntry.AddedStamp を渡して、開いた回数にも数える（ルームで受け取った曲・2人プレイの相手）
+        public static void AddPlayed(string key, long added = 0)
         {
             SongHistoryFile file = Data;
             file.Recent.RemoveAll(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
             file.Recent.Insert(0, key);
             if (file.Recent.Count > RecentMax) file.Recent.RemoveRange(RecentMax, file.Recent.Count - RecentMax);
-            if (writeTime > 0) CountAddedPlay(file, key, writeTime);
+            if (added > 0) CountAddedOpen(file, key, added);
             Save();
         }
 
-        // ===== 「最近追加された曲」は 3回遊んだら外す（11/27 たけらい「最近追加された曲は３プレーしたらリセットしよ」） =====
-        //   曲ごとに「何回遊んだか」と「そのときの .tja の更新日時」を覚える。
-        //   .tja が新しくなったら（入れ直した・更新した）、また 0回から数える（もう一度「最近追加された曲」に出る）
+        // ===== 「最近追加された曲」は、3回開いたら外す。NEW の印は、1回開いたら消す =====
+        //   11/27 たけらい「最近追加された曲は３プレーしたらリセットしよ」→ 12/22「最近追加した曲は3回開いたら消えるようにしたい」
+        //   NEW は 12/22「その曲を選んだらそのあとはもう表示消すか」
+        //   （遊んだ回数ではなく、難易度をえらぶ画面を開いた回数。前に数えた分はそのまま引きつぐ）
+        //   曲ごとに「何回開いたか」と「追加の目印」（SongEntry.AddedStamp）を覚える。目印が変わったら、また 0回から数える
         public const int AddedPlayLimit = 3;
-        private const int AddedPlaysMax = 200;   // 覚えておく曲の数（古いものから消す）
+        private const int AddedPlaysMax = 1000;   // 覚えておく曲の数（古いものから消す）
 
-        private static void CountAddedPlay(SongHistoryFile file, string key, long writeTime)
+        /// <summary>曲を開いた（難易度をえらぶ画面へ行った）</summary>
+        public static void CountOpened(string key, long added)
+        {
+            if (added <= 0 || !ShowInAdded(key, added)) return;
+            CountAddedOpen(Data, key, added);
+            Save();
+        }
+
+        private static void CountAddedOpen(SongHistoryFile file, string key, long writeTime)
         {
             AddedPlayEntry? entry = file.AddedPlays.FirstOrDefault(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase));
             if (entry == null || entry.WriteTime != writeTime)
@@ -139,11 +184,14 @@ namespace TakeTaikoSimulator.Charts
             if (file.AddedPlays.Count > AddedPlaysMax) file.AddedPlays.RemoveRange(0, file.AddedPlays.Count - AddedPlaysMax);
         }
 
-        /// <summary>「最近追加された曲」に出すか（今の .tja のまま、もう 3回遊んでいたら出さない）</summary>
-        public static bool ShowInAdded(string key, long writeTime)
+        /// <summary>「最近追加された曲」に出すか（今の .tja のまま、もう 3回開いていたら出さない）</summary>
+        public static bool ShowInAdded(string key, long added) => OpenedCount(key, added) < AddedPlayLimit;
+
+        /// <summary>追加されてから何回開いたか（NEW の印は 0 のときだけ）</summary>
+        public static int OpenedCount(string key, long added)
         {
             AddedPlayEntry? entry = Data.AddedPlays.FirstOrDefault(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase));
-            return entry == null || entry.WriteTime != writeTime || entry.Count < AddedPlayLimit;
+            return entry == null || entry.WriteTime != added ? 0 : entry.Count;
         }
 
         // お気に入りを切り替える。切り替えたあとの状態を返す(true = お気に入りに入った)
@@ -296,6 +344,7 @@ namespace TakeTaikoSimulator.Charts
             if (records && danRecords && favorites && recent)
             {
                 if (File.Exists(path)) File.Delete(path);
+                if (File.Exists(SafeFile.GoodPath(path))) File.Delete(SafeFile.GoodPath(path));
             }
             else if (File.Exists(path))
             {
@@ -304,10 +353,11 @@ namespace TakeTaikoSimulator.Charts
                 if (danRecords) file.DanRecords.Clear();
                 if (favorites) file.Favorites.Clear();
                 if (recent) { file.Recent.Clear(); file.AddedPlays.Clear(); }
-                string temp = path + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(file, AppJsonContext.Default.SongHistoryFile));
-                File.Move(temp, path, overwrite: true);
+                SafeFile.Write(path, JsonSerializer.Serialize(file, AppJsonContext.Default.SongHistoryFile), flush: true);
+                // 消した記録が、控えから戻ってこないように
+                if (File.Exists(SafeFile.GoodPath(path))) File.Delete(SafeFile.GoodPath(path));
             }
+            kept.Remove(slot);
             // 覚えている中身を捨てる（次に使うとき、ファイルから読み直す）
             profileViews.Remove(slot);
             InvalidateGroups(slot);
@@ -320,37 +370,31 @@ namespace TakeTaikoSimulator.Charts
         }
 
         private static SongRecordEntry? FindRecord(string key, CourseType course) =>
-            Data.Records.FirstOrDefault(r => r.Course == (int)course
-                                             && string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
+            Data.Find(key, course);
+
+        // 記録を読めなかったとき true。空のまま動かすが、保存はしない（前の記録を空で上書きしないように。12/22）
+        private static bool loadFailed;
 
         private static SongHistoryFile Load()
         {
-            if (IsGuest) return new SongHistoryFile();
-            try
-            {
-                if (File.Exists(FilePath))
-                {
-                    SongHistoryFile? file = JsonSerializer.Deserialize(File.ReadAllText(FilePath), AppJsonContext.Default.SongHistoryFile);
-                    if (file != null) return file;
-                }
-            }
+            loadFailed = false;
+            try { return ReadProfile(ActiveProfile); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
             {
-                Console.WriteLine($"[History] 読めませんでした（空から始めます）: {ex.Message}");
+                loadFailed = true;
+                SafeFile.Tell($"記録を読めませんでした（この間の記録は保存しません）：{ex.Message}");
+                return new SongHistoryFile();
             }
-            return new SongHistoryFile();
         }
 
         private static bool Save()
         {
             // ゲスト：遊んでいる間は覚えておくが、ファイルには書かない（エントリーに戻ると消える）
             if (IsGuest) return true;
+            if (loadFailed) return false;
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                string temp = FilePath + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(Data, AppJsonContext.Default.SongHistoryFile));
-                File.Move(temp, FilePath, overwrite: true);
+                SafeFile.Write(FilePath, JsonSerializer.Serialize(Data, AppJsonContext.Default.SongHistoryFile), flush: true);
                 return true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -370,6 +414,27 @@ namespace TakeTaikoSimulator.Charts
         public List<DanRecordEntry> DanRecords { get; set; } = new();
         // 「最近追加された曲」から外すための、曲ごとの遊んだ回数
         public List<AddedPlayEntry> AddedPlays { get; set; } = new();
+
+        // 曲の場所と難易度から、すぐ引ける表（12/22：選曲画面が毎フレーム、板1枚ごとに全部の記録を探していた。5000件で 4.7ms）
+        //   Records に足した・消したときは、数が変わるので作り直す
+        private Dictionary<string, SongRecordEntry?[]>? index;
+        private int indexed;
+
+        public SongRecordEntry? Find(string key, CourseType course)
+        {
+            if (index == null || indexed != Records.Count)
+            {
+                index = new(StringComparer.OrdinalIgnoreCase);
+                foreach (SongRecordEntry e in Records)
+                {
+                    if (e.Key == null || e.Course is < 0 or > (int)CourseType.Dan) continue;
+                    if (!index.TryGetValue(e.Key, out var row)) index[e.Key] = row = new SongRecordEntry?[(int)CourseType.Dan + 1];
+                    row[e.Course] ??= e;   // 同じものが2つあれば、先のほう（前と同じ）
+                }
+                indexed = Records.Count;
+            }
+            return index.TryGetValue(key, out var found) && (int)course is >= 0 and <= (int)CourseType.Dan ? found[(int)course] : null;
+        }
     }
 
     // 「最近追加された曲」の曲を、今の .tja で何回遊んだか

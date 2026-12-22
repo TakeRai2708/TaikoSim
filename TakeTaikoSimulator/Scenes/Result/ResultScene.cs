@@ -9,15 +9,20 @@ using TakeTaikoSimulator.Input;
 
 namespace TakeTaikoSimulator.Scenes
 {
+    // オンライン：ほかの人（成績は Online.Rivals から取る。まだ演奏中の人もいるので）
+    internal sealed record ResultRival(int No, NamePlateConfig Plate, Course? Course);
+
     // 演奏の結果(演奏画面からリザルト画面へ渡すもの)
     public sealed class PlayResultData
     {
         public string Title = "";
         public CourseType Course = CourseType.Oni;
+        public int Level;                 // ★の数（オンラインの順位の表で使う）
         public PlayResult Result;
         public PlayStats Stats = new();   // スコア・魂ゲージ・ノルマ(演奏画面のものをそのまま使う)
         public int Good, Ok, Bad, RollHits, MaxCombo;
         public SongRecordUpdate? RecordUpdate;
+        internal List<ResultRival>? Rivals;
         public bool AutoPlayed;   // オートで演奏した・ゲストだった（記録は残していない。リザルトに帯で知らせる）
     }
 
@@ -25,7 +30,9 @@ namespace TakeTaikoSimulator.Scenes
     //   位置・時間は TaikøNauts の動画(1920×1080・60fps)を 30fps でコマ送りして測った値(クリア成功・クリア失敗の2つ)。
     //   時間は「画面が真っ暗から始まったとき」を 0秒 にしている。
     //   ドン・Esc・Enter で選曲画面へ戻る(何もしなければ 20秒で戻る)。
-    public sealed class ResultScene : Scene
+    //   オンライン（みんなで演奏）：カッで、ほかの人の結果に切り替える（左のカッ＝前の人、右のカッ＝次の人。12/22 たけらい）。
+    //   data・hud は「いま見ている人」のもの。own・ownHud が自分
+    public sealed partial class ResultScene : Scene
     {
         public override Platform.DiscordPresence.Info? Presence => new("リザルト");   // 11/11 たけらい：スコアランクは出さない
 
@@ -78,9 +85,11 @@ namespace TakeTaikoSimulator.Scenes
         // 暗くする 0.5秒 → 真っ黒 1.05秒(TaikøNauts の動画：0.45秒で暗く・1.05秒真っ黒・0.5秒で明るく)。明るくするのは次の画面(SceneManager)
         private const float ExitFadeSeconds = 0.5f, ExitBlackSeconds = 1.05f;
 
-        private readonly PlayResultData data;
+        private readonly PlayResultData own;
+        private PlayResultData data;
         private readonly bool returnToSelect;
-        private readonly PlayHUD hud = new();
+        private readonly PlayHUD ownHud = new();
+        private PlayHUD hud;
         private float elapsed;
         private float exitElapsed = -1f;  // 戻り始めてからの時間(-1 ならまだ)
         private int skinGeneration = -1;
@@ -93,22 +102,128 @@ namespace TakeTaikoSimulator.Scenes
         private bool bestPlayed;
         private bool scorePlayed, rankPlayed, crownPlayed, balloonPlayed, bgmStarted;
 
-        private readonly string scoreText;
-        private readonly string[] judgeTexts;
+        private string scoreText = "";
+        private string[] judgeTexts = Array.Empty<string>();
 
         private bool IsClear => data.Result != PlayResult.Failed;
         private int Rank => data.Stats.ScoreRank;          // -1 ならランク無し
         private float BalloonTime => IsClear ? ClearBalloonTime : FailBalloonTime;
 
+        public override bool IsOnline => Online != null;
         internal Online.IOnlineMatch? Online { get; init; }
 
-        public ResultScene(PlayResultData data, bool returnToSelect)
+        private readonly string retryPath;
+
+        public ResultScene(PlayResultData data, bool returnToSelect, string retryPath)
         {
-            this.data = data;
+            this.retryPath = retryPath;
+            this.data = own = data;
+            hud = ownHud;
             this.returnToSelect = returnToSelect;
+            SetTexts();
+        }
+
+        private void SetTexts()
+        {
             scoreText = data.Stats.Score.ToString(CultureInfo.InvariantCulture);
             judgeTexts = new[] { data.Good, data.Ok, data.Bad, data.RollHits, data.MaxCombo }
                 .Select(n => n.ToString(CultureInfo.InvariantCulture)).ToArray();
+        }
+
+        // ===== ほかの人の結果 =====
+        private sealed class RivalView
+        {
+            public readonly PlayStats Stats = new();
+            public readonly PlayHUD Hud = new();
+            public Online.MatchRival? From;    // どの報告から作ったか
+            public PlayResultData Data = new();
+        }
+        private readonly Dictionary<int, RivalView> rivalViews = new();
+        private int viewing;                   // 0 = 自分、1〜 = own.Rivals の順
+        private float switchedAt = -1f;        // 最後に切り替えた時刻（-1 ならまだ）
+        private float backClear;               // 背景がクリアの色になっている割合
+
+        private bool CanSwitch => Online != null && own.Rivals is { Count: > 0 };
+        private ResultRival? Viewed => viewing == 0 ? null : own.Rivals![viewing - 1];
+        private Online.MatchRival? ViewedMatch => Viewed is { } v ? Online!.Rivals.FirstOrDefault(r => r.No == v.No) : null;
+
+        // 演出の時計：at に出るものが、出てから何秒か。切り替えたあとは、切り替えた瞬間から数える（skip 秒ぶん飛ばして始める）
+        private float Since(float at, float skip = 0f) => switchedAt < 0f ? elapsed - at : elapsed - switchedAt + skip;
+
+        private void SwitchView(int step)
+        {
+            int count = own.Rivals!.Count + 1;
+            ShowPlayer((viewing + step + count) % count);
+        }
+
+        private void ShowPlayer(int view)
+        {
+            viewing = view;
+            switchedAt = elapsed;
+            MenuSounds.Ka();
+            ShowView();
+        }
+
+        // ほかの人の成績（左の大きい表示と、右の順位の表で使う）。まだ演奏中の人は、届くたびに数字が進む
+        private RivalView ViewOf(ResultRival rival)
+        {
+            if (!rivalViews.TryGetValue(rival.No, out RivalView? view))
+            {
+                rivalViews[rival.No] = view = new RivalView();
+                if (rival.Course != null) { view.Stats.Reset(rival.Course); view.Hud.Reset(rival.Course); }
+            }
+            if (Online!.Rivals.FirstOrDefault(r => r.No == rival.No) is { } now && !ReferenceEquals(now, view.From))
+            {
+                view.From = now;
+                view.Stats.SetScore(now.Stats.Score);
+                view.Stats.SetGauge(now.Stats.Gauge);
+                view.Data = new PlayResultData
+                {
+                    Title = own.Title, Course = (CourseType)now.CourseNo, Level = rival.Course?.Level ?? 0, Stats = view.Stats,
+                    Good = now.Stats.Good, Ok = now.Stats.Ok, Bad = now.Stats.Bad, RollHits = now.Detail.Roll, MaxCombo = now.Detail.MaxCombo,
+                    // 演奏画面の StartEnd と同じ決め方
+                    Result = !view.Stats.IsClear ? PlayResult.Failed : now.Stats.Bad > 0 ? PlayResult.Clear
+                        : now.Stats.Ok > 0 ? PlayResult.FullCombo : PlayResult.DondaFullCombo,
+                };
+            }
+            return view;
+        }
+
+        private void ShowView()
+        {
+            bool before = IsClear;
+            if (Viewed is not { } rival) (data, hud) = (own, ownHud);
+            else
+            {
+                RivalView view = ViewOf(rival);
+                (data, hud) = (view.Data, view.Hud);
+            }
+            SetTexts();
+            if (switchedAt == elapsed || before != IsClear) SetCharaResult();
+        }
+
+        // どんちゃん：クリアは喜ぶ、失敗はしょんぼり（相手のキャラは送っていないので、自分と同じキャラ）
+        private void SetCharaResult()
+        {
+            if (CharaBaker.Config is not CharaConfig rc) return;
+            if (IsClear) chara.Loop("result_clear_loop", rc.ResultClearLoopTime);
+            else chara.PlayThen("result_failed_in", rc.ResultFailedInTime, "result_failed_loop", rc.ResultFailedLoopTime);
+        }
+
+        // 右下：いま見ている人と、カッで切り替えられること
+        private void DrawSwitcher()
+        {
+            Rectangle area = new(1000, 950, 470, 84);
+            UI.UiTheme.FillPanel(area, 42, 0.94f);
+            SmoothShapes.Border(area, 42, 2f, UI.Gui.AccentColor);
+            UI.Gui.DrawCentered("◀ カッ", new(area.X + 12, area.Y, 100, area.Height), 24, UI.Gui.SakuraColor);
+            UI.Gui.DrawCentered("カッ ▶", new(area.X + area.Width - 112, area.Y, 100, area.Height), 24, UI.Gui.SakuraColor);
+            string name = Viewed?.Plate.Name ?? "あなた";
+            float size = Math.Min(30f, 30f * 230f / Math.Max(1f, FontManager.Measure(name, 30).X));
+            UI.Gui.DrawCentered(name, new(area.X + 115, area.Y + 8, area.Width - 230, 40), size, UI.Gui.TextColor);
+            string state = ViewedMatch is { } now ? now.Dropped ? "切断" : now.Done ? "" : "まだ演奏中" : "";
+            UI.Gui.DrawCentered($"{viewing + 1} / {own.Rivals!.Count + 1}" + (state.Length > 0 ? $"　{state}" : ""),
+                new(area.X + 115, area.Y + 46, area.Width - 230, 30), 20, UI.Gui.SubTextColor);
         }
 
         public override bool CanOpenSettings => false;
@@ -123,6 +238,11 @@ namespace TakeTaikoSimulator.Scenes
             FontManager.PrepareSkinMainText(data.Title);
             LoadSkin();
             LoadSounds();
+            if (SceneManager.SkipTransitions)
+            {
+                elapsed = BalloonTime + AcceptAfterBalloon;
+                scorePlayed = rankPlayed = crownPlayed = bestPlayed = balloonPlayed = true;
+            }
         }
 
         public override void Exit()
@@ -201,14 +321,22 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (skinGeneration != SkinManager.Generation) LoadSkin();
             elapsed += dt;
+            if (viewing > 0) ShowView();   // まだ演奏中の人の数字を新しくする
+            backClear = Math.Clamp(backClear + (IsClear && (switchedAt >= 0f || elapsed >= ClearBalloonTime) ? dt : -dt) / BackgroundSwitchSeconds, 0f, 1f);
             hud.Update(dt, data.Stats.Score);
+            if (CanSwitch)
+            {
+                // 順位の表のゲージ（虹・光）も動かす
+                if (hud != ownHud) ownHud.Update(dt, own.Stats.Score);
+                foreach (RivalView view in rivalViews.Values)
+                    if (view.Hud != hud) view.Hud.Update(dt, view.Stats.Score);
+            }
             // どんちゃん：吹き出しが出たら、クリアは result_clear_loop、失敗は result_failed_in → result_failed_loop
             //   （11/8 の録画：クリアのとき、吹き出しと同時に result_loop から result_clear_loop に変わった）
-            if (!charaSwitched && elapsed >= BalloonTime && CharaBaker.Config is CharaConfig rc)
+            if (!charaSwitched && elapsed >= BalloonTime && CharaBaker.Config != null)
             {
                 charaSwitched = true;
-                if (IsClear) chara.Loop("result_clear_loop", rc.ResultClearLoopTime);
-                else chara.PlayThen("result_failed_in", rc.ResultFailedInTime, "result_failed_loop", rc.ResultFailedLoopTime);
+                SetCharaResult();
             }
             chara.Update(dt);
 
@@ -231,18 +359,34 @@ namespace TakeTaikoSimulator.Scenes
                 return;
             }
 
-            float acceptAt = BalloonTime + AcceptAfterBalloon;
+            FastOptions? fast = ConfigManager.Game.EnabledFast;
+            // オンラインの結果からは、ひとりでやりなおさない（みんなと同じ流れで戻る）。ほかの人の結果も見るので、早い自動復帰も使わない
+            if (Online == null && fast?.Retry == true && Raylib.IsKeyPressed(fast.RetryKey)
+                && fast.Conflict(ConfigManager.Key, fast.RetryKey, false) == null && File.Exists(retryPath))
+            {
+                bgm?.Stop();
+                SceneManager.ToPlayWithLoading(new PlayScene(retryPath, data.Course, returnToSelect), data.Title, "");
+                return;
+            }
+            float acceptAt = switchedAt >= 0f ? switchedAt : BalloonTime + AcceptAfterBalloon;
             if (elapsed < acceptAt) return;
+            if (CanSwitch)
+            {
+                int step = (InputManager.IsDrumPressed(DrumPart.RightKa) || Raylib.IsKeyPressed(KeyboardKey.Right) ? 1 : 0)
+                    - (InputManager.IsDrumPressed(DrumPart.LeftKa) || Raylib.IsKeyPressed(KeyboardKey.Left) ? 1 : 0);
+                if (step != 0) { SwitchView(step); return; }
+                if (RankingClicked() is int clicked) { if (clicked != viewing) ShowPlayer(clicked); return; }
+            }
             bool pressed = InputManager.IsDonPressed()
                 || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
             if (pressed) StartExit(true);
-            else if (elapsed >= acceptAt + AutoReturnSeconds) StartExit(false);
+            else if (elapsed >= acceptAt + (Online == null && fast?.AutoReturn == true ? fast.ReturnTenths / 10f : AutoReturnSeconds)) StartExit(false);
         }
 
         // Esc(戻る)でも戻る
         public override void OnBack()
         {
-            if (elapsed >= BalloonTime + AcceptAfterBalloon) StartExit(true);
+            if (switchedAt >= 0f || elapsed >= BalloonTime + AcceptAfterBalloon) StartExit(true);
         }
 
         private void StartExit(bool byInput)
@@ -250,6 +394,7 @@ namespace TakeTaikoSimulator.Scenes
             if (exitElapsed >= 0f) return;
             exitElapsed = 0f;
             if (byInput) donSound?.Play(SeVolume);
+            if (SceneManager.SkipTransitions) GoBack();
         }
 
         private void GoBack()
@@ -309,19 +454,22 @@ namespace TakeTaikoSimulator.Scenes
                 DrawJudgeNumbers();
                 DrawBestRecord();
             }
+            bool playing = ViewedMatch is { Done: false };   // まだ演奏中の人には、王冠と吹き出しを出さない
             if (Rank >= 0 && elapsed >= RankTime) DrawRank();
-            if (IsClear && elapsed >= CrownTime) DrawCrown();
+            if (IsClear && !playing && elapsed >= CrownTime) DrawCrown();
             // どんちゃん（スコアの板の左下。吹き出しより奥。録画では最初のフェードから出ていた）
             if (CharaBaker.Config is CharaConfig dc) chara.Draw(dc.ResultX[0], dc.ResultY[0], dc.ResultScale);
-            if (elapsed >= BalloonTime) DrawBalloon();
+            if (!playing && Since(BalloonTime) >= 0f) DrawBalloon();
             // 名札：TaikøNauts の録画と重ねて (16,950) → (37,932)。前は右の奥に、板の影が黒くはみ出して見えていた
-            NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 37, 932);
-            PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "result");
+            NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 37, 932, preview: Viewed?.Plate);
+            if (viewing == 0) PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "result");
             // 11/22：リザルトでは「記録されません」の帯は出さない（TaikøNauts の録画 2026-11-21_23-33-04.mp4 でも出ていなかった。
             // 右上の曲数の札にかぶっていた）。代わりに、難易度の札の右に演奏オプションのマーク（AUTO など）を出す。
             // 録画では AUTO の 40×40 のマスの左上が (281, 189)
-            UI.OptionBadges.DrawGrid(ConfigManager.Game, BadgeX, BadgeY, 1f, int.MaxValue);
-            if (Online != null) { DuelBanner.Draw(Online.Status); RivalPanel.Draw(Online.Rivals, true); }
+            if (viewing == 0) UI.OptionBadges.DrawGrid(ConfigManager.Game, BadgeX, BadgeY, 1f, int.MaxValue);
+            if (CanSwitch) DrawRanking();   // ルーム：みんなの順位（ResultRanking.cs）
+            else if (Online != null) { DuelBanner.Draw(Online.Status, 950); RivalPanel.Draw(Online.Rivals, true); }   // 1対1対戦
+            if (CanSwitch && (switchedAt >= 0f || elapsed >= BalloonTime + AcceptAfterBalloon)) DrawSwitcher();
 
             // 最初は真っ暗からだんだん明るく。戻るときはだんだん暗く
             float black = elapsed < FadeInStart ? 1f : 1f - Math.Clamp((elapsed - FadeInStart) / (FadeInEnd - FadeInStart), 0f, 1f);
@@ -477,7 +625,7 @@ namespace TakeTaikoSimulator.Scenes
                 Rlgl.ONE, Rlgl.ONE_MINUS_SRC_ALPHA, Rlgl.FUNC_ADD, Rlgl.FUNC_ADD);
             Raylib.BeginBlendMode(BlendMode.CustomSeparate);
 
-            float clear = IsClear ? Math.Clamp((elapsed - ClearBalloonTime) / BackgroundSwitchSeconds, 0f, 1f) : 0f;
+            float clear = backClear;
             if (SkinManager.GetTexture(BackgroundImage) is Texture2D back)
                 Raylib.DrawTexturePro(back, new Rectangle(0, 0, 1920, 1080), new Rectangle(0, 0, 1920, 1080),
                     Vector2.Zero, 0f, Color.White);
@@ -489,7 +637,7 @@ namespace TakeTaikoSimulator.Scenes
             if (clear > 0f)
             {
                 // クリアのアニメは、切り替わった瞬間から始める
-                double clearSeconds = elapsed - ClearBalloonTime;
+                double clearSeconds = Math.Max(0, elapsed - ClearBalloonTime);
                 foreach (var part in clearParts) part.Draw(clearSeconds, 0f, clear);
             }
             Raylib.EndBlendMode();
@@ -537,7 +685,7 @@ namespace TakeTaikoSimulator.Scenes
                 return;
             }
             // 出た瞬間に、少しだけ縦に伸びる
-            float t = Math.Clamp((elapsed - RevealTime) / ScoreBumpSeconds, 0f, 1f);
+            float t = Math.Clamp(Since(RevealTime) / ScoreBumpSeconds, 0f, 1f);
             float bump = 1f + 0.15f * MathF.Sin(MathF.PI * t);
             float height = 85f * bump, y = ScoreY + 85f - height;
             for (int row = 0; row < 2; row++)
@@ -575,7 +723,7 @@ namespace TakeTaikoSimulator.Scenes
         // 粋・雅・極：大きく(3倍)から 0.13秒で元の大きさへ。そのあと白い光が 0.5秒で消える
         private void DrawRank()
         {
-            float t = elapsed - RankTime;
+            float t = Since(RankTime, 5f);   // 切り替えたときは、押される動きを省く
             DrawStamp(RankImage, Rank, 326f, 276f, RankCenterX, RankCenterY, t, 3.0f, 0.13f, 0.7f, 0.5f,
                 ShineFrame(t, 0.6f));
         }
@@ -583,7 +731,7 @@ namespace TakeTaikoSimulator.Scenes
         // 王冠：2.5倍から 0.17秒で元の大きさへ。白い光が 0.5秒で消える。吹き出しが出るときに光が横切る
         private void DrawCrown()
         {
-            float t = elapsed - CrownTime;
+            float t = Since(CrownTime, 5f);
             int col = data.Result switch { PlayResult.DondaFullCombo => 2, PlayResult.FullCombo => 1, _ => 0 };
             DrawStamp(CrownImage, col, 170f, 160f, CrownCenterX, CrownCenterY, t, 2.5f, 0.17f, 1f, 0.5f,
                 ShineFrame(t, ClearBalloonTime - CrownTime));
@@ -639,7 +787,7 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawBalloon()
         {
             if (SkinManager.GetTexture(BalloonImage) is not Texture2D balloon) return;
-            float frame = (elapsed - BalloonTime) * 30f;
+            float frame = Since(BalloonTime) * 30f;
             float scale = Table(BalloonScale, frame), alpha = Table(BalloonAlpha, frame);
             const float w = 536f, h = 350f;
             float cx = BalloonX + w / 2f, cy = BalloonY + h / 2f;

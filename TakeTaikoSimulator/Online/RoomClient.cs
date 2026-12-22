@@ -97,26 +97,43 @@ internal sealed class RoomClient
 
     public Task<string> List() => Text("list", "", "");
     public Task<string> Invite() => Text("invite", Id, token);
-    public Task<string> Status() => Text("status", Id, token);
+    // chat：もう受け取ったチャットの番号（それより新しいものだけもらう。12/22）
+    public Task<string> Status(int chat = 0) => Text("status", Id, token, chat.ToString());
     public Task<byte[]> Download(string hash) => Send("download", Id, token, hash);
     public Task Leave() => Text("leave", Id, token);
+    // ルームの画面に出す自分のネームプレート（12/22）
+    public Task SetPlate(string name, string title, string rank, bool gold, string plateId, int rankType)
+    {
+        static string Clean(string text) => new(text.Where(c => !char.IsControl(c)).Take(64).ToArray());
+        return Text("plate", Id, token, string.Join('\t', CleanName(name), Clean(title), Clean(rank), gold ? "1" : "0", Clean(plateId), rankType));
+    }
+    // ホスト：番号の人を選曲担当にする（0 ならランダム）・1曲ごとに交代するか（12/22）
+    public Task Pick(int no) => Text("pick", Id, token, no.ToString());
+    public Task Rotate(bool on) => Text("rotate", Id, token, on ? "1" : "0");
+    public Task Chat(string text) => Text("chat", Id, token, text);
 
     // ===== みんなで演奏（12/16 A） =====
-    // ホスト：配布中の曲（digest）で準備を始める。答えは演奏の ID
+    // 選曲担当：配布中の曲（digest）で準備を始める。答えは演奏の ID
     public Task<string> StartMatch(string digest) => Text("match", Id, token, digest);
+    // 選曲担当・ホスト：準備をやめて、曲を選ぶ前に戻す（12/22）
+    public Task CancelMatch(string match) => Text("cancel", Id, token, match);
     // 参加：難易度（0〜4）と名前（16文字まで。タブ・改行は消す）
     public Task Ready(string match, int course, string name) => Text("ready", Id, token, $"{match}\t{course}\t{CleanName(name)}");
     // 準備OK・取り消し。ルームの全員が準備OKになったら始まる（12/17）
     public Task Ok(string match, bool ok) => Text("ok", Id, token, $"{match} {(ok ? 1 : 0)}");
     // ホスト：全員を待たずに、参加した人で始める
     public Task Go(string match) => Text("go", Id, token, match);
-    public Task<string> Report(string match, bool done, MatchStats stats) =>
-        Text("report", Id, token, $"{match} {(done ? 1 : 0)} {stats}");
+    public Task<string> Report(string match, bool done, MatchStats stats, MatchDetail? detail = null) =>
+        Text("report", Id, token, $"{match} {(done ? 1 : 0)} {stats} {detail ?? MatchDetail.Empty}");
     public Task Drop(string match) => Text("drop", Id, token, match);
-    // ホスト：AUTO を入れる（答えは AUTO の番号）・AUTO の成績を送る（答えは「状態 開始までのミリ秒」）（12/17）
-    public Task<string> AddBot(string match, int course, string name) => Text("bot", Id, token, $"{match}\t{course}\t{CleanName(name)}");
-    public Task<string> BotReport(string match, string bot, bool done, MatchStats stats) =>
-        Text("botreport", Id, token, $"{match} {bot} {(done ? 1 : 0)} {stats}");
+    // ホスト：席に AUTO を入れる（答えは AUTO の番号）・外す（12/22）
+    public async Task<int> AddAuto(int level, string name) =>
+        int.TryParse(await Text("auto", Id, token, $"{level}\t{CleanName(name)}"), out int no) ? no : throw new InvalidDataException();
+    public Task RemoveAuto(int no) => Text("unauto", Id, token, no.ToString());
+    // ホスト：席の AUTO を演奏に参加させる（答えは BotReport で使う名前）・AUTO の成績を送る（答えは「状態 開始までのミリ秒」）（12/17）
+    public Task<string> AddBot(string match, int course, int no) => Text("bot", Id, token, $"{match}\t{course}\t{no}");
+    public Task<string> BotReport(string match, string bot, bool done, MatchStats stats, MatchDetail? detail = null) =>
+        Text("botreport", Id, token, $"{match} {bot} {(done ? 1 : 0)} {stats} {detail ?? MatchDetail.Empty}");
 
     public static string CleanName(string name)
     {
@@ -127,11 +144,11 @@ internal sealed class RoomClient
 
     static string Password(string value) => SharedSong.Hash(Encoding.UTF8.GetBytes(value));
 
-    public async Task Enter(bool create, string input, string mode, string secret)
+    public async Task Enter(bool create, string input, string mode, string secret, int max = RoomCore.MaxMembers)
     {
         var code = input.Trim().Split('.', 2);
         string result = create
-            ? await Text("create", input.Trim(), mode, mode == "password" ? Password(secret) : "")
+            ? await Text("create", input.Trim(), max == RoomCore.MaxMembers ? mode : $"{mode} {max}", mode == "password" ? Password(secret) : "")
             : await Text("join", code[0], "", code.Length == 2 ? code[1] : Password(secret));
         var fields = result.Split('\n');
         if (fields.Length != 4 || fields[0].Length != 32 || fields[1].Length != 32) throw new InvalidDataException();

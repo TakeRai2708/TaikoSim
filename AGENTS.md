@@ -271,6 +271,7 @@ python endres.py      # end-of-song effects, result
 python play.py        # play screen (notes, lane, digits...; regenerates everything, careful)
 python sounds.py      # sounds (needs ffmpeg)
 python dan.py         # dan dojo images (20 dan plates)
+python recent.py      # combo milestone banner, score rank marks, favorite heart, option icons, dan/online panel pattern
 ```
 - Output overwrites `TakeTaikoSimulator/Skins/TaikoSim-Simple/` directly
   (set `TAIKOSIM_SKIN_OUT` to write elsewhere)

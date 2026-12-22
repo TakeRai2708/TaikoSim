@@ -167,7 +167,7 @@ namespace TakeTaikoSimulator.UI
         private float autoNoticeAge = -1f;   // 「オートプレイ中は記録されません」を出してからの秒（-1 なら出していない）
         private const float AutoNoticeSeconds = 4f;
         private int editRow = -1;      // 数字を入力中の項目(-1 ならしていない)
-        private string editText = "";
+        private readonly TextInputBuffer editInput = new();
         private bool editSelectAll, editInvalid;
         private float caretTimer;
 
@@ -273,7 +273,7 @@ namespace TakeTaikoSimulator.UI
                         && (char.IsAsciiDigit((char)c) || (c == '.' && items[cursor].Kind == Kind.HiSpeed)))
                     {
                         BeginEdit(cursor, selectAll: false);
-                        editText = ((char)c).ToString();
+                        editInput.Reset(((char)c).ToString());
                     }
                 }
                 if (editRow >= 0) return;
@@ -474,7 +474,7 @@ namespace TakeTaikoSimulator.UI
         {
             inputScheduler.Reset();
             editRow = row;
-            editText = ValueText(items[row]).Replace("%", "");
+            editInput.Reset(ValueText(items[row]).Replace("%", ""));
             editSelectAll = selectAll;
             editInvalid = false;
             caretTimer = 0f;
@@ -483,21 +483,10 @@ namespace TakeTaikoSimulator.UI
         private void UpdateEdit()
         {
             Item item = items[editRow];
-            int c;
-            while ((c = Raylib.GetCharPressed()) > 0)
-            {
-                bool ok = char.IsAsciiDigit((char)c) || (c == '.' && item.Kind == Kind.HiSpeed);
-                if (!ok) continue;
-                if (editSelectAll) { editText = ""; editSelectAll = false; }
-                if (editText.Length < 8) editText += (char)c;
-                editInvalid = false;
-            }
-            if (KeyPressed(KeyboardKey.Backspace))
-            {
-                if (editSelectAll) editText = "";
-                else if (editText.Length > 0) editText = editText[..^1];
-                editSelectAll = editInvalid = false;
-            }
+            int caretBefore = editInput.Caret;
+            bool changed = TextField.TypeNumber(editInput, ref editSelectAll, 7, minus: false, point: item.Kind == Kind.HiSpeed);
+            if (changed) editInvalid = false;
+            if (changed || editInput.Caret != caretBefore) caretTimer = 0f;
             if (EnterPressed() && CommitEdit()) editRow = -1;
         }
 
@@ -506,7 +495,7 @@ namespace TakeTaikoSimulator.UI
         {
             if (editRow < 0) return true;
             Item item = items[editRow];
-            string text = editText.Length == 0 ? "0" : editText;
+            string text = editInput.Text.Length == 0 ? "0" : editInput.Text;
             switch (item.Kind)
             {
                 case Kind.HiSpeed:
@@ -644,7 +633,7 @@ namespace TakeTaikoSimulator.UI
 
                 // 値：選んでいる帯は ◀ 値 ▶、ほかは白い箱の中(入力中は選んでいても箱を出す)
                 Rectangle box = Offset(ValueBox, row);
-                string value = editing ? editText : ValueText(item);
+                string value = editing ? editInput.Text : ValueText(item);
                 if (!selected || editing)
                 {
                     if (!MenuSkin.NPatch(Folder + "Option_Value_Base.png", box, 20, Color.White))
@@ -658,7 +647,8 @@ namespace TakeTaikoSimulator.UI
                     if (editSelectAll && value.Length > 0)
                         Raylib.DrawRectangleRec(new Rectangle(cx - size.X / 2f - 3, cy - size.Y / 2f, size.X + 6, size.Y), new Color(120, 170, 255, 255));
                     Outlined(value, cx, cy, ValueSize, ValueInk, Color.White, centerX: true);
-                    if (!editSelectAll && caretTimer % 1f < 0.5f) Outlined("|", cx + size.X / 2f + 4, cy, ValueSize, ValueInk, Color.White, centerX: false);
+                    if (!editSelectAll && caretTimer % 1f < 0.5f)
+                        Raylib.DrawRectangleRec(new Rectangle(cx - size.X / 2f + MeasureSkin(value[..editInput.Caret], ValueSize).X - 1f, cy - ValueSize * 0.55f, 3f, ValueSize * 1.1f), ValueInk);
                 }
                 else
                 {
@@ -680,6 +670,14 @@ namespace TakeTaikoSimulator.UI
                     cursor = i;
                     if (NoTyping(item.Kind)) Change(i, +1);
                     else if (!editing) BeginEdit(i, selectAll: true);
+                    else
+                    {
+                        // 入力中にもう一度押したら、押した所にカーソル
+                        float left = box.X + (box.Width - MeasureSkin(value, ValueSize).X) / 2f;
+                        editInput.MoveToNearest(mouse.X - left, text => MeasureSkin(text, ValueSize).X);
+                        editSelectAll = false;
+                        caretTimer = 0f;
+                    }
                 }
                 else if (Raylib.CheckCollisionPointRec(mouse, row) && !selected)
                 {
@@ -730,8 +728,6 @@ namespace TakeTaikoSimulator.UI
             if (flip) SmoothShapes.Triangle(new Vector2(cx + 9, cy), new Vector2(cx - 7, cy - 11), new Vector2(cx - 7, cy + 11), c);
             else SmoothShapes.Triangle(new Vector2(cx - 9, cy), new Vector2(cx + 7, cy + 11), new Vector2(cx + 7, cy - 11), c);
         }
-
-        private static bool KeyPressed(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
 
         private static bool EnterPressed() => Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
 
