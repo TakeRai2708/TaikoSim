@@ -120,8 +120,9 @@ namespace TakeTaikoSimulator.Charts
             Save();
         }
 
-        // ===== 「最近追加された曲」と NEW の印は、3回開いたら外す =====
+        // ===== 「最近追加された曲」は、3回開いたら外す。NEW の印は、1回開いたら消す =====
         //   11/27 たけらい「最近追加された曲は３プレーしたらリセットしよ」→ 12/22「最近追加した曲は3回開いたら消えるようにしたい」
+        //   NEW は 12/22「その曲を選んだらそのあとはもう表示消すか」
         //   （遊んだ回数ではなく、難易度をえらぶ画面を開いた回数。前に数えた分はそのまま引きつぐ）
         //   曲ごとに「何回開いたか」と「追加の目印」（SongEntry.AddedStamp）を覚える。目印が変わったら、また 0回から数える
         public const int AddedPlayLimit = 3;
@@ -149,10 +150,13 @@ namespace TakeTaikoSimulator.Charts
         }
 
         /// <summary>「最近追加された曲」に出すか（今の .tja のまま、もう 3回開いていたら出さない）</summary>
-        public static bool ShowInAdded(string key, long writeTime)
+        public static bool ShowInAdded(string key, long added) => OpenedCount(key, added) < AddedPlayLimit;
+
+        /// <summary>追加されてから何回開いたか（NEW の印は 0 のときだけ）</summary>
+        public static int OpenedCount(string key, long added)
         {
             AddedPlayEntry? entry = Data.AddedPlays.FirstOrDefault(e => string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase));
-            return entry == null || entry.WriteTime != writeTime || entry.Count < AddedPlayLimit;
+            return entry == null || entry.WriteTime != added ? 0 : entry.Count;
         }
 
         // お気に入りを切り替える。切り替えたあとの状態を返す(true = お気に入りに入った)

@@ -617,9 +617,9 @@ namespace TakeTaikoSimulator.Scenes
                 .Select(v => (v.Entry, v.Category)).ToList();
         }
 
-        // NEW の印を出す曲：あとから追加されて、まだ3回開いていない
+        // NEW の印を出す曲：あとから追加されて、まだ一度も開いていない
         private static bool IsNew(SongEntry song) =>
-            song.AddedAt > 0 && !song.HasError && SongHistory.ShowInAdded(song.Key, song.AddedStamp);
+            song.AddedAt > 0 && !song.HasError && SongHistory.OpenedCount(song.Key, song.AddedStamp) == 0;
 
         // 開いた回数を数える（NEW の曲と、今「最近追加された曲」に出ている曲だけ）
         private void CountOpened(SongEntry song)
@@ -1392,7 +1392,7 @@ namespace TakeTaikoSimulator.Scenes
             lastCourse = type;
             courseChosenThisRun = true;
             lastSongKey = song.Key;
-            SongHistory.AddPlayed(song.Key, RoomSong != null && IsNew(song) ? song.AddedStamp : 0);
+            SongHistory.AddPlayed(song.Key, RoomSong != null && song.AddedAt > 0 ? song.AddedStamp : 0);
             preview.Dispose();
             if (RoomSong != null) { Sharing!.ChooseCourse(type); return; }
             // どんちゃんがジャンプする長さだけ待って幕（12/21 たけらい「オフだったら３～５秒ぐらいで」）
