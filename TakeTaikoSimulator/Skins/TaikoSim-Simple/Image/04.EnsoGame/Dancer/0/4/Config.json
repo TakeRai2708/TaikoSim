@@ -1,0 +1,52 @@
+{
+  "inMotionMeasureCount": 1,
+  "loopMotionMeasureCount": 2,
+  "outMotionMeasureCount": 1,
+  "inMotionBasePoint": 0,
+  "loopMotionBasePoint": 0,
+  "outMotionBasePoint": 0,
+  "dancerInX": [
+    660,
+    340,
+    980,
+    20,
+    1300
+  ],
+  "dancerInY": [
+    566,
+    566,
+    566,
+    566,
+    566
+  ],
+  "dancerLoopX": [
+    660,
+    340,
+    980,
+    20,
+    1300
+  ],
+  "dancerLoopY": [
+    566,
+    566,
+    566,
+    566,
+    566
+  ],
+  "dancerOutX": [
+    660,
+    340,
+    980,
+    20,
+    1300
+  ],
+  "dancerOutY": [
+    566,
+    566,
+    566,
+    566,
+    566
+  ],
+  "useSameImageForInOut": true,
+  "useSameMotionForInOut": true
+}
