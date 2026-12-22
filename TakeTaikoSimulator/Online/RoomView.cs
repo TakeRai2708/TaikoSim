@@ -398,17 +398,27 @@ internal sealed partial class RoomPanel
     {
         Run(async () =>
         {
-            await room.Leave();
+            bool told = true;
+            try { await room.Leave(); }
+            // 参加者は、ホストから答えがなくても自分だけ抜ける。ホストのゲームが落ちると、何度やっても出られなかった（12/22 レビュー）
+            //   ルームに残っている名前は、ホスト（サーバー）が 90秒で外す（RoomCore.MemberTimeoutMs）
+            //   ルームが無い（404）などの答えがあったときと、ホストの解散の失敗は、今までどおり Update で知らせる
+            catch (Exception e) when (!room.Host && (e is HttpRequestException { StatusCode: null } or OperationCanceledException or IOException))
+            {
+                told = false;
+            }
             return () =>
             {
-                // 通信失敗でルームに残った場合は同じ AUTO で演奏を続ける。
+                // 解散の通信に失敗してルームに残った場合は、同じ AUTO で演奏を続ける。
                 bots?.Stop();
                 connector!.Closed(room);
                 Outside();
                 if (connector.CanList) Refresh();
+                if (!told) message = "ホストから答えがなかったので、ルームから抜けました";
             };
         });
         leaving = true;
+        message = room.Host ? "ルームを解散しています…" : "ルームから抜けています…";   // 答えを待つ間（最大8秒ほど）、止まって見えないように
     }
 
     // 曲が決まっていないとき：つぎの曲・プレイヤー・チャット

@@ -512,7 +512,8 @@ namespace TakeTaikoSimulator.Overlays
 
                     bool success;
                     string result;
-                    if (ActiveGame.EnabledFast is FastOptions f &&
+                    // オンライン中は EnabledFast が null になる。オフラインに戻ったときにかぶらないように、保存した設定で調べる
+                    if (ActiveGame.DopagakiMode && ActiveGame.Fast is FastOptions f &&
                         ((f.HoldQuit && f.QuitKey == newKey) ||
                          (f.Retry && f.RetryKey == newKey && !(newKey == KeyboardKey.F2 && !target.IsDrum && target.Action == SystemAction.QuickOption))))
                     {

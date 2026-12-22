@@ -146,11 +146,18 @@ var transport = (DelayedTransport)DispatchProxy.Create(OnlineType("IRoomTranspor
 var client = Activator.CreateInstance(OnlineType("RoomClient"), transport)!;
 var runner = Activator.CreateInstance(OnlineType("BotRunner"), client, "test")!;
 panelType.GetField("bots", hidden)!.SetValue(panel, runner);
+client.GetType().GetProperty("Host")!.SetValue(client, true);
 panelType.GetMethod("QueueLeave", hidden)!.Invoke(panel, [client]);
 var queue = (Queue<Func<Task<Action>>>)panelType.GetField("queued", hidden)!.GetValue(panel)!;
 try { queue.Dequeue()().GetAwaiter().GetResult(); throw new Exception("通信失敗の再現"); }
 catch (HttpRequestException) { }
 Check(!(bool)runner.GetType().GetField("stopped", hidden)!.GetValue(runner)!, "解散要求の通信失敗で AUTO は停止しない");
+// 参加者は、ホストから答えがなくても抜けられる（例外にならず、抜ける処理が返る）
+var guest = Activator.CreateInstance(OnlineType("RoomClient"), transport)!;
+var guestPanel = Activator.CreateInstance(panelType)!;
+panelType.GetMethod("QueueLeave", hidden)!.Invoke(guestPanel, [guest]);
+var guestQueue = (Queue<Func<Task<Action>>>)panelType.GetField("queued", hidden)!.GetValue(guestPanel)!;
+Check(guestQueue.Dequeue()().GetAwaiter().GetResult() != null, "ホストから答えがなくても参加者は退出できる");
 
 var oldRoot = game.SongsFolder;
 var transfer = Directory.CreateTempSubdirectory("taiko-receive-");
