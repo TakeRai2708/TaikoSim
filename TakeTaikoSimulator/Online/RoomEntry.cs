@@ -1,6 +1,8 @@
 using System.Globalization;
 using Raylib_cs;
 using TakeTaikoSimulator.Graphics;
+using TakeTaikoSimulator.Input;
+using TakeTaikoSimulator.Scenes;
 using TakeTaikoSimulator.UI;
 
 namespace TakeTaikoSimulator.Online;

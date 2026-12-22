@@ -6,6 +6,7 @@ using TakeTaikoSimulator.Audio;
 using TakeTaikoSimulator.Charts;
 using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
+using TakeTaikoSimulator.Input;
 using TakeTaikoSimulator.Scenes;
 using TakeTaikoSimulator.UI;
 
