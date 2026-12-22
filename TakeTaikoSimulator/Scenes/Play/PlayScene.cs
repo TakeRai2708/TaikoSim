@@ -1941,7 +1941,7 @@ namespace TakeTaikoSimulator.Scenes
             bool band = bandTotal > 0, bandLanes = bandTotal is >= 2 and <= BandLanes;
             float selfShift = BandSelfShift(bandTotal);   // 3人・4人は、自分の段が上に動く（どんちゃんは出さない）
             // システムのスキンのときは背景を描かない(背景のアニメは画像を先に持っているので)
-            if (bandTotal == 3) DrawBandGaps();
+            if (bandTotal is 3 or 4) DrawBandGaps(bandTotal);
             else if (!SkinManager.SystemSkin)
             {
                 if (danBackground.Count > 0)
