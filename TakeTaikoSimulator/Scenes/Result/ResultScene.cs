@@ -163,32 +163,38 @@ namespace TakeTaikoSimulator.Scenes
             ShowView();
         }
 
+        // ほかの人の成績（左の大きい表示と、右の順位の表で使う）。まだ演奏中の人は、届くたびに数字が進む
+        private RivalView ViewOf(ResultRival rival)
+        {
+            if (!rivalViews.TryGetValue(rival.No, out RivalView? view))
+            {
+                rivalViews[rival.No] = view = new RivalView();
+                if (rival.Course != null) { view.Stats.Reset(rival.Course); view.Hud.Reset(rival.Course); }
+            }
+            if (Online!.Rivals.FirstOrDefault(r => r.No == rival.No) is { } now && !ReferenceEquals(now, view.From))
+            {
+                view.From = now;
+                view.Stats.SetScore(now.Stats.Score);
+                view.Stats.SetGauge(now.Stats.Gauge);
+                view.Data = new PlayResultData
+                {
+                    Title = own.Title, Course = (CourseType)now.CourseNo, Level = rival.Course?.Level ?? 0, Stats = view.Stats,
+                    Good = now.Stats.Good, Ok = now.Stats.Ok, Bad = now.Stats.Bad, RollHits = now.Detail.Roll, MaxCombo = now.Detail.MaxCombo,
+                    // 演奏画面の StartEnd と同じ決め方
+                    Result = !view.Stats.IsClear ? PlayResult.Failed : now.Stats.Bad > 0 ? PlayResult.Clear
+                        : now.Stats.Ok > 0 ? PlayResult.FullCombo : PlayResult.DondaFullCombo,
+                };
+            }
+            return view;
+        }
+
         private void ShowView()
         {
             bool before = IsClear;
             if (Viewed is not { } rival) (data, hud) = (own, ownHud);
             else
             {
-                if (!rivalViews.TryGetValue(rival.No, out RivalView? view))
-                {
-                    rivalViews[rival.No] = view = new RivalView();
-                    if (rival.Course != null) { view.Stats.Reset(rival.Course); view.Hud.Reset(rival.Course); }
-                }
-                // まだ演奏中の人は、届くたびに数字が進む
-                if (ViewedMatch is { } now && !ReferenceEquals(now, view.From))
-                {
-                    view.From = now;
-                    view.Stats.SetScore(now.Stats.Score);
-                    view.Stats.SetGauge(now.Stats.Gauge);
-                    view.Data = new PlayResultData
-                    {
-                        Title = own.Title, Course = (CourseType)now.CourseNo, Stats = view.Stats,
-                        Good = now.Stats.Good, Ok = now.Stats.Ok, Bad = now.Stats.Bad, RollHits = now.Detail.Roll, MaxCombo = now.Detail.MaxCombo,
-                        // 演奏画面の StartEnd と同じ決め方
-                        Result = !view.Stats.IsClear ? PlayResult.Failed : now.Stats.Bad > 0 ? PlayResult.Clear
-                            : now.Stats.Ok > 0 ? PlayResult.FullCombo : PlayResult.DondaFullCombo,
-                    };
-                }
+                RivalView view = ViewOf(rival);
                 (data, hud) = (view.Data, view.Hud);
             }
             SetTexts();
@@ -317,6 +323,13 @@ namespace TakeTaikoSimulator.Scenes
             if (viewing > 0) ShowView();   // まだ演奏中の人の数字を新しくする
             backClear = Math.Clamp(backClear + (IsClear && (switchedAt >= 0f || elapsed >= ClearBalloonTime) ? dt : -dt) / BackgroundSwitchSeconds, 0f, 1f);
             hud.Update(dt, data.Stats.Score);
+            if (CanSwitch)
+            {
+                // 順位の表のゲージ（虹・光）も動かす
+                if (hud != ownHud) ownHud.Update(dt, own.Stats.Score);
+                foreach (RivalView view in rivalViews.Values)
+                    if (view.Hud != hud) view.Hud.Update(dt, view.Stats.Score);
+            }
             // どんちゃん：吹き出しが出たら、クリアは result_clear_loop、失敗は result_failed_in → result_failed_loop
             //   （11/8 の録画：クリアのとき、吹き出しと同時に result_loop から result_clear_loop に変わった）
             if (!charaSwitched && elapsed >= BalloonTime && CharaBaker.Config != null)
