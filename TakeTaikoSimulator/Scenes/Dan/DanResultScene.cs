@@ -232,7 +232,7 @@ namespace TakeTaikoSimulator.Scenes
                 if (aStyle.HasStampAnime) aStyle.DrawStamp(age);
                 else DrawStamp(AStyleStampX, AStyleStampY);
                 DrawShodan();
-                PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "danResult");
+                PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "danResult", goGo: result != DanResultType.Failed);
                 NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 16, 950);
                 DrawFooter();
                 DrawAutoNotice();
@@ -252,7 +252,7 @@ namespace TakeTaikoSimulator.Scenes
             if (age < SummaryAt) DrawBreakdown();
             else DrawSummary();
 
-            PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "danResult");
+            PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "danResult", goGo: result != DanResultType.Failed);
             NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 16, 950);
             DrawStamp(StampX + StampSize / 2f, StampY + StampSize * 0.3f);
             DrawShodan();

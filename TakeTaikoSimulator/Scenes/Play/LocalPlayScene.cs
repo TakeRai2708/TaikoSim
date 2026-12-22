@@ -122,6 +122,7 @@ public sealed class LocalPlayScene : Scene
                 p == 0 ? Color.Red : Color.SkyBlue, Color.Black);
             if (finished && players[p].LocalResult is PlayResultData result)
             {
+                PuchiChara.Draw(LocalSession.Profiles[p], p, "localResult", goGo: result.Result != PlayResult.Failed);
                 NamePlate.Draw(LocalSession.Profiles[p], p, p * 960 + 40, 825, 1.1f);
                 string[] lines = { Chart.GetCourseName(result.Course), result.Result switch { PlayResult.DondaFullCombo => "ドンダフルコンボ", PlayResult.FullCombo => "フルコンボ", PlayResult.Clear => "クリア", _ => "クリア失敗" }, $"{result.Stats.Score:N0} 点",
                     $"良 {result.Good}　可 {result.Ok}　不可 {result.Bad}", $"連打 {result.RollHits}　最大コンボ {result.MaxCombo}" };

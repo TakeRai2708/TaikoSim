@@ -1783,3 +1783,11 @@
 - Check PASS　Linux .NET 10 Debug・Release（EOS SDK 無効、既存警告各3件）。fast-check 55項目。追加4項目は初回更新前の Exit、解散の通信失敗、退出後の遅延受信、読み込み中の曲一覧への反映。room-check 22項目と duel-check はローカルの通信回帰確認。git diff --check。
 - Check NOT RUN　Windows 実機、EOS 実通信。
 - Act　次回は Windows 2台でロード直後の Esc、配布中の退出、解散失敗後の AUTO の得点を確認する。
+
+### PDCA-20261222-26　ぷちキャラ試作「もちリーフ」
+
+- Plan　Codex、codex/puchi-preview、基点 claude/online-ui-v2 a03f1c5、master 0028bb6。既存の着せ替えで試着し、複数の素材形式で動きを確認する。
+- Do　共通フォルダにオリジナルの横2コマ素材を同梱。単体・横並び・連番 PNG と既存の座標設定、静止表示、譜面の拍、ゴーゴー、コンボ、ミス、クリア時の動き、試着、左右選択とローカル2人の結果に対応。仕様と確認手順は tools/puchi-check/README.md。OpenTaiko 互換範囲は標準画像と配置フォルダのみ。
+- Check PASS　Linux .NET 10 Release・Debug（EOS SDK 無効、既存警告3件）。puchi-check 16項目、EGLで本体の描画を呼び120 BPMの例を240枚出力、確認用動画を60fpsに変換。chara-check 5996、dancer-check 491、record-check 82、fast-check 55、git diff --check。
+- Check NOT RUN　Windows 実機、実スキンでの重なり、EOS 実通信、実測 FPS。3・4レーンで自分の段が移動するときは従来どおり表示しない。
+- Act　実機で着せ替え、再起動、特訓、段位、2人プレイを確認し、必要に応じて素材の Config.json で座標を調整する。
