@@ -13,6 +13,8 @@ namespace TakeTaikoSimulator.Input
     //   ・変換中の文字とカーソル位置を覚える(画面にはこっちで描く)
     //   ・確定した文字を覚える(TakeResultText で取り出す)
     //   ・Windows の変換中の窓は出さない。候補の一覧は、指定した場所(検索の箱の下)に出してもらう
+    //   ・画面いっぱいに出しているときは、Windows の候補の窓がゲームの後ろに隠れて見えないので、
+    //     候補を読み取って、ゲームの中に描く(UI/ImeCandidateList.cs。12/22 たけらい「フルスクリーンで変換候補が見えない」)
     // をする。
     //
     // 使い方
@@ -22,12 +24,19 @@ namespace TakeTaikoSimulator.Input
     //     → 演奏中・設定パネル・数字の箱では IME が使えない(叩くキーが IME に食われない)
     public static class WindowsIme
     {
+        /// <summary>変換の候補（今のページのぶん）。Selected は Items の中の番号、Number・Total は全体で何番目か</summary>
+        public sealed record CandidatePage(string[] Items, int Selected, int Number, int Total);
+
         // ----- Windows のメッセージの番号など -----
         private const int GwlpWndProc = -4;
         private const uint WmImeSetContext = 0x0281;
         private const uint WmImeStartComposition = 0x010D;
         private const uint WmImeEndComposition = 0x010E;
         private const uint WmImeComposition = 0x010F;
+        private const uint WmImeNotify = 0x0282;
+        private const int ImnChangeCandidate = 3, ImnCloseCandidate = 4, ImnOpenCandidate = 5;
+        private const long IscShowUiAllCandidateWindow = 0x0000000F;
+        private const int CandidateHeader = 24, DefaultPageSize = 9;   // CANDIDATELIST の、文字の場所の表までのバイト数
         private const long IscShowUiCompositionWindow = 0x80000000;
         private const uint GcsCompStr = 0x0008;
         private const uint GcsCursorPos = 0x0080;
@@ -56,6 +65,15 @@ namespace TakeTaikoSimulator.Input
         public static bool IsComposing { get; private set; }
         public static string CompositionText { get; private set; } = "";
         public static int CompositionCursor { get; private set; }
+
+        // ゲームの中に描く候補(画面いっぱいのときだけ。無ければ null)と、それを出す場所
+        public static CandidatePage? Candidates { get; private set; }
+        public static Rectangle InputArea => requestArea;
+        public static Vector2 InputCaret => requestCaret;
+        private static uint candidateIndex;
+
+        // ウィンドウがモニターを丸ごとおおっているか(本物のフルスクリーンと、モニターと同じ大きさの枠なし)
+        private static bool CoversMonitor => Raylib.IsWindowFullscreen() || Raylib.IsWindowState(ConfigFlags.UndecoratedWindow);
 
         // IME の係が動いているか(Windows 以外や、準備に失敗したときは false)
         public static bool IsActive => originalProc != 0;
@@ -222,6 +240,47 @@ namespace TakeTaikoSimulator.Input
             IsComposing = false;
             CompositionText = "";
             CompositionCursor = 0;
+            Candidates = null;
+        }
+
+        // 候補の一覧を読む。読めたら true
+        //   CANDIDATELIST：大きさ・種類・数・選んでいる番号・ページの先頭・1ページの数(4バイトずつ) → 文字の場所の表 → 文字
+        private static bool ReadCandidates(nint hwnd, uint index)
+        {
+            Candidates = null;
+            nint himc = ImmGetContext(hwnd);
+            if (himc == 0) return false;
+            try
+            {
+                uint size = ImmGetCandidateListW(himc, index, null, 0);
+                if (size <= CandidateHeader) return false;
+                byte[] data = new byte[size];
+                if (ImmGetCandidateListW(himc, index, data, size) == 0) return false;
+
+                int Number(int at) => BitConverter.ToInt32(data, at);
+                int total = Math.Min(Number(8), (data.Length - CandidateHeader) / 4);
+                if (total <= 0) return false;
+                int selected = Math.Clamp(Number(12), 0, total - 1), first = Number(16), page = Number(20);
+                if (page is < 1 or > DefaultPageSize) page = DefaultPageSize;
+                // ページの先頭が入っていない IME もあるので、選んでいる候補が必ず入るようにする
+                if (first < 0 || selected < first || selected >= first + page) first = selected / page * page;
+
+                var items = new string[Math.Min(page, total - first)];
+                for (int i = 0; i < items.Length; i++)
+                {
+                    int start = Number(CandidateHeader + (first + i) * 4), end = start;
+                    if (start < CandidateHeader || start >= data.Length) return false;
+                    while (end + 1 < data.Length && (data[end] | data[end + 1]) != 0) end += 2;
+                    items[i] = System.Text.Encoding.Unicode.GetString(data, start, end - start);
+                }
+                candidateIndex = index;
+                Candidates = new CandidatePage(items, selected - first, selected + 1, total);
+                return true;
+            }
+            finally
+            {
+                ImmReleaseContext(hwnd, himc);
+            }
         }
 
         // ウィンドウに届くメッセージを、GLFW より先に見る(メインの流れ(PollEvents の中)で呼ばれる)
@@ -234,6 +293,20 @@ namespace TakeTaikoSimulator.Input
                     case WmImeSetContext:
                         // Windows の「変換中の窓」を出さない(こっちで描くので)
                         if (wParam != 0) lParam = (nint)(lParam.ToInt64() & ~IscShowUiCompositionWindow);
+                        // 画面いっぱいのときは、候補の窓もこっちで描く
+                        if (wParam != 0 && CoversMonitor) lParam = (nint)(lParam.ToInt64() & ~IscShowUiAllCandidateWindow);
+                        break;
+
+                    case WmImeNotify when (int)wParam is ImnOpenCandidate or ImnChangeCandidate:
+                    {
+                        // lParam は、どの一覧か(ビットの場所)。読めたときだけ、Windows の候補の窓を止める
+                        uint lists = (uint)lParam.ToInt64();
+                        if (CoversMonitor && ReadCandidates(hwnd, lists == 0 ? 0u : (uint)BitOperations.TrailingZeroCount(lists))) return 0;
+                        break;
+                    }
+
+                    case WmImeNotify when (int)wParam == ImnCloseCandidate:
+                        Candidates = null;
                         break;
 
                     case WmImeStartComposition:
@@ -285,6 +358,9 @@ namespace TakeTaikoSimulator.Input
                     CompositionCursor = 0;
                 }
                 IsComposing = CompositionText.Length > 0;
+                // 候補を選び直しただけで、一覧の知らせが来ない IME のために、ここでも読み直す
+                if (!IsComposing) Candidates = null;
+                else if (Candidates != null) ReadCandidates(hwnd, candidateIndex);
             }
             finally
             {
@@ -351,6 +427,9 @@ namespace TakeTaikoSimulator.Input
 
         [DllImport("imm32.dll", EntryPoint = "ImmGetCompositionStringW", CharSet = CharSet.Unicode)]
         private static extern int ImmGetCompositionStringW(nint himc, uint index, [Out] char[]? buffer, uint bufferBytes);
+
+        [DllImport("imm32.dll", EntryPoint = "ImmGetCandidateListW")]
+        private static extern uint ImmGetCandidateListW(nint himc, uint index, [Out] byte[]? buffer, uint bufferBytes);
 
         [DllImport("imm32.dll", EntryPoint = "ImmAssociateContextEx")]
         [return: MarshalAs(UnmanagedType.Bool)]

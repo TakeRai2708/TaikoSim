@@ -1560,3 +1560,19 @@
 **C**
 - C# の文法（tree-sitter）：PASS。`tools/room-check` に席の AUTO・準備をやめる・全員やめたときのテストを追加。
 - ビルド・room-check の実行・Windows での IME と画面：NOT RUN（この環境に dotnet が入れられない）。
+
+### PDCA-20261222-07 — フルスクリーンで変換の候補が見えない
+- 日時 (JST)：2026-12-22 / Claude Code / P2 / 実機確認待ち
+- 作業ブランチ：`claude/online-ui-v2`
+
+**P**
+- たけらい「フルスクリーンで変換候補が見えない、これ困る」「もしかして曲検索も？」→ 曲の検索・名前・フィードバック・オンラインは全部 `WindowsIme` を使っていて、候補だけ Windows の窓に任せていた。本物のフルスクリーンでは、その窓がゲームの後ろに隠れる。
+
+**D**
+- `WindowsIme`：画面いっぱいのとき（本物のフルスクリーンと、モニターと同じ大きさの枠なし）は、`WM_IME_NOTIFY` で候補を読み取り（`ImmGetCandidateListW`）、Windows の候補の窓は止める。読めなかったときは Windows に任せる。
+- `UI/ImeCandidateList.cs`（新）：候補を入力欄の下（入らなければ上）に描く。`Game.Draw` から呼ぶので、どの入力欄でも出る。
+- ふつうのウィンドウでは、今までどおり Windows の候補の窓。
+
+**C**
+- C# の文法：PASS。候補の並びの読み取り（同じ式を Python で5通り）：PASS。
+- ビルド・Windows（Microsoft IME・Google 日本語入力）での表示：NOT RUN。IME によっては候補を渡さないものがあるかもしれない（未確認）。

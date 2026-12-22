@@ -304,6 +304,7 @@ namespace TakeTaikoSimulator
                 settings.Draw();
                 DebugLog.End(PerfSection.SettingsDraw, t);
             }
+            ImeCandidateList.Draw();   // 日本語入力の候補（画面いっぱいのときだけ。どの入力欄でも同じ）
 
             t = DebugLog.Begin();
             DebugLog.PauseTextCount(true); // この表示の文字は「文字の数」に入れない
