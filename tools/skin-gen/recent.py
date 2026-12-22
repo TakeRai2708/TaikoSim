@@ -5,7 +5,7 @@ import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *
 from play import RANKS
-from crowns import COURSES
+from crowns import COURSES, course_tile, paste_center
 
 E = 'Image/04.EnsoGame/'
 S = 'Image/02.SongSelect/'
@@ -39,15 +39,15 @@ def combo():
     c.save(E + 'Popup/Combo_Text.png')
 
 # ===== スコアランクの印 =====
-#   曲の板の左はし：80×80 が 横7（E〜SS）× 縦5（難易度）。王冠の印（ClearType_Symbol.png）と同じ並べ方・同じ丸
+#   曲の板の左はし：80×80 が 横7（E〜SS）× 縦5（難易度）。難易度の色の四角の上に白い字（王冠の印と同じ四角）
 def ranks():
     c = Canvas(560, 400)
-    for row, (ch, col) in enumerate(COURSES):
-        for i, (letter, color) in enumerate(RANKS):
-            x, y = i * 80, row * 80
-            c.text(x + 35, y + 38, letter, 40 if len(letter) == 2 else 54, color, stroke=5)
-            c.circle(x + 62, y + 60, 14, fill=INK); c.circle(x + 62, y + 60, 11.5, fill=col)
-            c.text(x + 62, y + 60.5, ch, 15, WHITE, bold=True)
+    for row, col in enumerate(COURSES):
+        for i, (letter, _) in enumerate(RANKS):
+            course_tile(c, i * 80, row * 80, col)
+            one = Canvas(80, 80)
+            one.text(40, 40, letter, 34 if len(letter) == 2 else 46, WHITE, stroke=5)
+            paste_center(c, one.im, i * 80 + 40, row * 80 + 40)
     c.save(S + 'ScoreRank_Symbol.png')
     c = Canvas(350, 40)   # 難易度の板：50×40 が横7
     for i, (letter, color) in enumerate(RANKS): c.text(i * 50 + 25, 20, letter, 25 if len(letter) == 2 else 30, color, stroke=3.5)
