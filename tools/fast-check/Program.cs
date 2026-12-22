@@ -144,7 +144,7 @@ var panelType = OnlineType("RoomPanel");
 var panel = Activator.CreateInstance(panelType)!;
 var transport = (DelayedTransport)DispatchProxy.Create(OnlineType("IRoomTransport"), typeof(DelayedTransport));
 var client = Activator.CreateInstance(OnlineType("RoomClient"), transport)!;
-var runner = Activator.CreateInstance(OnlineType("BotRunner"), client, "test")!;
+var runner = Activator.CreateInstance(OnlineType("BotRunner"), client, "test", null)!;
 panelType.GetField("bots", hidden)!.SetValue(panel, runner);
 client.GetType().GetProperty("Host")!.SetValue(client, true);
 panelType.GetMethod("QueueLeave", hidden)!.Invoke(panel, [client]);

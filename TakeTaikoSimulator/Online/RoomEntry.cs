@@ -115,6 +115,7 @@ internal sealed partial class RoomPanel
         FontManager.Draw("もらったルーム ID か招待コードを入れる", 104, 650, 24, Gui.SubTextColor);
         Panel(list, 36);
         FontManager.Draw("公開ルーム", 780, 204, 36, Gui.TextColor);
+        FontManager.Draw("※ オンラインでは記録されません", 984, 216, 22, Gui.SubTextColor);   // 12/23 たけらい「ルーム一覧のどっかに。文字だけでいい」
 
         FontManager.Draw($"表示名：{PlayerName()}", 64, 1034, 22, Gui.MutedTextColor);
         if (EosLogin.Status.Length > 0) FitText(EosLogin.Status, 420, 1034, 760, 22, Gui.MutedTextColor);
@@ -171,8 +172,8 @@ internal sealed partial class RoomPanel
         SmoothShapes.Rectangle(area, 26, Gui.BoxColor);
         SmoothShapes.Border(area, 26, 1.5f, Gui.IsMouseOver(area) ? Gui.AccentColor : Gui.BorderColor);
         FitText(room.Name, area.X + 32, area.Y + 22, 600, 32, Gui.TextColor);
-        float x = Pill("仲良く演奏", area.X + 32, area.Y + 76, 34, true);
-        FontManager.Draw(room.State switch { 1 => "準備中", 2 => "演奏中", _ => "曲を選んでいます" }, x + 6, area.Y + 79, 22, Gui.SubTextColor);
+        float x = Pill(room.State >= 3 ? "バトンタッチ" : "仲良く演奏", area.X + 32, area.Y + 76, 34, true);
+        FontManager.Draw((room.State % 3) switch { 1 => "準備中", 2 => "演奏中", _ => "曲を選んでいます" }, x + 6, area.Y + 79, 22, Gui.SubTextColor);
         for (int i = 0; i < room.Max; i++)
         {
             System.Numerics.Vector2 at = new(area.X + 690 + i * 26, area.Y + 42);

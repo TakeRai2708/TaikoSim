@@ -16,6 +16,7 @@ namespace TakeTaikoSimulator.Online;
 //   plate：ルームの画面に出すネームプレート（12/22）／ chat：チャット（12/22）
 //   pick / rotate：選曲担当を決める・1曲ごとに交代（どちらもホストだけ。12/22）。曲の配布と match は選曲担当だけ
 //   auto / unauto：ルームの席に AUTO を入れる・外す（どちらもホストだけ。12/22）。曲が終わっても残る
+//   style：遊び方（仲良く演奏・バトンタッチ）を決める（選曲担当かホスト）／ baton：バトンタッチの、叩いた音符を集めて配る（12/22）
 //   bot / botreport：席の AUTO を演奏に参加させる・その成績を送る（12/17。AUTO の演奏はホストの PC が計算して送る）
 internal sealed class RoomCore
 {
@@ -116,6 +117,9 @@ internal sealed class RoomCore
         // 選曲担当（はじめはホスト）と、1曲ごとに交代するか
         public string Picker = "";
         public bool Rotate;
+        // 遊び方：「band か baton〈空白〉何小節ごとに交代するか（1〜64）〈空白〉順番（0 入った順・1 ランダム・2 完全ランダム）〈空白〉次の人を隠すか」（12/22）
+        public string Style = "band 8 1 0";
+        public bool Baton => Style.StartsWith("baton");
         public byte[]? Song;
         public string Digest = "", Info = "";
         public Match? Match;
@@ -123,7 +127,8 @@ internal sealed class RoomCore
         public bool Busy => Match?.State is "gathering" or "playing";
         // 一覧の1行：ID 人数 入れる人数 ようす（0 曲を選んでいる・1 準備中・2 演奏中） ルーム名
         //   人数は、入れるかどうかの目安なので、席をゆずれる AUTO は数えない
-        public string Summary => $"{Id} {(Busy ? Seats(this) : Members.Count)} {Max} {Match?.State switch { "gathering" => 1, "playing" => 2, _ => 0 }} {Name}";
+        // 一覧の1行。様子は 0 曲を選んでいる・1 準備中・2 演奏中（バトンタッチの部屋は ＋3）
+        public string Summary => $"{Id} {(Busy ? Seats(this) : Members.Count)} {Max} {Match?.State switch { "gathering" => 1, "playing" => 2, _ => 0 } + (Baton ? 3 : 0)} {Name}";
         public string Session(string key) => $"{Id}\n{key}\n{Name}\n{Mode}";
     }
 
@@ -134,12 +139,22 @@ internal sealed class RoomCore
         public long Start = long.MaxValue;
         public bool Rotated;   // 終わったあとの選曲担当の交代が済んだか
         public readonly Dictionary<string, Player> Players = new();
+
+        // ===== バトンタッチ（12/22） =====
+        public bool Baton;
+        public int Bars, OrderKind, Course = -1;          // Course：選曲担当が決めた難易度（全員同じ）
+        public int[] Order = [];               // 叩く順番（Player.No）
+        public readonly List<int> Hits = new();            // 集めた判定（届いた順）
+        public readonly HashSet<int> Judged = new();       // もう判定がある音符
+        public readonly Dictionary<int, int> Rolls = new(); // 連打・風船の音符 → 叩いた回数
+        public readonly List<(int No, long Ms)> Drops = new();
     }
 
     sealed class Player(string name, int course, long now)
     {
         public readonly string Name = name;
-        public readonly int Course = course;
+        public int Course = course;
+        public int Received;   // バトンタッチ：この人から届いた判定の数
         public long Seen = now;
         public string Stats = "0 0 0 0 0 0", Detail = MatchDetail.Empty.ToString();
         public int No;         // ルームに入った順の番号（抜けても変わらない）。AUTO は席の番号（-1、-2…）
@@ -155,6 +170,10 @@ internal sealed class RoomCore
     {
         match.State = "playing";
         match.Start = now + CountdownMs;
+        match.Order = match.Players.Values.Select(p => p.No).OrderBy(no => no < 0).ThenBy(Math.Abs).ToArray();
+        // 完全ランダム：同じ人が続くこともある。長い列を先に決めておいて、最後まで行ったら最初から
+        if (match.OrderKind == 1) RandomNumberGenerator.Shuffle<int>(match.Order);
+        if (match.OrderKind == 2) match.Order = RandomNumberGenerator.GetItems<int>(match.Order, 240);
         foreach (var player in match.Players.Values) player.Seen = now;
     }
 
@@ -253,7 +272,7 @@ internal sealed class RoomCore
                 return Reply.Text(room.Id + "." + room.Invite);
             case "status":
                 StartIfReady(room, now);   // 準備中の人が抜けて、残りの全員が準備OKのときもここで始まる
-                return Reply.Text($"{Seats(room)}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}{AutoLines(room)}{ChatLines(room, key, value)}\nR\t{(room.Rotate ? 1 : 0)}\t{room.Max}");
+                return Reply.Text($"{Seats(room)}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}{AutoLines(room)}{ChatLines(room, key, value)}\nS\t{room.Style}\nR\t{(room.Rotate ? 1 : 0)}\t{room.Max}");
             case "plate":
             {
                 var parts = value.Split('\t');
@@ -293,13 +312,26 @@ internal sealed class RoomCore
                 if (value is not ("0" or "1")) return Reply.BadRequest;
                 room.Rotate = value == "1";
                 return Reply.Ok;
+            case "style" when host || key == room.Picker:
+            {
+                var parts = value.Split(' ');
+                if (parts.Length != 4 || parts[0] is not ("band" or "baton") || !int.TryParse(parts[1], out int bars) || bars is < 1 or > 64
+                    || parts[2] is not ("0" or "1" or "2") || parts[3] is not ("0" or "1"))
+                    return Reply.BadRequest;
+                if (room.Busy) return Reply.Conflict;
+                room.Style = value;
+                return Reply.Ok;
+            }
+            case "baton":
+                return Baton(room, key, host, value, now);
             case "match" when key != room.Picker:
                 return Reply.Forbidden;
             case "match":
                 // 配布中の曲で、みんなで演奏する準備を始める（前の演奏の結果は消える）
                 if (room.Song == null || value != room.Digest) return Reply.BadRequest;
                 if (room.Match is { State: "playing" }) return Reply.Conflict;
-                room.Match = new Match(room.Digest);
+                var style = room.Style.Split(' ');
+                room.Match = new Match(room.Digest) { Baton = room.Baton, Bars = int.Parse(style[1]), OrderKind = int.Parse(style[2]) };
                 return Reply.Text(room.Match.Id);
             case "cancel" when host || key == room.Picker:
                 if (room.Match is { State: "gathering" } preparing && preparing.Id == value)
@@ -407,6 +439,18 @@ internal sealed class RoomCore
         string name = parts[2].Trim();
         if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
         if (!match.Players.ContainsKey(key) && match.Players.Count >= room.Max) return Reply.Conflict;
+        // バトンタッチは、選曲担当が決めた難易度に全員そろえる。担当が選び直したら、ほかの人の準備OKは取り消し
+        if (match.Baton)
+        {
+            if (key != room.Picker && course != match.Course) return Reply.BadRequest;
+            if (course != match.Course)
+                foreach (var (other, player) in match.Players)
+                {
+                    player.Course = course;
+                    if (!other.StartsWith(BotPrefix)) player.Ok = false;
+                }
+            match.Course = course;
+        }
         match.Players[key] = new Player(name, course, now) { No = room.Order[key] };
         return Reply.Ok;
     }
@@ -420,6 +464,7 @@ internal sealed class RoomCore
             || !int.TryParse(parts[1], out int course) || course is < 0 or > 4 || !int.TryParse(parts[2], out int no)) return Reply.BadRequest;
         int index = room.Autos.FindIndex(a => a.No == no);
         if (index < 0) return Reply.BadRequest;
+        if (match.Baton && course != match.Course) return Reply.BadRequest;
         string bot = BotPrefix + no;
         match.Players[bot] = new Player(room.Autos[index].Name, course, now) { Ok = true, No = no };
         return Reply.Text(bot);
@@ -464,6 +509,44 @@ internal sealed class RoomCore
                 lines.Add($"{player.Name}\t{player.Course}\t{player.Stats}\t{(player.Done ? 1 : 0)}\t{(player.Dropped ? 1 : 0)}\t{player.No}\t{player.Detail}");
         return Reply.Text(string.Join("\n", lines));
     }
+
+    // バトンタッチ：「ID だれ（me か AUTO の番号） 受け取った数 送る先頭の番号 判定,… 音符:回数,…」（BatonLink）
+    //   答え（1行ずつ）：この人から届いた数 ／「小節 順番」／ 抜けた人:時刻 ／ 次に受け取る番号 ／ 新しい判定 ／ 連打
+    static Reply Baton(Room room, string key, bool host, string value, long now)
+    {
+        var parts = value.Split(' ');
+        if (parts.Length != 6 || room.Match is not { Baton: true } match || match.Id != parts[0]) return Reply.NotFound;
+        string who = parts[1] == "me" ? key : parts[1];
+        if (who != key && !(host && who.StartsWith(BotPrefix)) || !match.Players.TryGetValue(who, out var player)) return Reply.NotFound;
+        if (!int.TryParse(parts[2], out int since) || since < 0 || !int.TryParse(parts[3], out int first) || first < 0 || value.Length > 16000) return Reply.BadRequest;
+        int[] hits;
+        KeyValuePair<long, long>[] rolls;
+        try { (hits, rolls) = (BatonLink.Numbers(parts[4]), BatonLink.Pairs(parts[5])); }
+        catch (Exception e) when (e is FormatException or OverflowException or IndexOutOfRangeException) { return Reply.BadRequest; }
+        if (hits.Any(h => h is < 0 or >= BatonNotes * 4) || rolls.Any(r => r.Key is < 0 or >= BatonNotes || r.Value is < 0 or > 100000)) return Reply.BadRequest;
+
+        player.Seen = now;
+        if (match.State != "gathering" && first <= player.Received)
+        {
+            // もう届いている分は飛ばす。同じ音符の判定は、先に届いたほうだけ
+            foreach (int hit in hits.Skip(player.Received - first))
+            {
+                player.Received++;
+                if (match.Judged.Add(hit / 4)) match.Hits.Add(hit);
+            }
+            foreach (var (note, count) in rolls)
+                match.Rolls[(int)note] = Math.Max(match.Rolls.GetValueOrDefault((int)note), (int)count);
+        }
+        UpdateMatch(match, now);
+        if (match.State != "gathering")
+            foreach (var gone in match.Players.Values)
+                if (gone.Dropped && !match.Drops.Any(d => d.No == gone.No)) match.Drops.Add((gone.No, Math.Max(0, now - match.Start)));
+        int[] fresh = since >= match.Hits.Count ? [] : match.Hits.Skip(since).Take(1000).ToArray();
+        return Reply.Text(string.Join('\n', player.Received, $"{match.Bars} {BatonLink.Join(match.Order)}",
+            BatonLink.Join(match.Drops.Select(d => $"{d.No}:{d.Ms}")), Math.Min(since, match.Hits.Count) + fresh.Length,
+            BatonLink.Join(fresh), BatonLink.Join(match.Rolls.Select(r => $"{r.Key}:{r.Value}"))));
+    }
+    const int BatonNotes = 100000;   // 譜面の音符の番号の上限
 
     // 曲の配布（選曲担当だけ）。ルームにいるのに担当ではない人は 403（401 だと、ルームから出されたのと区別できない）
     static int CheckPicker(Room room, string token) => token == room.Picker ? 200 : room.Members.ContainsKey(token) ? 403 : 401;

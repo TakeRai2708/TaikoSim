@@ -32,6 +32,7 @@ public partial class PlayScene
     private void LogHit(int index, int result)
     {
         if (Match == null) return;
+        SendBatonHit(index, result);
         hitLog.Add(index * 4 + result);
         if (hitLog.Count > MatchDetail.Keep) hitLog.RemoveAt(0);
     }

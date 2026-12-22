@@ -78,5 +78,57 @@ var balloonPlan = MatchBot.Plan(course, BotLevel.Expert, new BotSkill(1, 0, 16),
 var balloon = course.Notes.First(n => n.IsBalloon);
 int balloonHits = balloonPlan.Steps.Count(s => s.TimeMs > balloon.TimeMs && s.TimeMs <= balloon.EndTimeMs + 1);
 Check(balloonHits <= 12, $"balloon hits {balloonHits}");
+// ===== バトンタッチ（12/22）：だれの番か・AUTO が自分の番だけ叩くか・点数が届いた順で変わらないか =====
+{
+    var rule = new BatonRule([1, -1, 2], 7, []);
+    var baton = new BatonPlan(course, rule);
+    double BarMs(int bar) => course.BarLines[bar].TimeMs;
+    Check(baton.Turns == 6 && baton.OwnerAt(-5000) == 1 && baton.OwnerAt(BarMs(7) - 1) == 1 && baton.OwnerAt(BarMs(7)) == -1
+        && baton.OwnerAt(BarMs(14)) == 2 && baton.OwnerAt(BarMs(21)) == 1, $"baton owners {baton.Turns}");
+    Check(baton.BarsLeft(-3000) == 7 && baton.BarsLeft(BarMs(6) + 1) == 1 && baton.BarsLeft(BarMs(7)) == 7 && baton.IsLast(5) && baton.BarsLeft(BarMs(36)) == 0, "bars left");
+    // 抜けた人の番は、1.5秒より後に始まるものから次の人へ
+    long dropAt = (long)(BarMs(14) - BatonPlan.ChartMs(course, 0));
+    var after = new BatonPlan(course, rule with { Drops = [(-1, dropAt), (2, dropAt)] });
+    Check(after.Owner(1) == -1 && after.Owner(2) == 2 && Enumerable.Range(3, 3).All(t => after.Owner(t) == 1), "take over");
+    // 全員抜けても、止まらない
+    Check(new BatonPlan(course, rule with { Drops = [(1, 0), (-1, 0), (2, 0)] }).Turns == 6, "everyone dropped");
+
+    // 3人とも AUTO：それぞれが自分の番だけ送ると、合わせてちょうど全部の音符になる
+    var rule3 = new BatonRule([-1, -2, -3], 3, []);
+    var plan3 = new BatonPlan(course, rule3);
+    var result = new Dictionary<int, int>();
+    int rolls3 = 0;
+    foreach (int no in new[] { -1, -2, -3 })
+    {
+        var time = MatchBot.Plan(course, BotLevel.Middle, BotSkill.Pick(BotLevel.Middle, new Random(no)), new Random(no), BatonPlan.Path);
+        var bot = new BotBaton("bot" + no, time, (_, ms) => plan3.OwnerAt(ms));
+        bot.Play(1e9);
+        Check(bot.Link.Request(out _).EndsWith("- -"), "nothing before the rule arrives");
+        bot.Link.Read($"0\n3 -1,-2,-3\n-\n0\n-\n-", []);
+        bot.Play(1e9);
+        while (!bot.Link.Settled)
+        {
+            var parts = bot.Link.Request(out var sent).Split(' ');
+            int[] hits = BatonLink.Numbers(parts[3]);
+            foreach (int hit in hits)
+                if (hit % 4 != MatchDetail.Popped) { Check(plan3.OwnerAt(course.Notes[hit / 4].TimeMs) == no, "bot plays only its turn"); Check(result.TryAdd(hit / 4, hit % 4), "judged twice"); }
+            foreach (var (note, count) in sent) { Check(plan3.OwnerAt(course.Notes[note].TimeMs) == no, "roll owner"); rolls3 += count; }
+            bot.Link.Read($"{int.Parse(parts[2]) + hits.Length}\n3 -1,-2,-3\n-\n0\n-\n-", sent);
+        }
+    }
+    Check(result.Count == regular && rolls3 > 0, $"all notes covered {result.Count}/{regular}");
+    int? Judged(int i) => result.TryGetValue(i, out int r) ? r : null;
+    var total = BatonScore.Compute(course, Judged, rolls3);
+    Check(total.Good + total.Ok + total.Bad == regular && total.MaxCombo >= total.Combo, "baton totals");
+    // 1人で全部叩いたときと、点数の出し方が同じ
+    var solo = MatchBot.Plan(course, BotLevel.Expert, BotSkill.Pick(BotLevel.Expert, new Random(5)), new Random(5), BatonPlan.Path);
+    var soloHits = solo.Hits.Where(h => h.Hit % 4 != MatchDetail.Popped).ToDictionary(h => h.Hit / 4, h => h.Hit % 4);
+    var soloScore = BatonScore.Compute(course, i => soloHits.TryGetValue(i, out int r) ? r : null, solo.RollHits.Length);
+    var expected = solo.Steps[^1].Stats;
+    Check(soloScore.Score == expected.Score && (int)Math.Floor(soloScore.Gauge) == expected.Gauge && soloScore.Good == expected.Good && soloScore.Bad == expected.Bad,
+        $"baton score {soloScore} / {expected}");
+    Check(PlayStyle.Parse(new PlayStyle(true, 7, 2, true).ToString()) == new PlayStyle(true, 7, 2, true) && PlayStyle.Parse("x") == PlayStyle.Default, "style text");
+    Console.WriteLine("PASS: baton turns, take over, bots play only their turn, score same as solo");
+}
 Directory.Delete(dir, true);
 Console.WriteLine("PASS: skill ranges, judged once (no wrong color), combo, roll speed limit, skill order, balloon count");

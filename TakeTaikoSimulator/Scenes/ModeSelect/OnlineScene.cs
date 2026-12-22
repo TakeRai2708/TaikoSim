@@ -40,11 +40,11 @@ internal sealed class OnlineScene : Scene
         if (panel.Launch is var (path, course, match, title, song, category) && panel.Client is { } client)
         {
             panel.ClearLaunch();
-            active = new RoomMatch(client, match, () => this);
+            active = new RoomMatch(client, match, () => this, panel.Style.Baton);
             away = true;
             MenuSounds.Don();
             // 曲名は、選曲画面と同じもの（TITLEJA が優先）。板は box.def の色、難易度はスキンの札（12/22）
-            SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active, Plates = panel.Plates() }, song?.Title ?? title, song?.Subtitle ?? "",
+            SceneManager.ToPlayWithLoading(new PlayScene(path, (CourseType)course) { Match = active, Plates = panel.Plates(), MyNo = panel.MyNo, HideNext = panel.Style.HideNext }, song?.Title ?? title, song?.Subtitle ?? "",
                 board: new LoadingBoard(category, (CourseType)course, song?.Courses.Find(c => (int)c.Type == course).Level ?? 0));
             return;
         }

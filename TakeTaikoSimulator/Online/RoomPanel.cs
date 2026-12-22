@@ -65,18 +65,29 @@ internal sealed partial class RoomPanel
     BotRunner? bots;
     string botsFor = "";
 
+    // バトンタッチの AUTO が、自分の番かを調べる関数（決まりが変わったら、番を作り直す）
+    static Func<BatonRule, double, int> OwnerIn(Course target)
+    {
+        BatonPlan? plan = null;
+        return (rule, ms) =>
+        {
+            if (!ReferenceEquals(plan?.Rule, rule)) plan = new BatonPlan(target, rule);
+            return plan!.OwnerAt(ms);
+        };
+    }
+
     // 席の AUTO 全員を、この演奏に参加させる（難易度はホストと同じ。選び直したときは入れ替える。12/22）
-    async Task<Action> PlaceBots(RoomClient room, string id, string path, int course)
+    async Task<Action> PlaceBots(RoomClient room, string id, string path, int course, bool baton)
     {
         var list = ReadAutos((await room.Status(int.MaxValue)).Split('\n').Skip(4).Select(line => line.Split('\t')));
-        var runner = new BotRunner(room, id);
+        var target = TjaParser.Load(path).Courses.First(c => (int)c.Type == course);
+        var runner = new BotRunner(room, id, baton ? OwnerIn(target) : null);
         if (list.Length > 0)
         {
-            var target = TjaParser.Load(path).Courses.First(c => (int)c.Type == course);
             var random = new Random();
             foreach (var auto in list)
             {
-                var plan = MatchBot.Plan(target, auto.Level, BotSkill.Pick(auto.Level, random), random);
+                var plan = MatchBot.Plan(target, auto.Level, BotSkill.Pick(auto.Level, random), random, baton ? BatonPlan.Path : null);
                 runner.Add(await room.AddBot(id, course, auto.No), plan);
             }
         }
@@ -94,8 +105,8 @@ internal sealed partial class RoomPanel
     {
         if (matchState != "gathering" || readyCourse < 0 || songPath is not { } path)
             return _ => Task.FromResult<Action>(() => { next = 0; message = ""; });
-        var (id, course) = (matchId, readyCourse);
-        return room => PlaceBots(room, id, path, course);
+        var (id, course, baton) = (matchId, readyCourse, style.Baton);
+        return room => PlaceBots(room, id, path, course, baton);
     }
 
     void AddAuto(BotLevel level)
@@ -172,6 +183,21 @@ internal sealed partial class RoomPanel
             Launch = (songPath, readyCourse, matchId, title, boxSong, category);
         }
     }
+
+    // バトンタッチ：選曲担当が決めた難易度に、自動でそろえる（12/22 たけらい「選曲担当以外が難易度選ぶのはありえない」）
+    void FollowCourse()
+    {
+        if (!style.Baton || CanPick || matchState != "gathering" || songPath == null || leaving) return;
+        int course = members.FirstOrDefault(m => m.Picker)?.Course ?? -1;
+        if (course < 0 || course == readyCourse) return;
+        openDifficulty = false;
+        ChooseCourse(course);
+    }
+    // 難易度を自分で選べるか
+    bool CanChooseCourse => !style.Baton || CanPick;
+    public PlayStyle Style => style;
+    // 自分の番号（ルームに入った順）
+    public int MyNo => members.FirstOrDefault(m => m.Me)?.No ?? 0;
 
     public void Show()
     {
@@ -363,6 +389,7 @@ internal sealed partial class RoomPanel
             if (don && !readyOk) SetOk(true);
             return;
         }
+        if (!CanChooseCourse) return;   // バトンタッチ：担当の難易度を待つ
         if (don) openDifficulty = true;
         // 受け取ったばかりの曲は、一覧の読み直しが終わってから
         if (!openDifficulty || Busy || SongList.ScanRequested || SongList.IsScanning) return;
@@ -430,7 +457,7 @@ internal sealed partial class RoomPanel
 
     void RoomBack()
     {
-        if (matchState == "gathering" && readyCourse >= 0) Reselect();
+        if (matchState == "gathering" && readyCourse >= 0 && CanChooseCourse) Reselect();
         else if (matchState == "gathering" && (CanPick || client!.Host)) CancelMatch();
         else message = client!.Host ? "Esc または右上のボタンを1.5秒長押しで解散します" : "Esc または右上のボタンを1.5秒長押しで退出します";
     }
@@ -527,6 +554,7 @@ internal sealed partial class RoomPanel
                     string[][] lines = state.Skip(4).Select(line => line.Split('\t')).ToArray();
                     ReadRoom(lines);
                     ApplyMatch(match);
+                    FollowCourse();
                 };
             });
         }

@@ -110,6 +110,14 @@ internal sealed class RoomClient
     // ホスト：番号の人を選曲担当にする（0 ならランダム）・1曲ごとに交代するか（12/22）
     public Task Pick(int no) => Text("pick", Id, token, no.ToString());
     public Task Rotate(bool on) => Text("rotate", Id, token, on ? "1" : "0");
+    // 選曲担当・ホスト：遊び方（12/22）
+    public Task Style(PlayStyle style) => Text("style", Id, token, style.ToString());
+    // バトンタッチ：自分の叩いた分を送って、みんなの分を受け取る
+    public async Task SyncBaton(string match, BatonLink link)
+    {
+        string request = link.Request(out var rolls);
+        link.Read(await Text("baton", Id, token, $"{match} {request}"), rolls);
+    }
     public Task Chat(string text) => Text("chat", Id, token, text);
 
     // ===== みんなで演奏（12/16 A） =====

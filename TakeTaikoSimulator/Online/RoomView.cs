@@ -36,6 +36,7 @@ internal sealed partial class RoomPanel
     bool chatting;                                       // チャットを打っているか
     bool showId;                                         // ルーム ID を見せているか（ふだんは配信などに映らないように隠す）
     int roomMax = RoomCore.MaxMembers;                   // このルームに入れる人数
+    PlayStyle style = PlayStyle.Default;                 // 遊び方（仲良く演奏・バトンタッチ）
     bool rotate;                                         // 選曲担当を1曲ごとに交代するか
     bool offering;                                       // 自分（選曲担当）が曲を配っている途中か
     readonly RoomLeaveHold leaveHold = new();
@@ -57,6 +58,7 @@ internal sealed partial class RoomPanel
         chatting = showId = rotate = offering = leaving = false;
         leaveHold.Cancel();
         roomMax = RoomCore.MaxMembers;
+        style = PlayStyle.Default;
     }
 
     // status の行から、ルームにいる人とチャットを読む（RoomCore の MemberLines・ChatLines）
@@ -68,6 +70,8 @@ internal sealed partial class RoomPanel
             rotate = rule[1] == "1";
             roomMax = int.TryParse(rule[2], out int max) ? Math.Clamp(max, 2, RoomCore.MaxMembers) : RoomCore.MaxMembers;
         }
+        // 自分が変えている途中なら、古い様子で戻さない
+        if (!Busy && lines.FirstOrDefault(p => p.Length == 2 && p[0] == "S") is { } play) style = PlayStyle.Parse(play[1]);
         members = lines.Where(p => p.Length == 11 && p[0] == "M").Select(p =>
         {
             var plate = new NamePlateConfig
@@ -430,6 +434,7 @@ internal sealed partial class RoomPanel
         Panel(card, 36);
         bool again = matchState == "finished" && offer.Length == 4;
         FontManager.Draw(again ? "さっきの曲" : "つぎの曲", 104, 206, 26, Gui.SubTextColor);
+        DrawBatonRule();
         DrawPlayStyle(new(834, 196, 392, 48));
         string picker = members.FirstOrDefault(m => m.Picker)?.Plate.Name ?? "ホスト";
 
@@ -512,7 +517,7 @@ internal sealed partial class RoomPanel
         if (Gui.Button(area, "選曲担当を自分に戻す", 26) && members.FirstOrDefault(m => m.Me) is { } me) SetPicker(me.No);
     }
 
-    // 遊び方の切り替え（バトンタッチ演奏は、まだ無いので選べない）
+    // 遊び方の切り替え（選曲担当かホスト）
     //   決まり（12/22 たけらい）：曲を選べるのは、どの遊び方でも選曲担当だけ。
     //   難易度は、仲良く演奏ならひとりずつ選べる。バトンタッチ演奏と段位道場は、選曲担当が決めたものに全員そろえる
     void DrawPlayStyle(Rectangle area)
@@ -521,11 +526,46 @@ internal sealed partial class RoomPanel
         Rectangle right = new(area.X + area.Width / 2, area.Y + 4, area.Width / 2 - 4, area.Height - 8);
         SmoothShapes.Rectangle(area, area.Height / 2, Gui.BoxColor);
         SmoothShapes.Border(area, area.Height / 2, 1.5f, Gui.BorderColor);
-        SmoothShapes.Rectangle(left, left.Height / 2, Gui.AccentColor);
-        Gui.DrawCentered("仲良く演奏", left, 24, Gui.OnAccentColor);
-        Gui.DrawCentered("バトンタッチ（準備中）", right, 18, Gui.MutedTextColor);
-        if (Gui.Clicked(right)) message = "バトンタッチ演奏は、まだ作っている途中です";
+        foreach (var (box, text, baton) in new[] { (left, "仲良く演奏", false), (right, "バトンタッチ", true) })
+        {
+            bool on = style.Baton == baton;
+            if (on) SmoothShapes.Rectangle(box, box.Height / 2, Gui.AccentColor);
+            Gui.DrawCentered(text, box, 23, on ? Gui.OnAccentColor : Gui.IsMouseOver(box) && CanStyle ? Gui.TextColor : Gui.SubTextColor);
+            if (on || !Gui.Clicked(box)) continue;
+            if (CanStyle) SetStyle(style with { Baton = baton });
+            else message = "遊び方を変えられるのは、選曲担当とホストだけです";
+        }
     }
+
+    bool CanStyle => CanPick || client!.Host;
+
+    void SetStyle(PlayStyle value)
+    {
+        if (value == style || offering) return;
+        style = value;
+        var room = client!;
+        Run(async () => { await room.Style(value); return () => { next = 0; message = ""; }; });
+    }
+
+    // バトンタッチの決まり：何小節ごとに交代するか・順番・次の人を隠すか（曲の板の上の1行）
+    void DrawBatonRule()
+    {
+        if (!style.Baton) return;
+        if (!CanStyle)
+        {
+            FitText(BatonText(style), 226, 208, 590, 23, Gui.SakuraColor);
+            return;
+        }
+        if (Gui.Button(new(222, 197, 44, 46), "−", 26)) SetStyle(style with { Bars = Math.Max(1, style.Bars - 1) });
+        Gui.DrawCentered($"{style.Bars}小節", new(268, 197, 96, 46), 23, Gui.TextColor);
+        if (Gui.Button(new(366, 197, 44, 46), "＋", 26)) SetStyle(style with { Bars = Math.Min(PlayStyle.MaxBars, style.Bars + 1) });
+        if (Gui.Button(new(420, 197, 186, 46), PlayStyle.OrderNames[style.Order], 22)) SetStyle(style with { Order = (style.Order + 1) % PlayStyle.OrderNames.Length });
+        bool hide = Gui.Checkbox(new(616, 197, 212, 46), "次の人を隠す", style.HideNext);
+        if (hide != style.HideNext) SetStyle(style with { HideNext = hide });
+    }
+
+    static string BatonText(PlayStyle style) =>
+        $"バトンタッチ　{style.Bars}小節ごと・{PlayStyle.OrderNames[style.Order]}{(style.HideNext ? "・次の人は直前まで秘密" : "")}";
 
     // 人が入ってきたときの動き：下から上がってきて、少し行きすぎて戻る（0 → 1）
     float JoinMotion(int no)
@@ -649,6 +689,11 @@ internal sealed partial class RoomPanel
         string tag = playing ? "演奏中" : "準備中";
         Pill(tag, 960 - (FontManager.Measure(tag, 46 * 0.62f).X + 46) / 2, 161, 46, true);
         FontManager.Draw(OfferName().Genre, 266, 208, 22, Gui.SakuraColor);
+        if (style.Baton)
+        {
+            string rule = BatonText(style);
+            FontManager.Draw(rule, 1654 - FontManager.Measure(rule, 22).X, 208, 22, Gui.SakuraColor);
+        }
         DrawSongBoard(new(260, 238, 1400, 120), readyCourse);
         if (playing)
         {
@@ -677,6 +722,7 @@ internal sealed partial class RoomPanel
             }
             else if (songPath == null || openDifficulty || SongList.ScanRequested || SongList.IsScanning)
                 Loading(songPath == null ? "曲を受け取っています…" : "曲を準備しています…", 960, 848);
+            else if (!CanChooseCourse) Loading("選曲担当が難易度を選んでいます…", 960, 848);
             else if (GlowButton(prompt, "ドンで難易度を選ぶ")) openDifficulty = true;
         }
         else if (readyOk) Gui.DrawCentered("準備OK！　ほかの人を待っています", prompt, 32, Gui.TextColor);
@@ -695,7 +741,7 @@ internal sealed partial class RoomPanel
         if (room.Host && !CanPick && !readyOk && Small("選曲を自分に戻す") && members.FirstOrDefault(m => m.Me) is { } mine) SetPicker(mine.No);
         // 準備をやめて、曲を選ぶ前の画面へ（12/22 たけらい「この状態から戻れない」）
         if ((CanPick || room.Host) && !readyOk && Small("準備をやめる")) CancelMatch();
-        if (readyCourse >= 0 && Small("難易度を変える")) { Reselect(); return; }
+        if (readyCourse >= 0 && CanChooseCourse && Small("難易度を変える")) { Reselect(); return; }
         // 受け取れない人などがいても始められるように（ホストだけ）
         if (room.Host && readyOk && members.Any(m => !m.Ok) && Small("待たずに始める"))
         {

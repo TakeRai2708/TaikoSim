@@ -21,7 +21,9 @@ internal sealed class RoomMatch : IOnlineMatch
     volatile MatchRival[] rivals = [];
     long start = long.MaxValue;
 
-    public bool Started => Environment.TickCount64 >= Interlocked.Read(ref start);
+    public BatonLink? Baton { get; }
+    // バトンタッチは、順番が届いてから始める
+    public bool Started => Environment.TickCount64 >= Interlocked.Read(ref start) && (Baton == null || Baton.Rule != null);
     public string Status => status;
     public IReadOnlyList<MatchRival> Rivals => rivals;
     public void Report(MatchStats value) { lock (gate) stats = value; }
@@ -32,8 +34,9 @@ internal sealed class RoomMatch : IOnlineMatch
     // ルームの画面に戻ったら、通信をやめる
     public void Close() => closed = true;
 
-    public RoomMatch(RoomClient client, string id, Func<Scene> back)
+    public RoomMatch(RoomClient client, string id, Func<Scene> back, bool baton = false)
     {
+        if (baton) Baton = new BatonLink();
         this.client = client;
         this.id = id;
         this.back = back;
@@ -59,7 +62,8 @@ internal sealed class RoomMatch : IOnlineMatch
                 try { await client.Drop(id); } catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { }
                 return;
             }
-            bool done = finished;
+            // バトンタッチは、自分の叩いた分が全部届くまで「終わった」と言わない
+            bool done = finished && Baton?.Settled != false;
             MatchStats mine;
             MatchDetail more;
             lock (gate) (mine, more) = (stats, detail);
@@ -67,6 +71,7 @@ internal sealed class RoomMatch : IOnlineMatch
             long sent = Environment.TickCount64;
             try
             {
+                if (Baton != null) await client.SyncBaton(id, Baton);
                 reply = await client.Report(id, done, mine, more);
                 lastOk = Environment.TickCount64;
             }
@@ -75,7 +80,7 @@ internal sealed class RoomMatch : IOnlineMatch
                 Abort("ルームが終わりました（演奏はそのまま続けられます）");
                 return;
             }
-            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or InvalidDataException)
             {
                 if (Environment.TickCount64 - lastOk >= RetryMs)
                 {
@@ -136,9 +141,11 @@ internal sealed class RoomMatch : IOnlineMatch
         status = state switch
         {
             "gathering" => "ほかの人を待っています",
+            "finished" when Baton != null => $"みんなでつないだ結果　{mine.Score:N0}点",
             "finished" => $"{rank}位（{total}人中）　{mine.Score:N0}点",
             _ when !Started => $"開始まで {Math.Max(1, (startIn + 999) / 1000)} 秒",
             _ when done => "集計中（ほかの人が終わるのを待っています）",
+            _ when Baton != null => "今 バトンタッチ演奏中",
             _ => $"今 {rank}位（{total}人中）",
         };
         return state == "finished";

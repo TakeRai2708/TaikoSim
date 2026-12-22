@@ -16,6 +16,8 @@ internal interface IOnlineMatch
     // くわしい中身も送る（ルームのみんなで演奏だけ。1対1対戦では使わない）
     void Report(MatchStats stats, MatchDetail detail) => Report(stats);
     void Finish(MatchStats stats);
+    // バトンタッチ演奏なら、その通信（ほかは null。12/22）
+    BatonLink? Baton => null;
     // 途中でやめた（Esc・画面を離れた）
     void Leave();
     // 結果画面・途中退出のあとに戻る画面

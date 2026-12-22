@@ -23,6 +23,7 @@ namespace TakeTaikoSimulator.Scenes
         public int Good, Ok, Bad, RollHits, MaxCombo;
         public SongRecordUpdate? RecordUpdate;
         internal List<ResultRival>? Rivals;
+        public bool Baton;        // バトンタッチ演奏（みんなで1つの結果）
         public bool AutoPlayed;   // オートで演奏した・ゲストだった（記録は残していない。リザルトに帯で知らせる）
     }
 
@@ -468,6 +469,7 @@ namespace TakeTaikoSimulator.Scenes
             // 録画では AUTO の 40×40 のマスの左上が (281, 189)
             if (viewing == 0) UI.OptionBadges.DrawGrid(ConfigManager.Game, BadgeX, BadgeY, 1f, int.MaxValue);
             if (CanSwitch) DrawRanking();   // ルーム：みんなの順位（ResultRanking.cs）
+            else if (Online != null && own.Baton) DuelBanner.Draw(Online.Status, 950);   // バトンタッチ：みんなで1つの結果
             else if (Online != null) { DuelBanner.Draw(Online.Status, 950); RivalPanel.Draw(Online.Rivals, true); }   // 1対1対戦
             if (CanSwitch && (switchedAt >= 0f || elapsed >= BalloonTime + AcceptAfterBalloon)) DrawSwitcher();
 
