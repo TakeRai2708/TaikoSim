@@ -1015,9 +1015,8 @@ namespace TakeTaikoSimulator.Scenes
                     if (!inSongs) { DecideRandomAll(); break; }
                     List<Item> candidates = songs.Where(s => s.Kind == Kind.Song && !s.Song!.HasError && s.Song.Courses.Count > 0).ToList();
                     if (candidates.Count == 0) return;
-                    Item pick = candidates[random.Next(candidates.Count)];
                     MenuSounds.Don();
-                    StartRoll(pick, () => candidates[random.Next(candidates.Count)], () =>
+                    StartRoll(candidates[random.Next(candidates.Count)], () => candidates[random.Next(candidates.Count)], pick =>
                     {
                         songPos = songPos - Mod(songPos, songs.Count) + songs.IndexOf(pick);
                         lastSongKey = pick.Song!.Key;
@@ -1051,15 +1050,15 @@ namespace TakeTaikoSimulator.Scenes
                 foreach (SongEntry s in SongList.Categories[c].Songs)
                     if (!s.HasError && s.Courses.Count > 0) candidates.Add((c, s));
             if (candidates.Count == 0) { MenuSounds.Ka(); ShowToast("曲がありません"); return; }
-            var (cat, song) = candidates[random.Next(candidates.Count)];
             Item ItemOf((int Cat, SongEntry Song) from)
             {
                 SongCategory category = SongList.Categories[from.Cat];
                 return new Item { Kind = Kind.Song, Song = from.Song, Title = from.Song.Title, Color = category.Color, CategoryTitle = category.Title, Category = category };
             }
             MenuSounds.Don();
-            StartRoll(ItemOf((cat, song)), () => ItemOf(candidates[random.Next(candidates.Count)]), () =>
+            StartRoll(ItemOf(candidates[random.Next(candidates.Count)]), () => ItemOf(candidates[random.Next(candidates.Count)]), chosen =>
             {
+                (int cat, SongEntry song) = (SongList.Categories.IndexOf(chosen.Category!), chosen.Song!);
                 int gi = genres.FindIndex(g => g.Kind == Kind.Genre && g.Special == Special.None && g.Cat == cat);
                 if (gi >= 0) genrePos = gi;
                 OpenGenre(Special.None, cat);

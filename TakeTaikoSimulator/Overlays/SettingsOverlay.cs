@@ -726,6 +726,8 @@ namespace TakeTaikoSimulator.Overlays
             SubHeader("ドパガキ仕様の詳細設定");
             f.SkipTransitions = CheckboxRow("移行アニメーション省略", f.SkipTransitions);
             NoteRow("画面切り替えの演出を飛ばします。演奏中の動きはそのままです。");
+            f.RandomStop = CheckboxRow("ランダム選曲をドンで止める", f.RandomStop);
+            NoteRow("止めたときに見えていた曲に決まります。OFF で移行アニメーション省略が ON なら、回さずに決まります。");
             f.Retry = CheckboxRow("即リトライ", f.Retry);
             NoteRow("1人演奏のリザルトから同じ曲・難易度でやり直します。");
             if (f.Retry) FastKeyRow(f, false);
