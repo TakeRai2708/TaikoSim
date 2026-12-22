@@ -65,6 +65,7 @@ namespace TakeTaikoSimulator.Scenes
         private int missStreak;          // 続けて出した不可の数
         private bool failed;             // 曲の終わりでクリア失敗になった
         private bool balloon;            // 風船を叩いている途中
+        private bool donChan;            // どんちゃん・かつちゃん（風船のときの位置が、ほかのキャラとちがう）
 
         private const int MissDownCount = 6;   // 不可がこれだけ続いたら failed_loop（録画で確かめた。OpenTaiko の MissDown も 6）
 
@@ -79,6 +80,7 @@ namespace TakeTaikoSimulator.Scenes
             Dispose();
             dan = isDan;
             config = CharaBaker.Config;
+            donChan = CharaBaker.SourceFolder is string source && CharaPositionPreset.IsDonChan(Path.GetFileName(Path.TrimEndingDirectorySeparator(source)));
             if (config == null || CharaBaker.CacheFolder == null) return;
             stream = new CharaStream(CharaBaker.CacheFolder, ahead: 6);
             foreach (string anim in CharaBaker.PlayAnims) stream.Has(anim);   // 焼けているものは先にテクスチャを作っておく
@@ -316,8 +318,16 @@ namespace TakeTaikoSimulator.Scenes
                 y = config.EnsoGameY[1] > config.EnsoGameY[0] + 270f ? config.EnsoGameY[1] : config.EnsoGameY[0] + 804f;
             }
             float scale = balloonPlace ? config.EnsoGameBalloonScale : config.EnsoGameNormalScale;
-            // A-Style は風船の絵を右へ動かしている（PlayScene.DrawBalloonAnime）。キャラの口もそこへ合わせる（12/20 スクショで測った）
-            if (balloonPlace && SkinManager.CurrentName == "A-Style") { x += 82f; y += 10f; }
+            // A-Style は風船の絵を右へ動かしている（PlayScene.DrawBalloonAnime）。キャラの口もそこへ合わせる
+            //   ほかのキャラ：右 82・下 10（12/20 鬼の面のスクショで測った）
+            //   どんちゃん・かつちゃん：右 18・下 14。口は絵の (476,402)＝画面の (665,374)、風船の付け根の真ん中は (683,388)
+            //   （12/22 たけらい「風船の時のどんちゃんの座標がおかしい」。前は全員 82 で、風船が顔の左はしに付いていた）
+            if (balloonPlace && SkinManager.CurrentName == "A-Style")
+            {
+                (float dx, float dy) = donChan ? (18f, 14f) : (82f, 10f);
+                x += dx;
+                y += dy;
+            }
             stream.Draw(anime, frame, x, y, scale, Color.White);
         }
     }

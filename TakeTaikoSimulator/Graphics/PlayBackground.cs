@@ -539,7 +539,7 @@ namespace TakeTaikoSimulator.Graphics
                 public int Id, Layer, First, Last, TargetLayers;
                 public bool IsGroup;
                 public Texture2D? Texture;
-                public Curve X, Y, Rotation, Transparency, Scale = new(100), Aspect;
+                public Curve X, Y, CenterX, CenterY, Rotation, Transparency, Scale = new(100), Aspect;
                 public Curve ExtraScale = new(100), ExtraX = new(100), ExtraY = new(100);
                 public Curve CropTop, CropBottom, CropLeft, CropRight;
                 public bool Active(int frame) => frame >= First && frame <= Last;
@@ -552,7 +552,11 @@ namespace TakeTaikoSimulator.Graphics
                     float aspect = Math.Clamp(Aspect.At(t) / 100f, -1f, 1f);
                     float sx = scale * ExtraX.At(t) / 100f * (aspect < 0 ? 1f + aspect : 1f);
                     float sy = scale * ExtraY.At(t) / 100f * (aspect > 0 ? 1f - aspect : 1f);
-                    return Matrix3x2.CreateScale(sx, sy)
+                    // 「中心」：絵の真ん中から (中心X, 中心Y) の所を軸にして、そこを (X, Y) に置く。
+                    //   12/22 たけらい「踊り子の出かたがおかしい」：これを読んでいなくて、A-Style の魚の踊り子（中心Y=315＝足もと）が
+                    //   着地してつぶれる所だけ 315px 下に出て、頭しか見えなかった
+                    return Matrix3x2.CreateTranslation(-CenterX.At(t), -CenterY.At(t))
+                        * Matrix3x2.CreateScale(sx, sy)
                         * Matrix3x2.CreateRotation(Rotation.At(t) * MathF.PI / 180f)
                         * Matrix3x2.CreateTranslation(X.At(t), Y.At(t));
                 }
@@ -617,6 +621,8 @@ namespace TakeTaikoSimulator.Graphics
                         throw new NotSupportedException("3D回転は未対応です");
                     target.X = Track(effect, "X", 0);
                     target.Y = Track(effect, "Y", 0);
+                    target.CenterX = Track(effect, "中心X", 0);
+                    target.CenterY = Track(effect, "中心Y", 0);
                     target.Rotation = Track(effect, "Z軸回転", 0);
                     target.Scale = Track(effect, "拡大率", 100);
                 }
