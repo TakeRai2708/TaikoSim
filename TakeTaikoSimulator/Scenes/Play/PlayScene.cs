@@ -47,6 +47,8 @@ namespace TakeTaikoSimulator.Scenes
         //   前は 1 番の絵をずっと使っていて（「通常の顔」と思っていた）、動いていなかった
         private const string NotesRoot = "Image/04.EnsoGame/Notes/Normal/";
         private const string NotesDir = NotesRoot + "0/";
+        private double puchiBeat, puchiReactionMs = double.NegativeInfinity;
+        private bool puchiGoGo, puchiMiss;
         private int noteFace;   // 今のコマで使う顔（0・1・2）。DrawPlayScreen で1回だけ決める
         private const string JudgeFrameImage = "Image/04.EnsoGame/Notes/JudgementFrame.png";
         private const string LaneImage = "Image/04.EnsoGame/Lane/Background_1P.png";
@@ -809,6 +811,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // どんちゃん（段位の次の曲はゲージが続くので、今のゲージの状態から）
             if (!preserveTrainingVisuals) chara.Reset(stats.IsClear, stats.IsMax);
+            puchiReactionMs = double.NegativeInfinity;
             charaBalloon = -1;
         }
 
@@ -887,6 +890,7 @@ namespace TakeTaikoSimulator.Scenes
             // 分岐のある譜面は、今の分岐のゴーゴーだけを見る
             bool goGoNow = course != null && course.IsGoGoAt(nowMs - ViewAudioOffsetMs - ConfigManager.Game.ChartOffsetMs, branches.IsActive);
             if (course != null) effects.SetGoGo(goGoNow);
+            puchiGoGo = goGoNow;
             UpdateChara(dt, goGoNow);
             background.Update(dt, stats.IsClear, stats.IsMax, DancerGaugePercent(), 240.0 / Math.Max(1.0, GetCurrentBpm(chart, course)));
         }
@@ -1820,6 +1824,11 @@ namespace TakeTaikoSimulator.Scenes
             stats.ApplyJudge(note, result, branches.GaugeBranch(note));
             branches.OnJudge(note, result);
             effects.SetCombo(combo);
+            if (judge == Judge.Bad || combo == 50 || (combo > 0 && combo % 100 == 0))
+            {
+                puchiReactionMs = nowMs;
+                puchiMiss = judge == Judge.Bad;
+            }
             chara.OnJudge(judge == Judge.Bad, combo, note.IsGoGo, stats.IsClear, stats.IsMax);
 
             // コンボの声(50・100…コンボになった瞬間。OpenTaiko と同じく、切れてからまた届けばまた鳴る)
@@ -2057,7 +2066,13 @@ namespace TakeTaikoSimulator.Scenes
             }
             else if (dan == null && !isTraining && selfShift == 0)
                 SongCounter.DrawPlay(SongCounter.Number(LocalSession.SongsPlayed), genreName, genreColor, infoBarAge);
-            if (selfShift == 0) PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, "ensoGame");
+            if (selfShift == 0)
+            {
+                double age = nowMs - puchiReactionMs;
+                float reaction = age is >= 0 and < 320 ? MathF.Sin((float)age * MathF.PI / 320) : 0;
+                PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile,
+                    localPlay ? localPlayer : 0, "ensoGame", puchiBeat, puchiGoGo, puchiMiss ? -reaction : reaction);
+            }
             NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, 0, 450 + selfShift, .96f);
             BeginBandShift(selfShift);
             branchLane.DrawPopup();  // 「レベルアップ／レベルダウン」
@@ -2504,7 +2519,7 @@ namespace TakeTaikoSimulator.Scenes
         private void UpdateNoteFace(Course course, double viewMs)
         {
             noteFace = 0;
-            if (combo < 10) return;
+            puchiBeat = 0;
             // 直前の小節線（分岐の外か、今の分岐のもの）
             BarLine? bar = null;
             for (int i = LastBarIndex(viewMs); i >= 0; i--)
@@ -2519,7 +2534,8 @@ namespace TakeTaikoSimulator.Scenes
             double beatMs = 60000.0 / bpm;
             double phase = ((viewMs - (bar?.TimeMs ?? 0)) / beatMs) % 1.0;
             if (phase < 0) phase += 1.0;
-            if (phase >= 0.5) noteFace = combo >= 100 ? 2 : 1;
+            puchiBeat = phase;
+            if (combo >= 10 && phase >= 0.5) noteFace = combo >= 100 ? 2 : 1;
         }
 
         // 絵を全部描いた後に文字を重ねる。画面にかかる文字の位置だけ、このフレーム内で再利用する。

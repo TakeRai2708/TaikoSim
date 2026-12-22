@@ -63,6 +63,7 @@
 		<None Update="THIRD-PARTY-NOTICES.txt">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
+		<None Update="Global\PuchiChara\もちリーフ\**\*" CopyToOutputDirectory="PreserveNewest" />
 		<!-- TaikoSim-Simple スキン(Git で管理する)。ビルドすると exe の横の Skins フォルダにコピーされる -->
 		<None Update="Skins\TaikoSim-Simple\**\*">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

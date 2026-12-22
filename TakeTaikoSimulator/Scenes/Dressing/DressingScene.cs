@@ -90,7 +90,7 @@ public sealed class DressingScene : Scene
         if (!drafts.ContainsKey(Slot)) return;
         var a = Current.Appearance;
         cursor = category == 0 ? Array.IndexOf(characters, CosmeticCatalog.Choose(characters, a.DonchanId, a.DonchanType))
-            : category == 1 ? !a.IsUsePuchiChara ? 0 : Math.Max(0, Array.FindIndex(puchi, p => Path.GetFileName(p) == a.PuchiCharaId)) + 1
+            : category == 1 ? !a.IsUsePuchiChara ? 0 : Array.FindIndex(puchi, p => Path.GetFileName(p) == a.PuchiCharaId) + 1
             : category == 2 ? Current.Plate.NamePlateId.Length == 0 ? 0 : Array.IndexOf(plates, Current.Plate.NamePlateId) + 1
             : Math.Max(0, Array.FindIndex(rankChoices[Slot], c => c.Name == Current.Plate.Rank && c.Gold == Current.Plate.IsRankGold && c.Type == Current.Plate.RankType)) + NameRows;
         cursor = Math.Clamp(cursor, 0, Math.Max(0, Count - 1));
@@ -285,8 +285,8 @@ public sealed class DressingScene : Scene
             }
             if (category == 1)
             {
-                PuchiChara.Draw(Slot, side, "entry");
-                FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選べます" : "選択したぷちキャラは適用後に反映されます", 890, 570, 28, Gui.SubTextColor);
+                PuchiChara.DrawAppearance(Current.Appearance, side, "preview");
+                FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選べます" : "上下で試着　ドン・Enterで適用", 890, 570, 28, Gui.SubTextColor);
             }
             if (category == 3)
             {

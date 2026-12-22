@@ -1819,3 +1819,19 @@
 **A**
 - 控えは「前に起動して、そのデータを選んだときの中身」。戻すと、そのあとの記録は無くなる。
 - 未着手：⑤ キーの時刻。先に実機で測る。
+
+### PDCA-20261222-26　ぷちキャラ試作「もちリーフ」
+
+- Plan　Codex、codex/puchi-preview、基点 claude/online-ui-v2 a03f1c5、master 0028bb6。既存の着せ替えで試着し、複数の素材形式で動きを確認する。
+- Do　共通フォルダにオリジナルの横2コマ素材を同梱。単体・横並び・連番 PNG と既存の座標設定、静止表示、譜面の拍、ゴーゴー、コンボ、ミス、クリア時の動き、試着、左右選択とローカル2人の結果に対応。仕様と確認手順は tools/puchi-check/README.md。OpenTaiko 互換範囲は標準画像と配置フォルダのみ。
+- Check PASS　Linux .NET 10 Release・Debug（EOS SDK 無効、既存警告3件）。puchi-check 16項目、EGLで本体の描画を呼び120 BPMの例を240枚出力、確認用動画を60fpsに変換。chara-check 5996、dancer-check 491、record-check 82、fast-check 55、git diff --check。
+- Check NOT RUN　Windows 実機、実スキンでの重なり、EOS 実通信、実測 FPS。3・4レーンで自分の段が移動するときは従来どおり表示しない。
+- Act　実機で着せ替え、再起動、特訓、段位、2人プレイを確認し、必要に応じて素材の Config.json で座標を調整する。
+
+### PDCA-20261222-27　もちリーフの描き直し
+
+- Plan　Codex、codex/puchi-preview 2c71a4c、master 0028bb6。OpenTaiko の横2コマの作例を参考に、小さい表示でもポーズを見分けやすくする。
+- Do　葉っぱとスカーフを残し、羽を広げる姿と頬に寄せる姿を新規作画。原画は tools/puchi-check/mochi-leaf.svg。ID、512×256 の PNG 形式、演奏の処理は維持した。
+- Check PASS　Linux Release ビルド（既存警告3件）、出力 PNG 一致、puchi-check 16項目、EGL 240枚の出力、60fpsの確認動画と縮小表示、git diff --check。
+- Check NOT RUN　Windows 実機での背景との重なり。
+- Act　実際のスキンに重ねて輪郭とサイズを確認する。

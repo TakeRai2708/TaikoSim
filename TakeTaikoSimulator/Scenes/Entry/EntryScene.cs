@@ -514,6 +514,7 @@ public sealed class EntryScene : Scene
                 //   x 780〜1126 だった。0.55倍 → 1.02倍、左上 (735,225) → (554,76)
                 var (charaX, charaY, charaScale) = SideCharaPlace(chara.ContentArea());
                 chara.Draw(charaX, charaY, charaScale);
+                PuchiChara.Draw(profile, sideKeySet, "sideSelect");
                 NamePlate.Draw(profile, sideKeySet, 800f, 578f, 0.95f);
             }
             // 下の操作の表示（えらぶ・決定）。本家のスクショで、白い台が x 778〜1142・y 865〜950（データ選択より 44px 下）
