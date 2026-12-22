@@ -634,24 +634,34 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             Color fill = item.Ready ? item.Color : Raylib.ColorBrightness(item.Color, -0.4f);
-            Rectangle inner = list.DrawBody(area, fill, 1f, plain: false);
-            Color ink = Raylib.ColorBrightness(fill, -0.65f);
+            // 開いた板の中の明るい板は、段位道場と同じで、名前の下から広げる
+            //   12/22 たけらい「サブタイトルの枠を…自分で追加した機能たちはこうなってる」→ 段位道場の形にそろえる
+            Rectangle plate = DescriptionPlate(area);
+            list.DrawBody(area, fill, 1f, plain: false, open > 0f ? plate : null);
             Color text = item.Ready ? Color.White : new Color(215, 215, 225, 255);
 
             // 演奏ゲームの画像と同じ、見える字の高さ・中心・二重の縁で描く。
             // フォントの行の高さで中央に置くと、字形と太い縁が上下にはみ出す。
             DrawCodeTitle(item.Title, area, open, text, fill);
-            if (open <= 0f)
-            {
-                return;
-            }
-
-            // 開いた板：上に名前、下に説明
-            Rectangle pill = new Rectangle(inner.X + 60, inner.Y + inner.Height - 110, inner.Width - 120, 70);
-            SmoothShapes.Rounded(pill, 1f, 12, Fade(new Color(255, 255, 255, 210), open));
-            // スキンの画像が無いときの細い帯は1行しか入らないので、行をつなげて書く（はみ出すぶんは小さくなる）
-            CenteredDetail(item.Description.Replace("\n", ""), new Rectangle(pill.X + 20, pill.Y, pill.Width - 40, pill.Height), 32, Fade(ink, open));   // 説明は細かい字のフォント
+            if (open > 0f) DrawDescription(item.Description, plate);
         }
+
+        // 開いた板の説明欄（名前の下。スキンの絵の板も、プログラムで描く板も同じ場所）
+        private static Rectangle DescriptionPlate(Rectangle area) =>
+            new(area.X + 70, area.Y + 135, area.Width - 140, area.Height - 157);
+
+        // 説明：白い字に黒い縁。行の間 55px で、欄の真ん中にそろえる（段位道場の3行に合わせた）
+        private static void DrawDescription(string description, Rectangle plate)
+        {
+            if (plate.Height <= 90) return;
+            string[] lines = description.Split('\n');
+            float lineHeight = Math.Min(55f, (plate.Height - 20f) / lines.Length);
+            float top = plate.Y + (plate.Height - lineHeight * lines.Length) / 2f;
+            for (int i = 0; i < lines.Length; i++)
+                OutlinedDetail(lines[i], new Rectangle(plate.X + 20, top + i * lineHeight, plate.Width - 40, lineHeight), DescriptionSize, Color.White, DescriptionInk, 4f);
+        }
+
+        private static readonly Color DescriptionInk = new(20, 20, 24, 255);
 
         private const float OpenTitleDrop = 10f, DescriptionSize = 30f;
 
@@ -720,28 +730,22 @@ namespace TakeTaikoSimulator.Scenes
             else
             {
                 // 閉じた板の白い帯を、開いた板の説明欄に伸ばす
-                Rectangle plate = new(area.X + 70, area.Y + 135, area.Width - 140, area.Height - 157);
+                Rectangle plate = DescriptionPlate(area);
                 if (plate.Height > 0)
                     MenuSkin.NPatchPart(EntryBarFolder + "Overlay.png", new Rectangle(93, 38, 794, 84), plate, 10, Color.White);
 
                 if (plate.Height > 90)
                 {
-                    Color ink = new(20, 20, 24, 255);
                     // 11/14 たけらい「ここのフォントは丸ごになってる。もう3つ目のやつで書いてる」：説明は細かい字のフォント（Default2）
                     //   TaikøNauts のスクショ（1920×1080）：1行目の真ん中 y 572・2行目 628（行の間 56px）、1行目の幅（縁こみ）347px、縁 3〜4px
                     if (type == 0)
                     {
-                        OutlinedDetail("すきな曲や、むずかしさを", new Rectangle(plate.X + 20, plate.Y + 49, plate.Width - 40, 48), DescriptionSize, Color.White, ink, 4f);
-                        OutlinedDetail("えらんであそべるよ！", new Rectangle(plate.X + 20, plate.Y + 105, plate.Width - 40, 48), DescriptionSize, Color.White, ink, 4f);
+                        OutlinedDetail("すきな曲や、むずかしさを", new Rectangle(plate.X + 20, plate.Y + 49, plate.Width - 40, 48), DescriptionSize, Color.White, DescriptionInk, 4f);
+                        OutlinedDetail("えらんであそべるよ！", new Rectangle(plate.X + 20, plate.Y + 105, plate.Width - 40, 48), DescriptionSize, Color.White, DescriptionInk, 4f);
                     }
                     else
                     {
-                        // 段位道場は3行（本家：行の間 55px くらい・白い字に黒い縁）
-                        string[] lines = item.Description.Split('\n');
-                        float lineHeight = Math.Min(55f, (plate.Height - 20f) / Math.Max(1, lines.Length));
-                        float top = plate.Y + (plate.Height - lineHeight * lines.Length) / 2f;
-                        for (int i = 0; i < lines.Length; i++)
-                            OutlinedDetail(lines[i], new Rectangle(plate.X + 20, top + i * lineHeight, plate.Width - 40, lineHeight), DescriptionSize, Color.White, ink, 4f);
+                        DrawDescription(item.Description, plate);   // 段位道場は3行（本家：行の間 55px くらい・白い字に黒い縁）
                     }
                 }
             }
