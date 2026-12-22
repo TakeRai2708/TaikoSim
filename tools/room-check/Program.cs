@@ -115,7 +115,7 @@ foreach (var (label, Client) in transports)
         await Denied(host.StartMatch("0"), HttpStatusCode.BadRequest);   // 配布前は始められない
         await host.Upload(SharedSong.Pack(tja, "テスト"));
         string digest = (await a.Status()).Split('\n')[1];
-        await Denied(a.StartMatch(digest), HttpStatusCode.BadRequest);   // ホスト以外は始められない
+        await Denied(a.StartMatch(digest), HttpStatusCode.Forbidden);   // 選曲担当以外は始められない
         string match = await host.StartMatch(digest);
         Check((await a.Status()).Split('\n')[3] == $"{match} gathering 0 0");
         await host.Ready(match, 3, "ホスト");
@@ -134,11 +134,12 @@ foreach (var (label, Client) in transports)
         Check(!playHost.Started);
         await Until(() => playHost.Started && playA.Started, "start");
         playHost.Report(new MatchStats(1000, 50, 10, 9, 1, 0));
-        playA.Report(new MatchStats(2000, 60, 20, 18, 2, 0));
+        playA.Report(new MatchStats(2000, 60, 20, 18, 2, 0), new MatchDetail(7, 5, [4, 9, 14]));
         await Until(() => playHost.Rivals.Count == 1 && playHost.Rivals[0].Stats.Score == 2000, "rival score");
         var rival = playHost.Rivals[0];
         Check(rival.Name == "エーさん" && rival.Course == "ふつう" && rival.Stats == new MatchStats(2000, 60, 20, 18, 2, 0));
         await Until(() => playHost.Status.Contains("2位"), "rank");
+        Check(rival.No == 2 && rival.CourseNo == 1 && rival.Detail.Roll == 7 && rival.Detail.Branch == 5 && rival.Detail.Hits.SequenceEqual([4, 9, 14]));
         playA.Finish(new MatchStats(3000, 80, 30, 28, 2, 0));
         playHost.Finish(new MatchStats(1500, 55, 12, 10, 2, 0));
         await Until(() => playHost.Status.StartsWith("2位（2人中）") && playA.Status.StartsWith("1位（2人中）"), "result");

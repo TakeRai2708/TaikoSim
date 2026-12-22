@@ -78,6 +78,9 @@ internal static class MatchBot
         double average = Math.Max(0.5, regularTimes.Length * 1000.0 / length);   // 1秒あたりの音符の数（曲全体）
 
         var steps = new List<(double, MatchStats)>();
+        var rolls = new List<double>();
+        var hits = new List<(double, int)>();
+        var numbers = course.Notes.Select((n, i) => (n, i)).ToDictionary(p => p.n, p => p.i);   // 音符の番号（どの PC でも同じ）
         int combo = 0, good = 0, ok = 0, bad = 0;
         void Step(double time) => steps.Add((time, new MatchStats(stats.Score, (int)Math.Floor(stats.Gauge), combo, good, ok, bad)));
 
@@ -97,6 +100,10 @@ internal static class MatchBot
                 stats.ApplyJudge(note, judge, path);
                 if (judge == PlayJudgement.Bad) { bad++; combo = 0; }
                 else { combo++; if (judge == PlayJudgement.Good) good++; else ok++; }
+                hits.Add((note.TimeMs, numbers[note] * 4 + judge switch
+                {
+                    PlayJudgement.Good => MatchDetail.Good, PlayJudgement.Ok => MatchDetail.Ok, _ => MatchDetail.Bad,
+                }));
                 Step(note.TimeMs);
             }
             else if (note.IsRoll || note.IsBalloon)
@@ -104,18 +111,24 @@ internal static class MatchBot
                 // 連打・風船：その AUTO の速さで（少しだけ揺らす）。風船は打数で割れたらそこまで
                 double duration = Math.Max(0, note.EndTimeMs - note.TimeMs);
                 double rate = Math.Min(BotSkill.MaxRollPerSecond, skill.RollPerSecond * (0.9 + 0.15 * random.NextDouble()));
-                int hits = (int)Math.Floor(rate * duration / 1000.0);
-                if (note.IsBalloon && note.BalloonCount > 0) hits = Math.Min(hits, note.BalloonCount);
-                for (int i = 0; i < hits; i++)
+                int count = (int)Math.Floor(rate * duration / 1000.0);
+                if (note.IsBalloon && note.BalloonCount > 0) count = Math.Min(count, note.BalloonCount);
+                for (int i = 0; i < count; i++)
                 {
                     stats.ApplyRollHit(note);
-                    Step(note.TimeMs + (i + 1) * 1000.0 / rate);
+                    double at = note.TimeMs + (i + 1) * 1000.0 / rate;
+                    rolls.Add(at);
+                    Step(at);
+                    if (note.IsBalloon && i + 1 == note.BalloonCount) hits.Add((at, numbers[note] * 4 + MatchDetail.Popped));
                 }
             }
         }
         double end = notes.Length == 0 ? 0 : notes.Max(n => Math.Max(n.TimeMs, n.EndTimeMs));
         double firstBar = course.BarLines.Count > 0 ? course.BarLines[0].TimeMs : 0;
-        return new BotTimeline(steps.ToArray(), end, firstBar);
+        return new BotTimeline(steps.ToArray(), end, firstBar)
+        {
+            RollTimes = rolls.ToArray(), Hits = hits.OrderBy(h => h.Item1).ToArray(), Branch = (int)path,
+        };
     }
 
     static int CountWithin(double[] sorted, double from, double to)

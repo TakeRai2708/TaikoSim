@@ -15,6 +15,7 @@ internal sealed class RoomMatch : IOnlineMatch
     readonly Func<Scene> back;
     readonly object gate = new();
     MatchStats stats;
+    MatchDetail detail = MatchDetail.Empty;
     volatile bool finished, leaving, closed;
     volatile string status = "接続中";
     volatile MatchRival[] rivals = [];
@@ -24,6 +25,7 @@ internal sealed class RoomMatch : IOnlineMatch
     public string Status => status;
     public IReadOnlyList<MatchRival> Rivals => rivals;
     public void Report(MatchStats value) { lock (gate) stats = value; }
+    public void Report(MatchStats value, MatchDetail more) { lock (gate) (stats, detail) = (value, more); }
     public void Finish(MatchStats value) { Report(value); finished = true; }
     public void Leave() => leaving = true;
     public Scene ReturnScene() => back();
@@ -57,12 +59,13 @@ internal sealed class RoomMatch : IOnlineMatch
             }
             bool done = finished;
             MatchStats mine;
-            lock (gate) mine = stats;
+            MatchDetail more;
+            lock (gate) (mine, more) = (stats, detail);
             string reply;
             long sent = Environment.TickCount64;
             try
             {
-                reply = await client.Report(id, done, mine);
+                reply = await client.Report(id, done, mine, more);
                 lastOk = Environment.TickCount64;
             }
             catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized)
@@ -114,9 +117,12 @@ internal sealed class RoomMatch : IOnlineMatch
         foreach (string line in lines.Skip(1))
         {
             var parts = line.Split('\t');
-            if (parts.Length != 5 || !int.TryParse(parts[1], out int course)
+            if (parts.Length != 7 || !int.TryParse(parts[1], out int course)
                 || !MatchStats.TryParse(parts[2].Split(' '), 0, out MatchStats rival)) continue;
-            list.Add(new MatchRival(parts[0], Chart.GetCourseName((CourseType)course), rival, parts[3] == "1", parts[4] == "1"));
+            list.Add(new MatchRival(parts[0], Chart.GetCourseName((CourseType)course), rival, parts[3] == "1", parts[4] == "1")
+            {
+                No = int.TryParse(parts[5], out int no) ? no : 0, CourseNo = course, Detail = MatchDetail.Parse(parts[6]),
+            });
         }
         rivals = list.ToArray();
         long now = Environment.TickCount64;

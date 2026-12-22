@@ -58,6 +58,17 @@ namespace TakeTaikoSimulator.Scenes
         // 分岐が変わったとき(前、後)。レーンの色の切り替えに使う
         public event Action<BranchType, BranchType>? Changed;
 
+        // 最後に決まった分岐を1つの数で(何番目の分岐か × 4 ＋ 分岐)。オンラインで相手に送る(MatchDetail.Branch)
+        public int LastDecided
+        {
+            get
+            {
+                for (int i = decided.Length - 1; i >= 0; i--)
+                    if (decided[i] is BranchType branch) return i * 4 + (int)branch;
+                return 0;
+            }
+        }
+
         // 次の出来事の時刻(無ければ null)
         public double? NextEventTime => nextEvent < events.Count ? events[nextEvent].TimeMs : null;
 

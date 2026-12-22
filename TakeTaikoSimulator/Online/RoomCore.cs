@@ -108,6 +108,7 @@ internal sealed class RoomCore
         public readonly string Id = Token(), Digest = digest;
         public string State = "gathering";   // gathering（難易度を選んで待つ）→ playing → finished
         public long Start = long.MaxValue;
+        public int Bots;       // 入れた AUTO の数（番号に使う）
         public bool Rotated;   // 終わったあとの選曲担当の交代が済んだか
         public readonly Dictionary<string, Player> Players = new();
     }
@@ -117,7 +118,8 @@ internal sealed class RoomCore
         public readonly string Name = name;
         public readonly int Course = course;
         public long Seen = now;
-        public string Stats = "0 0 0 0 0 0";
+        public string Stats = "0 0 0 0 0 0", Detail = MatchDetail.Empty.ToString();
+        public int No;         // ルームに入った順の番号（抜けても変わらない）。AUTO は -1、-2…
         public bool Done, Dropped, Ok;
     }
 
@@ -342,7 +344,7 @@ internal sealed class RoomCore
         string name = parts[2].Trim();
         if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
         if (!match.Players.ContainsKey(key) && match.Players.Count >= MaxMembers) return Reply.Conflict;
-        match.Players[key] = new Player(name, course, now);
+        match.Players[key] = new Player(name, course, now) { No = room.Order[key] };
         return Reply.Ok;
     }
 
@@ -356,39 +358,39 @@ internal sealed class RoomCore
         if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
         if (Seats(room) >= MaxMembers) return Reply.Conflict;
         string bot = BotPrefix + Token();
-        match.Players[bot] = new Player(name, course, now) { Ok = true };
+        match.Players[bot] = new Player(name, course, now) { Ok = true, No = -++match.Bots };
         return Reply.Text(bot);
     }
 
-    // AUTO の成績（ホストだけ）：「ID AUTOの番号 終わったか 成績6つ」。答えは report の1行目と同じ「状態 開始までのミリ秒」
+    // AUTO の成績（ホストだけ）：「ID AUTOの番号 終わったか 成績6つ くわしい中身」。答えは report の1行目と同じ「状態 開始までのミリ秒」
     static Reply BotReport(Room room, string value, long now)
     {
         var parts = value.Split(' ');
-        if (parts.Length != 9 || room.Match is not { } match || match.Id != parts[0]
+        if (parts.Length != 10 || room.Match is not { } match || match.Id != parts[0]
             || !parts[1].StartsWith(BotPrefix) || !match.Players.TryGetValue(parts[1], out var bot)) return Reply.NotFound;
-        if (parts[2] is not ("0" or "1") || !MatchStats.TryParse(parts, 3, out MatchStats stats)) return Reply.BadRequest;
+        if (parts[2] is not ("0" or "1") || !MatchStats.TryParse(parts, 3, out MatchStats stats) || !MatchDetail.IsValid(parts[9])) return Reply.BadRequest;
         bot.Seen = now;
         if (match.State == "playing" && now >= match.Start && !bot.Done)
         {
-            bot.Stats = stats.ToString();
+            (bot.Stats, bot.Detail) = (stats.ToString(), parts[9]);
             bot.Done = parts[2] == "1";
         }
         UpdateMatch(match, now);
         return Reply.Text($"{match.State} {(match.State == "gathering" ? -1 : match.Start - now)}");
     }
 
-    // 演奏中の報告：「ID 終わったか（0/1） 点数 ゲージ コンボ 良 可 不可」
-    //   答え：1行目「状態 開始までのミリ秒」、2行目から自分以外の人「名前〈タブ〉難易度〈タブ〉成績6つ〈タブ〉終わったか〈タブ〉切断か」
+    // 演奏中の報告：「ID 終わったか（0/1） 点数 ゲージ コンボ 良 可 不可 くわしい中身（MatchDetail）」
+    //   答え：1行目「状態 開始までのミリ秒」、2行目から自分以外の人「名前〈タブ〉難易度〈タブ〉成績6つ〈タブ〉終わったか〈タブ〉切断か〈タブ〉番号〈タブ〉くわしい中身」
     static Reply Report(Room room, string key, string value, long now)
     {
         var parts = value.Split(' ');
-        if (parts.Length != 8 || room.Match is not { } match || match.Id != parts[0]) return Reply.NotFound;
+        if (parts.Length != 9 || room.Match is not { } match || match.Id != parts[0]) return Reply.NotFound;
         if (!match.Players.TryGetValue(key, out var me)) return Reply.NotFound;
-        if (parts[1] is not ("0" or "1") || !MatchStats.TryParse(parts, 2, out MatchStats stats)) return Reply.BadRequest;
+        if (parts[1] is not ("0" or "1") || !MatchStats.TryParse(parts, 2, out MatchStats stats) || !MatchDetail.IsValid(parts[8])) return Reply.BadRequest;
         me.Seen = now;
         if (match.State == "playing" && now >= match.Start && !me.Done)
         {
-            me.Stats = stats.ToString();
+            (me.Stats, me.Detail) = (stats.ToString(), parts[8]);
             me.Done = parts[1] == "1";
         }
         UpdateMatch(match, now);
@@ -396,7 +398,7 @@ internal sealed class RoomCore
         var lines = new List<string> { $"{match.State} {startIn}" };
         foreach (var (token, player) in match.Players)
             if (token != key)
-                lines.Add($"{player.Name}\t{player.Course}\t{player.Stats}\t{(player.Done ? 1 : 0)}\t{(player.Dropped ? 1 : 0)}");
+                lines.Add($"{player.Name}\t{player.Course}\t{player.Stats}\t{(player.Done ? 1 : 0)}\t{(player.Dropped ? 1 : 0)}\t{player.No}\t{player.Detail}");
         return Reply.Text(string.Join("\n", lines));
     }
 

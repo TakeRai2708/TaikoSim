@@ -725,6 +725,7 @@ namespace TakeTaikoSimulator.Scenes
             if (course != null) judges = new Judge?[course.Notes.Count];
             nextHittable = 0;
             goodCount = okCount = badCount = combo = maxCombo = 0;
+            hitLog.Clear();
             infoBarAge = 0f;
             if (course != null)
             {
@@ -812,7 +813,7 @@ namespace TakeTaikoSimulator.Scenes
             {
                 online ??= Match ?? new OnlineDuel(Room!, path, (int)course.Type);
                 if (!online.Started) return;
-                online.Report(CurrentMatchStats());
+                online.Report(CurrentMatchStats(), CurrentMatchDetail());
             }
             if (isTraining && UpdateTrainingControls(dt))
             {
@@ -1018,6 +1019,7 @@ namespace TakeTaikoSimulator.Scenes
                 data.RecordUpdate = SongHistory.SaveRecord(SongHistory.KeyFor(path), course.Type,
                     clear, stats.Score, stats.ScoreRank + 1);
             }
+            online?.Report(CurrentMatchStats(), CurrentMatchDetail());
             online?.Finish(CurrentMatchStats());
             sentResult = true;
             SceneManager.ChangeScene(new ResultScene(data, returnToSelect) { Online = online });
@@ -1681,6 +1683,7 @@ namespace TakeTaikoSimulator.Scenes
                 {
                     // 割れた！(割れる音が無いスキンなら、いつものドンの音)
                     balloonPopped[index] = true;
+                    LogHit(index, Online.MatchDetail.Popped);
                     poppedBalloon = index;
                     popTimer = PopShowSeconds;
                     if (balloonSound != null) balloonSound.Play(volume);
@@ -1774,6 +1777,7 @@ namespace TakeTaikoSimulator.Scenes
         private void SetJudge(int index, Judge judge, double? delta)
         {
             judges[index] = judge;
+            LogHit(index, judge switch { Judge.Good => Online.MatchDetail.Good, Judge.Ok => Online.MatchDetail.Ok, _ => Online.MatchDetail.Bad });
             RecordTrainingJudge(index, judge, delta);
 
             switch (judge)
@@ -1919,6 +1923,8 @@ namespace TakeTaikoSimulator.Scenes
                     foreach (Aup2 anime in danBackground) anime.Draw(anime.LoopedFrameAt(danBackgroundTime));
                 else background.Draw(localPlay ? localPlayer * 960 : 0, localPlay ? 270 : 0, localPlay ? .5f : 1);
             }
+            // オンライン（ルームのみんなで演奏）：下半分に、ほかの人のレーンかカード（PlayScene.Band.cs）。上半分と自分のレーンはいつもどおり
+            bool band = DrawBand(viewMs);
             if (localPlay) Screen.BeginScissorMode(localPlayer * 960, 270, 960, 540);
             chara.DrawNormal();   // どんちゃん（背景の上・レーンの下。足がレーンの枠に少し隠れる）
             // 段位のときは、下半分を条件パネルにする(下の背景・ダンサーの上に描く)
@@ -2026,7 +2032,7 @@ namespace TakeTaikoSimulator.Scenes
             else
             {
                 scoreboard.Set(goodCount, okCount, badCount, totalRollHits);
-                if (!isTraining && ConfigManager.Game.ShowScoreboard) scoreboard.Draw(); // 良・可・不可・連打数(左下。選曲画面のオプションで消せる)
+                if (!isTraining && !band && ConfigManager.Game.ShowScoreboard) scoreboard.Draw(); // 良・可・不可・連打数(左下。選曲画面のオプションで消せる)
             }
             if (dan == null && !isTraining) scoreRank.Draw();    // 粋・雅・極(段位では出さない)
             DebugLog.End(PerfSection.PlayHud, t);
@@ -2054,9 +2060,11 @@ namespace TakeTaikoSimulator.Scenes
             {
                 bool armed = Environment.TickCount64 <= escArmedUntil;
                 // レーンの下に出す（上だとコンボの巻物・連打の扇子と重なる。DuelBanner.PlayTop）
-                DuelBanner.Draw(armed ? "もう一度 Esc で退出（対戦から抜けます）"
+                //   みんなの表示が下半分にあるときは、いつもの「今 ○位」は出さない（開始待ち・通信の知らせ・退出の確認だけ）
+                if (!band || armed || !online.Started || !online.Status.StartsWith("今 "))
+                    DuelBanner.Draw(armed ? "もう一度 Esc で退出（対戦から抜けます）"
                     : online.Status + (online.Started ? "" : "　Esc 戻る"), DuelBanner.PlayTop);
-                RivalPanel.Draw(online.Rivals);
+                if (!band) RivalPanel.Draw(online.Rivals);
             }
             DrawPause();   // 一時停止のメニュー・再開のカウント（いちばん上に）
 
@@ -2495,12 +2503,14 @@ namespace TakeTaikoSimulator.Scenes
                 DrawSeText(course.Notes[index], x, endX);
         }
 
-        private void DrawNote(Note note, float x, float endX)
+        // heat：連打の頭が赤くなる見た目を使うか（ほかの人のレーンでは使わない）
+        private float noteRight = 1920f;   // これより右の音符は描かない（ほかの人のレーンは縮めて描くので、もっと右まで見える）
+        private void DrawNote(Note note, float x, float endX, bool heat = true)
         {
             // ----- 風船・くすだま -----
             if (note.IsBalloon)
             {
-                if (x - NoteHalf > Screen.Width) return;
+                if (x - NoteHalf > noteRight) return;
 
                 // 風船の画像は横長(390×195)。左の丸の中心が音符の位置
                 if (GetNoteTexture(10) is Texture2D balloon)
@@ -2515,7 +2525,7 @@ namespace TakeTaikoSimulator.Scenes
             // ----- 連打 -----
             if (note.IsRoll)
             {
-                if (x - NoteHalf > Screen.Width || endX + NoteHalf < 0) return;
+                if (x - NoteHalf > noteRight || endX + NoteHalf < 0) return;
 
                 bool big = note.IsBig;
                 Texture2D? head = GetNoteTexture(big ? 7 : 4);
@@ -2524,7 +2534,7 @@ namespace TakeTaikoSimulator.Scenes
 
                 if (head is Texture2D h && body is Texture2D b && tail is Texture2D t)
                 {
-                    bool heated = SkinManager.BeginRollHeat(effects.GetRollHeat(note));
+                    bool heated = heat && SkinManager.BeginRollHeat(effects.GetRollHeat(note));
                     // 胴：頭の中心〜おわりの位置まで横に伸ばす
                     Raylib.DrawTexturePro(b, new Rectangle(0, 0, b.Width, b.Height),
                         new Rectangle(x, NoteY - NoteHalf, Math.Max(0, endX - x), NoteSize), Vector2.Zero, 0f, Color.White);
@@ -2545,7 +2555,7 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             // ----- ドン・カッ・大ドン・大カッ -----
-            if (x - NoteHalf > Screen.Width || x + NoteHalf < 0) return;
+            if (x - NoteHalf > noteRight || x + NoteHalf < 0) return;
 
             int image = note.Type switch
             {

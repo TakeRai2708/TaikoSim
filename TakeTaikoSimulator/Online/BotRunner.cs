@@ -5,6 +5,14 @@ namespace TakeTaikoSimulator.Online;
 // 成績の移り変わり（譜面の時刻 → その時点の成績）。時刻の順
 internal sealed record BotTimeline((double TimeMs, MatchStats Stats)[] Steps, double EndMs, double FirstBarMs)
 {
+    // 連打した時刻・1つずつの判定（時刻の順。MatchDetail の番号）・通る譜面分岐（12/22）
+    public double[] RollTimes { get; init; } = [];
+    public (double TimeMs, int Hit)[] Hits { get; init; } = [];
+    public int Branch { get; init; }
+
+    public MatchDetail DetailAt(double chartMs) => new(RollTimes.Count(t => t <= chartMs), Branch,
+        Hits.TakeWhile(h => h.TimeMs <= chartMs).TakeLast(MatchDetail.Keep).Select(h => h.Hit).ToArray());
+
     public MatchStats At(double chartMs)
     {
         MatchStats result = default;
@@ -66,7 +74,7 @@ internal sealed class BotRunner
                 MatchStats stats = started ? plan.At(chartMs) : default;
                 try
                 {
-                    string reply = await client.BotReport(match, key, finished, stats);
+                    string reply = await client.BotReport(match, key, finished, stats, started ? plan.DetailAt(chartMs) : MatchDetail.Empty);
                     lastOk = Environment.TickCount64;
                     var head = reply.Split(' ');
                     if (head.Length == 2 && long.TryParse(head[1], out long startIn) && head[0] != "gathering"

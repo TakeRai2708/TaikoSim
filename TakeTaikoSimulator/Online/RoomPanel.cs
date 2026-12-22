@@ -159,6 +159,8 @@ internal sealed partial class RoomPanel
 
     void Run(Func<Task<Action>> work) => queued.Enqueue(work);
 
+    // 演奏画面に出す、みんなのネームプレート（ルームに入った順の番号ごと）
+    public Dictionary<int, NamePlateConfig> Plates() => members.ToDictionary(m => m.No, m => m.Plate);
     // 曲を選べるか（選曲担当か。まだルームの様子が届いていなければ、ホストかどうか）
     public bool CanPick => members.FirstOrDefault(m => m.Me)?.Picker ?? client?.Host == true;
     // 曲を選んでいる間に、担当がほかの人に変わった
