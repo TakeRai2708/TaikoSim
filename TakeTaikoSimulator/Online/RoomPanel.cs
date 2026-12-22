@@ -47,10 +47,9 @@ internal sealed partial class RoomPanel
     string matchId = "", matchState = "";
     int matchPlayers, readyCourse = -1;
     bool matchMe;
-    string launched = "";
+    string launched = "", returned = "";   // 演奏画面に出た演奏・そこから戻ってきた演奏
     // 準備の画面（12/17 たけらい：曲が決まる → 全員ロード画面 → 難易度 → 準備OK → 全員そろったら演奏）
     bool readyOk;
-    string[][] players = [];   // 参加した人（名前・難易度・準備OKか・AUTO か）
     // いつもの難易度の画面を開くか（戻ってきたら false。「難易度を選ぶ」かドンでもう一度開く）
     bool openDifficulty;
     // 受け取った曲を、曲の一覧に入れるための読み直しがまだか
@@ -64,19 +63,79 @@ internal sealed partial class RoomPanel
     // 配布中の曲を自分も持っていれば、その TJA（songFor は、どの配布曲について調べたか）
     string? songPath;
     string songFor = "";
-    // みんなで演奏に入れた AUTO（ホストだけ。12/17）。スタートを押したら成績を送り始める
+    // 席の AUTO の演奏（ホストだけ。12/17）。演奏が始まったら成績を送り始める
     BotRunner? bots;
     string botsFor = "";
-    BotRunner Bots(string id)
+
+    // 席の AUTO 全員を、この演奏に参加させる（難易度はホストと同じ。選び直したときは入れ替える。12/22）
+    async Task<Action> PlaceBots(RoomClient room, string id, string path, int course)
     {
-        if (bots == null || botsFor != id)
+        var list = ReadAutos((await room.Status(int.MaxValue)).Split('\n').Skip(4).Select(line => line.Split('\t')));
+        var runner = new BotRunner(room, id);
+        if (list.Length > 0)
+        {
+            var target = TjaParser.Load(path).Courses.First(c => (int)c.Type == course);
+            var random = new Random();
+            foreach (var auto in list)
+            {
+                var plan = MatchBot.Plan(target, auto.Level, BotSkill.Pick(auto.Level, random), random);
+                runner.Add(await room.AddBot(id, course, auto.No), plan);
+            }
+        }
+        return () =>
         {
             bots?.Stop();
-            bots = new BotRunner(client!, id);
-            botsFor = id;
-        }
-        return bots;
+            (bots, botsFor) = (runner, id);
+            next = 0;
+            message = "";
+        };
     }
+
+    // ホストが難易度を選んだあとに AUTO を足し引きしたら、演奏に参加する AUTO も合わせる。まだなら何もしない
+    Func<RoomClient, Task<Action>> BotsAfterChange()
+    {
+        if (matchState != "gathering" || readyCourse < 0 || songPath is not { } path)
+            return _ => Task.FromResult<Action>(() => { next = 0; message = ""; });
+        var (id, course) = (matchId, readyCourse);
+        return room => PlaceBots(room, id, path, course);
+    }
+
+    void AddAuto(BotLevel level)
+    {
+        if (Busy) return;
+        string name = "";
+        // 使っていない、いちばん小さい番号を付ける（1つめは番号なし）
+        for (int n = 1; name.Length == 0; n++)
+        {
+            string head = n == 1 ? "AUTO（" : $"AUTO{n}（";
+            if (!autos.Any(a => a.Name.StartsWith(head))) name = $"{head}{BotSkill.Name(level)}）";
+        }
+        var (room, after) = (client!, BotsAfterChange());
+        Run(async () =>
+        {
+            int no = await room.AddAuto((int)level, name);
+            Action done = await after(room);
+            return () =>
+            {
+                autos = [.. autos, new RoomAuto(no, level, -1, name)];
+                joinedAt.TryAdd(no, Raylib.GetTime());
+                done();
+            };
+        });
+    }
+
+    void RemoveAuto(int no)
+    {
+        if (Busy) return;
+        var (room, after) = (client!, BotsAfterChange());
+        Run(async () =>
+        {
+            await room.RemoveAuto(no);
+            Action done = await after(room);
+            return () => { autos = autos.Where(a => a.No != no).ToArray(); done(); };
+        });
+    }
+
     static readonly BotLevel[] BotLevels = [BotLevel.Expert, BotLevel.Middle, BotLevel.Beginner, BotLevel.Novice];
 
     // 演奏を始める（OnlineScene が受け取って演奏画面へ）
@@ -104,12 +163,7 @@ internal sealed partial class RoomPanel
             matchMe = false;
             return;
         }
-        if (m[0] != matchId)
-        {
-            readyCourse = -1;
-            readyOk = false;
-            openDifficulty = true;
-        }
+        if (m[0] != matchId) NewMatch(m[0]);
         (matchId, matchState, matchPlayers, matchMe) = (m[0], m[1], players, m[3] == "1");
         if (matchState == "playing" && matchMe && launched != matchId && songPath != null && readyCourse >= 0)
         {
@@ -125,7 +179,12 @@ internal sealed partial class RoomPanel
     {
         Open = true;
         Duel = null;
-        if (Member) return;
+        if (Member)
+        {
+            returned = launched;
+            next = 0;   // 戻ってきたら、すぐ様子を見る
+            return;
+        }
         waitingEos = false;
         try
         {
@@ -168,17 +227,62 @@ internal sealed partial class RoomPanel
     public void PickLost() => message = "選曲担当がほかの人に変わりました";
 
     // 選曲担当が選曲で決めた曲を配って、みんなの準備を始める
-    public void Offer(string path, string genre) => Run(async () =>
+    public void Offer(string path, string genre)
+    {
+        offering = true;   // 配り終わるまで、前の曲の準備は動かさない
+        Run(() => SendSong(path, genre));
+    }
+
+    async Task<Action> SendSong(string path, string genre)
     {
         offering = true;
-        await client!.Upload(SharedSong.Pack(path, genre));
-        try { await client.StartMatch(Digest(await client.Status())); }
+        byte[] song = SharedSong.Pack(path, genre);
+        string[] info = SharedSong.Describe(song);
+        await client!.Upload(song);
+        string hash, id;
+        try { id = await client.StartMatch(hash = Digest(await client.Status())); }
         catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
             return () => message = "ほかの人がまだ演奏中です。終わってから、もう一度曲を選んでください";
         }
-        return () => { next = 0; message = ""; };
-    });
+        // 次に様子を見るのを待たずに、新しい曲の準備に切り替える
+        //   （前の曲の準備が残っている間にドンを押すと、前の曲の難易度の画面が開いて、難易度を2回選ばされていた。12/22）
+        return () =>
+        {
+            (digest, offer, songFor, songPath) = (hash, info, hash, path);
+            NewMatch(id);
+            next = 0;
+            message = "";
+        };
+    }
+
+    // 新しい準備が始まった：難易度を選ぶところから
+    void NewMatch(string id)
+    {
+        (matchId, matchState, matchMe) = (id, "gathering", false);
+        readyCourse = -1;
+        readyOk = false;
+        openDifficulty = true;
+    }
+
+    // 準備をやめて、曲を選ぶ前に戻す（選曲担当かホスト）
+    void CancelMatch()
+    {
+        if (Busy) return;
+        var (room, id) = (client!, matchId);
+        Run(async () =>
+        {
+            await room.CancelMatch(id);
+            return () =>
+            {
+                matchId = matchState = "";
+                readyCourse = -1;
+                readyOk = openDifficulty = false;
+                next = 0;
+                message = "";
+            };
+        });
+    }
 
     static string Digest(string status) => status.Split('\n')[1];
 
@@ -231,7 +335,8 @@ internal sealed partial class RoomPanel
     {
         (readyCourse, readyOk) = (course, false);
         string id = matchId, name = PlayerName();
-        Run(async () => { await client!.Ready(id, course, name); return () => { next = 0; message = ""; }; });
+        var (room, after) = (client!, client!.Host ? BotsAfterChange() : _ => Task.FromResult<Action>(() => { next = 0; message = ""; }));
+        Run(async () => { await room.Ready(id, course, name); return await after(room); });
     }
 
     void SetOk(bool ok)
@@ -253,7 +358,7 @@ internal sealed partial class RoomPanel
     void UpdateMatchInput()
     {
         if (needScan && !SongList.IsScanning) { SongList.StartScan(); needScan = false; }
-        if (!Open || page != Page.Inside || matchState != "gathering" || songPath == null || chatting) return;
+        if (!Open || page != Page.Inside || matchState != "gathering" || songPath == null || chatting || offering) return;
         bool don = InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter);
         if (readyCourse >= 0)
         {
@@ -312,11 +417,14 @@ internal sealed partial class RoomPanel
 
     public void Back()
     {
+        if (WindowsIme.IsComposing) return;           // 変換中の Esc は、変換の取り消し
+        if (botSlot >= 0) { botSlot = -1; return; }   // AUTO の上手さを選んでいる間の Esc は、それを閉じるだけ
         if (chatting) { chatting = false; return; }   // チャットを打っている間の Esc は、チャットを閉じるだけ
         if (Busy && !Member && page != Page.Home) return;
         if (page is Page.Join or Page.Create or Page.Match) Form(Page.Home);
         else if (!Member) Open = false;
         else if (matchState == "gathering" && readyCourse >= 0) Reselect();
+        else if (matchState == "gathering" && (CanPick || client!.Host)) CancelMatch();
         else message = client!.Host ? "右上の「長押しで解散」を押し続けると、ルームを終了します" : "右上の「長押しで退出」を押し続けると、ルームを抜けます";
     }
 
@@ -367,7 +475,9 @@ internal sealed partial class RoomPanel
         }
         UpdateReceive();
         UpdateMatchInput();
-        UpdateChatInput();   // 通信の途中でも、打った文字がなくならないように先に読む
+        // 通信の途中でも、打った文字や変換がなくならないように先に読む
+        UpdateChatInput();
+        UpdateEntryInput();
         if (pending != null) return;
         if (queued.TryDequeue(out var work))
         {
@@ -399,38 +509,58 @@ internal sealed partial class RoomPanel
                     // 確認している間に受け取りが済んでいたら（songPath がある）、見つからなかった結果で消さない
                     if (newDigest != songFor || look && path != null) { songFor = newDigest; songPath = path; }
                     string[][] lines = state.Skip(4).Select(line => line.Split('\t')).ToArray();
-                    players = lines.Where(p => p.Length == 4).ToArray();
                     ReadRoom(lines);
                     ApplyMatch(match);
                 };
             });
         }
+    }
+
+    // ルームに入る前の画面の、文字を打つ欄
+    void UpdateEntryInput()
+    {
         if (!Open || page == Page.Inside || connector == null) return;
         if (page == Page.Home) secret = false;
-        var field = secret ? password : input;
-        int max = secret ? 32 : page == Page.Create ? 24 : MaxCode;
         Rectangle place = FieldArea(secret);
-        bool enter = TypeInto(field, max, place, new(place.X + 24, place.Y + 14));
+        // ルーム ID は英数字だけなので、日本語入力は使わない（全角になって見つからない、を防ぐ）
+        bool enter = TypeInto(secret ? password : input, FieldMax, place, Inner(place), EntryTextSize, secret, ime: secret || page == Page.Create);
         if ((Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl)) && Raylib.IsKeyPressed(KeyboardKey.V)) Paste();
-        if (enter && page == Page.Home && input.Text.Trim().Length > 0) Submit(false);
+        if (enter && !Busy && page == Page.Home && input.Text.Trim().Length > 0) Submit(false);
     }
 
     // 打った文字（日本語も）を field に入れる。Enter で決定したら true（日本語の変換を決める Enter は数えない）
-    static bool TypeInto(TextInputBuffer field, int max, Rectangle area, System.Numerics.Vector2 caret)
+    //   inner：字を描く所（DrawInput と同じもの）。日本語入力の候補を、カーソルの所に出すのに使う
+    static bool TypeInto(TextInputBuffer field, int max, Rectangle area, Rectangle inner, float size, bool hidden = false, bool ime = true)
     {
         bool composing = WindowsIme.IsComposing;
-        WindowsIme.RequestTextInput(area, caret);
+        static bool Hit(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
         for (int c; (c = Raylib.GetCharPressed()) > 0;)
             if (!composing && Rune.IsValid(c) && !Rune.IsControl(new Rune(c))) field.Insert(char.ConvertFromUtf32(c), max);
-        string ime = WindowsIme.TakeResultText();
-        field.Insert(ime, max);
-        if (composing || ime.Length > 0) return false;
-        if (Raylib.IsKeyPressed(KeyboardKey.Backspace) || Raylib.IsKeyPressedRepeat(KeyboardKey.Backspace)) field.Backspace();
-        return Raylib.IsKeyPressed(KeyboardKey.Enter);
+        string result = WindowsIme.TakeResultText();
+        field.Insert(result, max);
+        // 変換中・変換を確定したフレームのキーは、日本語入力のもの
+        bool own = !composing && result.Length == 0;
+        if (own)
+        {
+            if (Hit(KeyboardKey.Left)) field.MoveLeft();
+            if (Hit(KeyboardKey.Right)) field.MoveRight();
+            if (Hit(KeyboardKey.Home)) field.MoveHome();
+            if (Hit(KeyboardKey.End)) field.MoveEnd();
+            if (Hit(KeyboardKey.Backspace)) field.Backspace();
+            if (Hit(KeyboardKey.Delete)) field.Delete();
+        }
+        if (ime) WindowsIme.RequestTextInput(area, new(inner.X + CaretX(field, size, hidden) - InputScroll(field, inner, size, hidden), inner.Y));
+        return own && !WindowsIme.IsComposing && (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter));
     }
+
+    int FieldMax => secret ? 32 : page == Page.Create ? 24 : MaxCode;
+
+    // 変換の途中でボタンや別の欄を押したら、打った所までを確定して入れる（消えてなくならないように）
+    void CommitIme() => (secret ? password : input).Insert(WindowsIme.Commit(), FieldMax);
 
     void Submit(bool create)
     {
+        CommitIme();
         string name = input.Text.Trim(), pass = password.Text;
         if (name.Length == 0 || create && name.Length > 24) { message = "入力内容を確認してください"; return; }
         if (create && mode == 1 && string.IsNullOrWhiteSpace(pass)) { message = "合言葉を入力してください"; return; }

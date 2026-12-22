@@ -34,6 +34,7 @@ namespace TakeTaikoSimulator.Input
         private const uint GcsResultStr = 0x0800;
         private const uint IaceDefault = 0x0010;
         private const uint NiCompositionStr = 0x0015;
+        private const uint CpsComplete = 0x0001;
         private const uint CpsCancel = 0x0004;
         private const uint CfsPoint = 0x0002;
         private const uint CfsExclude = 0x0080;
@@ -144,6 +145,21 @@ namespace TakeTaikoSimulator.Input
             string text = resultText;
             resultText = "";
             return text;
+        }
+
+        /// <summary>変換の途中なら、今の形で確定して、その文字を返す（途中でボタンを押したときに消えないように。12/22）</summary>
+        public static string Commit()
+        {
+            if (IsActive && IsComposing)
+            {
+                nint himc = ImmGetContext(windowHandle);
+                if (himc != 0)
+                {
+                    ImmNotifyIME(himc, NiCompositionStr, CpsComplete, 0);   // 確定した文字は WM_IME_COMPOSITION で resultText に入る
+                    ImmReleaseContext(windowHandle, himc);
+                }
+            }
+            return TakeResultText();
         }
 
         // ===== 中の処理 =====

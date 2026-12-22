@@ -34,6 +34,52 @@ internal sealed partial class RoomPanel
         else input.Reset(text);   // ルーム ID・招待コードは、丸ごと入れかえる
     }
 
+    // ===== 文字を打つ欄（ルーム名・ID・合言葉・チャットで同じもの。12/22 たけらい「IME対応してー」） =====
+    //   カーソルの場所に入る・変換中の字は色と下線で見分ける・長いときはカーソルが見えるところまで左へ送る
+
+    const float EntryTextSize = 28f;
+    static Rectangle Inner(Rectangle area) => new(area.X + 28, area.Y + (area.Height - EntryTextSize * 1.35f) / 2, area.Width - 56, EntryTextSize * 1.35f);
+
+    // 合言葉は、1文字を●1つにして見せる
+    static string Shown(string text, bool hidden) => hidden ? new string('●', new StringInfo(text).LengthInTextElements) : text;
+
+    // 欄の左はしからカーソルまでの幅（変換中なら、変換の中のカーソルまで）
+    static float CaretX(TextInputBuffer field, float size, bool hidden)
+    {
+        string composition = WindowsIme.CompositionText;
+        int cursor = Math.Clamp(WindowsIme.CompositionCursor, 0, composition.Length);
+        if (cursor > 0 && cursor < composition.Length && char.IsLowSurrogate(composition[cursor])) cursor--;
+        return FontManager.Measure(Shown(field.Text[..field.Caret], hidden) + composition[..cursor], size).X;
+    }
+
+    static float InputScroll(TextInputBuffer field, Rectangle inner, float size, bool hidden) =>
+        Math.Max(0f, CaretX(field, size, hidden) - inner.Width + 8f);
+
+    static void DrawInput(TextInputBuffer field, Rectangle area, Rectangle inner, float size, bool focused, bool hidden = false, string hint = "")
+    {
+        string composition = focused ? WindowsIme.CompositionText : "";
+        if (field.Text.Length == 0 && composition.Length == 0 && hint.Length > 0)
+            FontManager.Draw(hint, inner.X + 6, inner.Y, size - 2, Gui.MutedTextColor);
+        float scroll = focused ? InputScroll(field, inner, size, hidden) : 0f, x = inner.X - scroll;
+        // 押した所の、いちばん近い字の間へカーソルを動かす
+        if (focused && composition.Length == 0 && Gui.Clicked(area))
+            field.MoveToNearest(Screen.GetMousePosition().X - x, text => FontManager.Measure(Shown(text, hidden), size).X);
+        string before = Shown(field.Text[..field.Caret], hidden), after = Shown(field.Text[field.Caret..], hidden);
+        float beforeWidth = FontManager.Measure(before, size).X, compositionWidth = FontManager.Measure(composition, size).X;
+
+        Screen.BeginScissorMode((int)inner.X - 2, (int)area.Y + 2, (int)inner.Width + 6, (int)area.Height - 4);
+        FontManager.Draw(before, x, inner.Y, size, Gui.TextColor);
+        if (composition.Length > 0)
+        {
+            FontManager.Draw(composition, x + beforeWidth, inner.Y, size, Gui.SakuraColor);
+            SmoothShapes.Rectangle(new(x + beforeWidth, inner.Y + size * 1.3f, compositionWidth, 2), 0f, Gui.SakuraColor);
+        }
+        FontManager.Draw(after, x + beforeWidth + compositionWidth, inner.Y, size, Gui.TextColor);
+        if (focused && Raylib.GetTime() % 1 < 0.6)
+            SmoothShapes.Rectangle(new(x + CaretX(field, size, hidden), inner.Y + 3, 2, size * 1.15f), 0f, Gui.TextColor);
+        Screen.EndScissorMode();
+    }
+
     void Field(bool hidden, string hint = "")
     {
         Rectangle area = FieldArea(hidden);
@@ -43,17 +89,13 @@ internal sealed partial class RoomPanel
         if (focused) Gui.Glow(area, radius, Gui.AccentColor, 0.5f);
         SmoothShapes.Rectangle(area, radius, Gui.BoxColor);
         SmoothShapes.Border(area, radius, 1.5f, focused ? Gui.AccentColor : Gui.BorderColor);
-        if (Gui.Clicked(area)) secret = hidden;
-        const float size = 28;
-        float y = area.Y + (area.Height - size * 1.35f) / 2;
-        string text = hidden ? new string('●', field.Text.Length) : field.Text;
-        bool empty = text.Length == 0 && WindowsIme.CompositionText.Length == 0;
-        if (empty && hint.Length > 0) FontManager.Draw(hint, area.X + 34, y, size - 2, Gui.MutedTextColor);
-        if (focused) text += (hidden ? "" : WindowsIme.CompositionText) + (Raylib.GetTime() % 1 < 0.6 ? "│" : "");
-        // 長いときは、打っている右はしが見えるように、左をけずる
-        while (text.Length > 1 && FontManager.Measure(text, size).X > area.Width - 60)
-            text = text[StringInfo.GetNextTextElementLength(text)..];
-        FontManager.Draw(text, area.X + 28, y, size, Gui.TextColor);
+        if (Gui.Clicked(area) && !focused)
+        {
+            CommitIme();   // 変換中の字は、前の欄に入れてから移る
+            secret = hidden;
+            focused = true;
+        }
+        DrawInput(field, area, Inner(area), EntryTextSize, focused, hidden, hint);
     }
 
     // 2つに分かれた切り替え。右はまだ選べない
@@ -259,6 +301,7 @@ internal sealed partial class RoomPanel
         DrawMessage(490, 648, 940);
         if (Gui.Button(new(860, 724, 260, 60), "やめる（Esc）", 24)) { Back(); return; }
         if (!Gui.PrimaryButton(new(1140, 724, 310, 60), "曲を選ぶ", 28)) return;
+        CommitIme();
         if (connector?.DuelServer is not Uri server) { message = "この接続では1対1対戦は使えません"; return; }
         Duel = DuelRoom.FromPassphrase(server, password.Text);
         if (Duel == null) message = "合言葉は8文字以上必要です";

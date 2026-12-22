@@ -21,10 +21,14 @@ internal sealed partial class RoomPanel
 {
     // ルームにいる人（No：入った順の番号。Picker：曲を選べる人。Course：選んだ難易度。まだなら -1）
     sealed record RoomMember(int No, bool Host, bool Picker, bool Me, int Course, bool Ok, NamePlateConfig Plate);
+    // 席の AUTO（No：-1、-2…。Course：演奏に参加している難易度。まだなら -1）
+    sealed record RoomAuto(int No, BotLevel Level, int Course, string Name);
     // チャットの1つ（Notice：「入りました」などのお知らせ）
     sealed record ChatLine(bool Notice, bool Me, string Name, List<string> Lines);
 
     RoomMember[] members = [];
+    RoomAuto[] autos = [];
+    int botSlot = -1;                                    // AUTO の上手さを選んでいる空きの席（選んでいなければ -1）
     readonly Dictionary<int, double> joinedAt = new();   // 入ってきたときの動き用（番号 → 画面に出た時刻）
     readonly List<ChatLine> chat = new();
     int lastChat;                                        // 受け取ったチャットの、いちばん新しい番号
@@ -44,6 +48,8 @@ internal sealed partial class RoomPanel
     void ResetRoom()
     {
         members = [];
+        autos = [];
+        botSlot = -1;
         joinedAt.Clear();
         chat.Clear();
         lastChat = 0;
@@ -78,7 +84,8 @@ internal sealed partial class RoomPanel
                 int.TryParse(p[3], out int course) ? course : -1, p[4] == "1", plate);
         }).ToArray();
         if (known && !could && CanPick) message = "あなたが選曲担当になりました！";
-        foreach (var member in members) joinedAt.TryAdd(member.No, Raylib.GetTime());
+        autos = ReadAutos(lines);
+        foreach (int no in members.Select(m => m.No).Concat(autos.Select(a => a.No))) joinedAt.TryAdd(no, Raylib.GetTime());
 
         foreach (var p in lines)
         {
@@ -88,6 +95,12 @@ internal sealed partial class RoomPanel
             if (chat.Count > 60) chat.RemoveAt(0);
         }
     }
+
+    // status の行から、席の AUTO を読む（RoomCore の AutoLines）
+    static RoomAuto[] ReadAutos(IEnumerable<string[]> lines) => lines.Where(p => p.Length == 3 && p[0] == "A")
+        .Select(p => (Numbers: p[1].Split(' ').Select(n => int.TryParse(n, out int value) ? value : 0).ToArray(), Name: p[2]))
+        .Where(a => a.Numbers.Length == 3)
+        .Select(a => new RoomAuto(a.Numbers[0], (BotLevel)Math.Clamp(a.Numbers[1], 0, 3), a.Numbers[2], a.Name)).ToArray();
 
     // 幅に入るように折り返す（絵文字・濁点の途中では切らない）
     static List<string> Wrap(string text, float size, float width)
@@ -114,7 +127,7 @@ internal sealed partial class RoomPanel
     {
         if (!chatting || !Open || !Member) return;
         Rectangle field = ChatField(ChatArea);
-        if (!TypeInto(chatInput, RoomCore.ChatLimit, field, new(field.X + 24, field.Y + 14))) return;
+        if (!TypeInto(chatInput, RoomCore.ChatLimit, field, ChatInner(field), 24)) return;
         string text = chatInput.Text.Trim();
         // 上限は、サーバーでは「文字コードの数」で数える（絵文字は1つで2つ以上になる）
         if (text.Length > RoomCore.ChatLimit) { message = $"チャットは {RoomCore.ChatLimit} 文字までです（絵文字は2文字以上に数えます）"; return; }
@@ -127,6 +140,7 @@ internal sealed partial class RoomPanel
     // チャットの場所：曲が決まる前は右の列、準備中は右下に重ねて開く
     static readonly Rectangle ChatColumn = new(1290, 176, 566, 856), ChatPopup = new(1254, 470, 602, 570);
     Rectangle ChatArea => matchState is "gathering" or "playing" ? ChatPopup : ChatColumn;
+    static Rectangle ChatInner(Rectangle field) => new(field.X + 24, field.Y + 15, field.Width - 48, 32);
     static Rectangle ChatField(Rectangle area) => new(area.X + 30, area.Y + area.Height - 82, area.Width - 60, 56);
 
     void DrawChat(Rectangle area, bool popup)
@@ -167,14 +181,7 @@ internal sealed partial class RoomPanel
 
         SmoothShapes.Rectangle(field, 28, Gui.BoxColor);
         SmoothShapes.Border(field, 28, chatting ? 2f : 1.5f, chatting ? Gui.AccentColor : Gui.BorderColor);
-        if (chatting)
-        {
-            // 長いときは、打っている右はしが見えるように、左をけずる
-            string text = chatInput.Text + WindowsIme.CompositionText + "│";
-            while (text.Length > 1 && FontManager.Measure(text, 24).X > field.Width - 48)
-                text = text[StringInfo.GetNextTextElementLength(text)..];
-            FontManager.Draw(text, field.X + 24, field.Y + 15, 24, Gui.TextColor);
-        }
+        if (chatting) DrawInput(chatInput, field, ChatInner(field), 24, true);
         else FontManager.Draw("メッセージ（Enter で送信）", field.X + 24, field.Y + 16, 22, Gui.MutedTextColor);
         if (Gui.Clicked(field)) chatting = true;
     }
@@ -464,11 +471,8 @@ internal sealed partial class RoomPanel
         {
             Rectangle slot = new(64 + i % 4 * 298, 676 + i / 4 * 176, 282, 160);
             if (i < members.Length) DrawSeat(slot, members[i]);
-            else
-            {
-                SmoothShapes.Border(slot, 26, 1.5f, Gui.BorderColor);
-                Gui.DrawCentered("空き", slot, 26, Gui.MutedTextColor);
-            }
+            else if (i - members.Length < autos.Length) DrawAutoSeat(slot, autos[i - members.Length]);
+            else DrawEmptySeat(slot, i);
         }
         DrawChat(ChatColumn, false);
     }
@@ -503,9 +507,9 @@ internal sealed partial class RoomPanel
     }
 
     // 人が入ってきたときの動き：下から上がってきて、少し行きすぎて戻る（0 → 1）
-    float JoinMotion(RoomMember member)
+    float JoinMotion(int no)
     {
-        float t = joinedAt.TryGetValue(member.No, out double at) ? (float)(Raylib.GetTime() - at) / JoinSeconds : 1f;
+        float t = joinedAt.TryGetValue(no, out double at) ? (float)(Raylib.GetTime() - at) / JoinSeconds : 1f;
         if (t >= 1f) return 1f;
         float u = t - 1f;
         return 1f + 2.7f * u * u * u + 1.7f * u * u;
@@ -519,10 +523,50 @@ internal sealed partial class RoomPanel
         return member.Host || member.Picker;
     }
 
+    // AUTO の1マス：ホストは「外す」を押せる
+    void DrawAutoSeat(Rectangle slot, RoomAuto auto)
+    {
+        slot.Y += 44f * (1f - JoinMotion(auto.No));
+        SmoothShapes.Rectangle(slot, 26, Gui.BoxColor);
+        SmoothShapes.Border(slot, 26, 1.5f, Gui.BorderColor);
+        NamePlate.Draw(PlayerDataStore.GuestSlot, 0, slot.X + 6, slot.Y + 22, 0.8f, 1f, new NamePlateConfig { Name = auto.Name });
+        Pill("AUTO", slot.X + 18, slot.Y + 106, 30, false);
+        if (client!.Host && Gui.Button(new(slot.X + 184, slot.Y + 100, 80, 42), "外す", 20)) RemoveAuto(auto.No);
+    }
+
+    // 空きの1マス：ホストは、押して AUTO を入れられる（12/22 たけらい「ここらへんでぼっとの追加できるようにしたい」）
+    void DrawEmptySeat(Rectangle slot, int index)
+    {
+        if (!client!.Host)
+        {
+            SmoothShapes.Border(slot, 26, 1.5f, Gui.BorderColor);
+            Gui.DrawCentered("空き", slot, 26, Gui.MutedTextColor);
+            return;
+        }
+        if (botSlot != index)
+        {
+            SmoothShapes.Border(slot, 26, 1.5f, Gui.BorderColor);
+            Gui.DrawCentered("空き", new(slot.X, slot.Y + 16, slot.Width, 50), 22, Gui.MutedTextColor);
+            if (Gui.Button(new(slot.X + 36, slot.Y + 76, 210, 54), "＋ AUTO を入れる", 21)) botSlot = index;
+            return;
+        }
+        SmoothShapes.Rectangle(slot, 26, Gui.BoxColor);
+        SmoothShapes.Border(slot, 26, 2f, Gui.AccentColor);
+        Gui.DrawCentered("AUTO の上手さ", new(slot.X, slot.Y + 6, slot.Width, 34), 19, Gui.SubTextColor);
+        for (int i = 0; i < BotLevels.Length; i++)
+        {
+            if (!Gui.Button(new(slot.X + 14 + i % 2 * 130, slot.Y + 44 + i / 2 * 54, 124, 46), BotSkill.Name(BotLevels[i]), 20)) continue;
+            AddAuto(BotLevels[i]);
+            botSlot = -1;
+            return;
+        }
+        if (Gui.Clicked(new(0, 0, 1920, 1080)) && !Gui.IsMouseOver(slot)) botSlot = -1;   // 外を押したら閉じる
+    }
+
     // プレイヤーの1マス：ネームプレートと、ホスト・選曲担当の札
     void DrawSeat(Rectangle slot, RoomMember member)
     {
-        slot.Y += 44f * (1f - JoinMotion(member));
+        slot.Y += 44f * (1f - JoinMotion(member.No));
         // ホストは、カードを押してその人を選曲担当にできる（自分のカードなら取り戻す）
         bool canGive = client!.Host && !member.Picker && !offering, hover = canGive && Gui.IsMouseOver(slot);
         if (canGive && Gui.Clicked(slot)) SetPicker(member.No);
@@ -545,8 +589,9 @@ internal sealed partial class RoomPanel
     }
 
     // 準備の画面の1行：ネームプレート・選んだ難易度（スキンの札）・準備のようす
-    //   member は、AUTO のとき null。ホスト・選曲担当の札は、右はしの準備のようすの上に出す
-    void DrawReady(int index, RoomMember? member, NamePlateConfig plate, int course, bool ok)
+    //   member は、AUTO のとき null（auto に番号）。ホストは、準備OKを押すまで AUTO を外せる。
+    //   ホスト・選曲担当の札は、右はしの準備のようすの上に出す
+    void DrawReady(int index, RoomMember? member, NamePlateConfig plate, int course, bool ok, int auto = 0)
     {
         bool me = member?.Me == true;
         Rectangle area = new(260 + index % 2 * 708, 470 + index / 2 * 92, 692, 82);
@@ -556,6 +601,13 @@ internal sealed partial class RoomPanel
         NamePlate.Draw(PlayerDataStore.GuestSlot, 0, area.X + 14, area.Y + 7, 0.85f, 1f, plate);
         bool roles = member != null && Roles(member, area.X + 494, area.Y + 8, 26);
         float stateY = roles ? area.Y + 32 : area.Y, stateHeight = roles ? 48 : area.Height;
+        bool removable = auto != 0 && client!.Host && !readyOk;
+        if (removable && Gui.Button(new(area.X + 536, area.Y + 19, 90, 44), "外す", 21)) RemoveAuto(auto);
+        if (course < 0 && auto != 0)
+        {
+            Gui.DrawCentered("ホストと同じ難易度", new(area.X + 306, area.Y, 220, area.Height), 21, Gui.MutedTextColor);
+            return;
+        }
         if (course < 0)
         {
             Gui.DrawCentered("曲・難易度を選んでいます…", new(area.X + 316, stateY, 362, stateHeight), 23, Gui.MutedTextColor);
@@ -563,6 +615,7 @@ internal sealed partial class RoomPanel
         }
         if (boxSong != null) SongSelectScene.DrawChip((CourseType)course, LevelOf(course), new(area.X + 330, area.Y + 7, 139, 68), 1f);
         else Gui.DrawCentered(Chart.GetCourseName((CourseType)course), new(area.X + 330, area.Y, 139, area.Height), 24, SongSelectScene.CourseColor((CourseType)course));
+        if (removable) return;
         Gui.DrawCentered(ok ? "準備OK！" : "準備中…", new(area.X + 484, stateY, 194, stateHeight), 28, ok ? UiTheme.P.Success : Gui.SubTextColor);
     }
 
@@ -579,20 +632,19 @@ internal sealed partial class RoomPanel
         if (playing)
         {
             DrawCourses(960, 400);
-            Gui.DrawCentered(matchMe ? "まもなく始まります！" : "演奏中です。終わるまで待ってください", new(260, 580, 1400, 70), 42, Gui.TextColor);
+            Gui.DrawCentered(matchMe && returned != matchId ? "まもなく始まります！" : "演奏中です。終わるまで待ってください", new(260, 580, 1400, 70), 42, Gui.TextColor);
             DrawChatBar(new(460, 972, 1000, 60));
             return;
         }
 
         // 曲名の下の段：選ぶ前は、この曲の難易度。選んだあとは、ホストだけ AUTO を入れるボタン
-        var autos = players.Where(p => p[3] == "1").ToArray();
         if (readyCourse < 0) DrawCourses(960, 372);
-        else if (room.Host && !readyOk && members.Length + autos.Length < roomMax) DrawAddBot(room);
+        else if (room.Host && !readyOk && members.Length + autos.Length < roomMax) DrawAddBot();
 
         int index = 0;
         foreach (var member in members.Take(roomMax)) DrawReady(index++, member, member.Plate, member.Course, member.Ok);
-        foreach (var p in autos.Take(roomMax - index))
-            DrawReady(index++, null, new NamePlateConfig { Name = p[0] }, int.TryParse(p[1], out int c) ? c : 0, p[2] == "1");
+        foreach (var auto in autos.Take(roomMax - index))
+            DrawReady(index++, null, new NamePlateConfig { Name = auto.Name }, auto.Course, auto.Course >= 0, auto.No);
 
         // 次にすること
         Rectangle prompt = new(610, 854, 700, 74);
@@ -620,6 +672,8 @@ internal sealed partial class RoomPanel
         // 準備OKのまま選曲に行くと、選んでいる間に始まってしまうので、取り消すまで出さない
         if (CanPick && !readyOk && Small("曲を変える")) { Open = false; return; }
         if (room.Host && !CanPick && !readyOk && Small("選曲を自分に戻す") && members.FirstOrDefault(m => m.Me) is { } mine) SetPicker(mine.No);
+        // 準備をやめて、曲を選ぶ前の画面へ（12/22 たけらい「この状態から戻れない」）
+        if ((CanPick || room.Host) && !readyOk && Small("準備をやめる")) CancelMatch();
         if (readyCourse >= 0 && Small("難易度を変える")) { Reselect(); return; }
         // 受け取れない人などがいても始められるように（ホストだけ）
         if (room.Host && readyOk && members.Any(m => !m.Ok) && Small("待たずに始める"))
@@ -636,26 +690,11 @@ internal sealed partial class RoomPanel
         return Gui.PrimaryButton(area, text, 36);
     }
 
-    // AUTO を入れる（ホストだけ）。難易度はホストと同じ
-    void DrawAddBot(RoomClient room)
+    // AUTO を入れる（ホストだけ）。難易度はホストと同じ。入れた AUTO は席に残る
+    void DrawAddBot()
     {
         FontManager.Draw("AUTO を入れる", 540, 398, 24, Gui.SubTextColor);
         for (int i = 0; i < BotLevels.Length; i++)
-        {
-            BotLevel level = BotLevels[i];
-            if (!Gui.Button(new(740 + i * 162, 386, 150, 52), BotSkill.Name(level)) || songPath == null || Busy) continue;
-            string id = matchId, path = songPath;
-            int course = readyCourse, number = (botsFor == id ? bots?.Count ?? 0 : 0) + 1;
-            string name = number == 1 ? $"AUTO（{BotSkill.Name(level)}）" : $"AUTO{number}（{BotSkill.Name(level)}）";
-            Run(async () =>
-            {
-                var chart = TjaParser.Load(path);
-                var target = chart.Courses.First(c => (int)c.Type == course);
-                var random = new Random();
-                var plan = MatchBot.Plan(target, level, BotSkill.Pick(level, random), random);
-                string key = await room.AddBot(id, course, name);
-                return () => { Bots(id).Add(key, plan); next = 0; message = ""; };
-            });
-        }
+            if (Gui.Button(new(740 + i * 162, 386, 150, 52), BotSkill.Name(BotLevels[i]))) AddAuto(BotLevels[i]);
     }
 }

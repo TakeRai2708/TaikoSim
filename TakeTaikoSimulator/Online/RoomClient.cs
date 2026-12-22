@@ -115,6 +115,8 @@ internal sealed class RoomClient
     // ===== みんなで演奏（12/16 A） =====
     // 選曲担当：配布中の曲（digest）で準備を始める。答えは演奏の ID
     public Task<string> StartMatch(string digest) => Text("match", Id, token, digest);
+    // 選曲担当・ホスト：準備をやめて、曲を選ぶ前に戻す（12/22）
+    public Task CancelMatch(string match) => Text("cancel", Id, token, match);
     // 参加：難易度（0〜4）と名前（16文字まで。タブ・改行は消す）
     public Task Ready(string match, int course, string name) => Text("ready", Id, token, $"{match}\t{course}\t{CleanName(name)}");
     // 準備OK・取り消し。ルームの全員が準備OKになったら始まる（12/17）
@@ -124,8 +126,12 @@ internal sealed class RoomClient
     public Task<string> Report(string match, bool done, MatchStats stats, MatchDetail? detail = null) =>
         Text("report", Id, token, $"{match} {(done ? 1 : 0)} {stats} {detail ?? MatchDetail.Empty}");
     public Task Drop(string match) => Text("drop", Id, token, match);
-    // ホスト：AUTO を入れる（答えは AUTO の番号）・AUTO の成績を送る（答えは「状態 開始までのミリ秒」）（12/17）
-    public Task<string> AddBot(string match, int course, string name) => Text("bot", Id, token, $"{match}\t{course}\t{CleanName(name)}");
+    // ホスト：席に AUTO を入れる（答えは AUTO の番号）・外す（12/22）
+    public async Task<int> AddAuto(int level, string name) =>
+        int.TryParse(await Text("auto", Id, token, $"{level}\t{CleanName(name)}"), out int no) ? no : throw new InvalidDataException();
+    public Task RemoveAuto(int no) => Text("unauto", Id, token, no.ToString());
+    // ホスト：席の AUTO を演奏に参加させる（答えは BotReport で使う名前）・AUTO の成績を送る（答えは「状態 開始までのミリ秒」）（12/17）
+    public Task<string> AddBot(string match, int course, int no) => Text("bot", Id, token, $"{match}\t{course}\t{no}");
     public Task<string> BotReport(string match, string bot, bool done, MatchStats stats, MatchDetail? detail = null) =>
         Text("botreport", Id, token, $"{match} {bot} {(done ? 1 : 0)} {stats} {detail ?? MatchDetail.Empty}");
 

@@ -11,10 +11,12 @@ namespace TakeTaikoSimulator.Online;
 // 要求は (op, arg, key, value) の4つの文字列。答えは状態コード（HTTP と同じ番号）と中身のバイト列。
 //   list / create / join / invite / status / download / leave：ルームと曲の配布（12/16 以前と同じ）
 //   match / ready / go / report / drop：みんなで演奏（12/16 A）
+//   cancel：準備をやめて、曲を選ぶ前に戻す（選曲担当かホスト。12/22）
 //   ok：準備OK・取り消し（12/17）。ルームの全員が準備OKになったら、go がなくても始まる
 //   plate：ルームの画面に出すネームプレート（12/22）／ chat：チャット（12/22）
 //   pick / rotate：選曲担当を決める・1曲ごとに交代（どちらもホストだけ。12/22）。曲の配布と match は選曲担当だけ
-//   bot / botreport：みんなで演奏に AUTO を入れる（12/17。AUTO の演奏はホストの PC が計算して送る）
+//   auto / unauto：ルームの席に AUTO を入れる・外す（どちらもホストだけ。12/22）。曲が終わっても残る
+//   bot / botreport：席の AUTO を演奏に参加させる・その成績を送る（12/17。AUTO の演奏はホストの PC が計算して送る）
 internal sealed class RoomCore
 {
     public const int SongLimit = 34 * 1024 * 1024;
@@ -54,7 +56,24 @@ internal sealed class RoomCore
         public readonly Dictionary<string, int> Order = new();
         // チャット（新しい ChatKeep 個だけ残す。Key が空なら「入りました」などのお知らせ）
         public readonly List<(int No, string Key, string Name, string Text)> Chat = new();
-        int lastMember, lastChat;
+        // 席に入れた AUTO（番号は -1、-2…で、外しても使い回さない。Level は BotLevel の番号）
+        public readonly List<(int No, int Level, string Name)> Autos = new();
+        int lastMember, lastChat, lastAuto;
+
+        public int AddAuto(int level, string name)
+        {
+            Autos.Add((--lastAuto, level, name));
+            Say("", "", name + " を入れました");
+            return lastAuto;
+        }
+
+        public void DropAuto(int index, string how)
+        {
+            var auto = Autos[index];
+            Autos.RemoveAt(index);
+            if (Match is { State: "gathering" } m) m.Players.Remove(BotPrefix + auto.No);
+            Say("", "", auto.Name + how);
+        }
 
         public void Enter(string token, long now)
         {
@@ -100,8 +119,11 @@ internal sealed class RoomCore
         public byte[]? Song;
         public string Digest = "", Info = "";
         public Match? Match;
+        // 準備中・演奏中か（この間は、AUTO は席をゆずらない）
+        public bool Busy => Match?.State is "gathering" or "playing";
         // 一覧の1行：ID 人数 入れる人数 ようす（0 曲を選んでいる・1 準備中・2 演奏中） ルーム名
-        public string Summary => $"{Id} {Members.Count} {Max} {Match?.State switch { "gathering" => 1, "playing" => 2, _ => 0 }} {Name}";
+        //   人数は、入れるかどうかの目安なので、席をゆずれる AUTO は数えない
+        public string Summary => $"{Id} {(Busy ? Seats(this) : Members.Count)} {Max} {Match?.State switch { "gathering" => 1, "playing" => 2, _ => 0 }} {Name}";
         public string Session(string key) => $"{Id}\n{key}\n{Name}\n{Mode}";
     }
 
@@ -110,7 +132,6 @@ internal sealed class RoomCore
         public readonly string Id = Token(), Digest = digest;
         public string State = "gathering";   // gathering（難易度を選んで待つ）→ playing → finished
         public long Start = long.MaxValue;
-        public int Bots;       // 入れた AUTO の数（番号に使う）
         public bool Rotated;   // 終わったあとの選曲担当の交代が済んだか
         public readonly Dictionary<string, Player> Players = new();
     }
@@ -121,15 +142,14 @@ internal sealed class RoomCore
         public readonly int Course = course;
         public long Seen = now;
         public string Stats = "0 0 0 0 0 0", Detail = MatchDetail.Empty.ToString();
-        public int No;         // ルームに入った順の番号（抜けても変わらない）。AUTO は -1、-2…
+        public int No;         // ルームに入った順の番号（抜けても変わらない）。AUTO は席の番号（-1、-2…）
         public bool Done, Dropped, Ok;
     }
 
     const string BotPrefix = "bot";
 
-    // 使っている席の数（準備中の AUTO も1席。人の席が AUTO で埋まって、参加できない人が出ないように）
-    static int Seats(Room room) => room.Members.Count
-        + (room.Match is { State: "gathering" } m ? m.Players.Keys.Count(k => k.StartsWith(BotPrefix)) : 0);
+    // 使っている席の数（AUTO も1席）
+    static int Seats(Room room) => room.Members.Count + room.Autos.Count;
 
     static void Begin(Match match, long now)
     {
@@ -173,7 +193,9 @@ internal sealed class RoomCore
         foreach (var player in match.Players.Values)
             if (!player.Done && now >= match.Start && now - player.Seen > PlayerTimeoutMs)
                 player.Done = player.Dropped = true;
-        if (match.Players.Values.All(p => p.Done)) match.State = "finished";
+        // 人が全員、途中でやめたか切断なら、AUTO の演奏は待たない
+        if (match.Players.Values.All(p => p.Done)
+            || match.Players.All(p => p.Key.StartsWith(BotPrefix) || p.Value.Dropped)) match.State = "finished";
     }
 
     public Reply Handle(string op, string arg, string key, string value)
@@ -207,13 +229,16 @@ internal sealed class RoomCore
         if (!rooms.TryGetValue(arg, out var room)) return Reply.NotFound;
         if (op == "join")
         {
-            if (Seats(room) >= room.Max) return Reply.Conflict;
+            // AUTO で満員なら、最後に入れた AUTO が席をゆずる（12/22 たけらい「A」。準備中・演奏中は抜けない）
+            bool full = Seats(room) >= room.Max;
+            if (full && (room.Autos.Count == 0 || room.Busy)) return Reply.Conflict;
             if (room.Mode == "invite")
             {
                 if (room.Invite.Length == 0 || !Same(room.Invite, value)) return Reply.Unauthorized;
                 room.Invite = "";
             }
             if (room.Mode == "password" && !Same(room.Password, value)) return Reply.Unauthorized;
+            if (full) room.DropAuto(room.Autos.Count - 1, " が席をゆずりました");
             string token = Token();
             room.Enter(token, now);
             return Reply.Text(room.Session(token));
@@ -228,7 +253,7 @@ internal sealed class RoomCore
                 return Reply.Text(room.Id + "." + room.Invite);
             case "status":
                 StartIfReady(room, now);   // 準備中の人が抜けて、残りの全員が準備OKのときもここで始まる
-                return Reply.Text($"{room.Members.Count}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}{ChatLines(room, key, value)}\nR\t{(room.Rotate ? 1 : 0)}\t{room.Max}");
+                return Reply.Text($"{Seats(room)}\n{room.Digest}\n{room.Info}\n{MatchLine(room, key)}{PlayerLines(room)}{MemberLines(room, key)}{AutoLines(room)}{ChatLines(room, key, value)}\nR\t{(room.Rotate ? 1 : 0)}\t{room.Max}");
             case "plate":
             {
                 var parts = value.Split('\t');
@@ -276,6 +301,13 @@ internal sealed class RoomCore
                 if (room.Match is { State: "playing" }) return Reply.Conflict;
                 room.Match = new Match(room.Digest);
                 return Reply.Text(room.Match.Id);
+            case "cancel" when host || key == room.Picker:
+                if (room.Match is { State: "gathering" } preparing && preparing.Id == value)
+                {
+                    room.Match = null;
+                    room.Say("", "", "準備をやめました");
+                }
+                return Reply.Ok;
             case "ready":
                 return Ready(room, key, value, now);
             case "ok":
@@ -285,6 +317,23 @@ internal sealed class RoomCore
                     || waiting.Id != parts[0] || !waiting.Players.TryGetValue(key, out var me)) return Reply.BadRequest;
                 me.Ok = parts[1] == "1";
                 StartIfReady(room, now);
+                return Reply.Ok;
+            }
+            case "auto" when host:
+            {
+                // 「上手さの番号（0〜3）〈タブ〉名前」。答えは AUTO の番号
+                var parts = value.Split('\t');
+                if (parts.Length != 2 || !int.TryParse(parts[0], out int level) || level is < 0 or > 3
+                    || parts[1].Trim().Length is < 1 or > 16 || parts[1].Any(char.IsControl)) return Reply.BadRequest;
+                if (Seats(room) >= room.Max || room.Match is { State: "playing" }) return Reply.Conflict;
+                return Reply.Text(room.AddAuto(level, parts[1].Trim()).ToString());
+            }
+            case "unauto" when host:
+            {
+                if (!int.TryParse(value, out int no)) return Reply.BadRequest;
+                if (room.Match is { State: "playing" }) return Reply.Conflict;
+                int index = room.Autos.FindIndex(a => a.No == no);
+                if (index >= 0) room.DropAuto(index, " を外しました");
                 return Reply.Ok;
             }
             case "bot" when host:
@@ -333,6 +382,14 @@ internal sealed class RoomCore
         return $"\nM\t{room.Order[k]}\t{(k == room.Host ? "H" : "")}{(k == room.Picker ? "P" : "")}{(k == key ? "Y" : "")}\t{player?.Course ?? -1}\t{(player?.Ok == true ? 1 : 0)}\t{plate}";
     }));
 
+    // 席の AUTO（12/22）：「A〈タブ〉番号 上手さ 難易度（まだ参加していなければ -1）〈タブ〉名前」（区切りは2こ。R の行とは頭の字で見分ける）
+    static string AutoLines(Room room) => string.Concat(room.Autos.Select(a =>
+    {
+        Player? player = null;
+        if (room.Match is { State: "gathering" } m) m.Players.TryGetValue(BotPrefix + a.No, out player);
+        return $"\nA\t{a.No} {a.Level} {player?.Course ?? -1}\t{a.Name}";
+    }));
+
     // チャット（まだ受け取っていないものだけ。12/22）：「C〈タブ〉番号〈タブ〉印（Y＝自分・S＝お知らせ）〈タブ〉名前〈タブ〉文」
     static string ChatLines(Room room, string key, string since)
     {
@@ -354,17 +411,17 @@ internal sealed class RoomCore
         return Reply.Ok;
     }
 
-    // AUTO を入れる（ホストだけ）：「ID〈タブ〉難易度〈タブ〉名前」。答えは AUTO の番号（botreport で使う）
+    // 席の AUTO を、この演奏に参加させる（ホストだけ）：「ID〈タブ〉難易度〈タブ〉AUTO の番号」。答えは botreport で使う名前
+    //   もう参加しているときは、難易度を入れ替える
     static Reply AddBot(Room room, string value, long now)
     {
         var parts = value.Split('\t');
         if (parts.Length != 3 || room.Match is not { State: "gathering" } match || match.Id != parts[0]
-            || !int.TryParse(parts[1], out int course) || course is < 0 or > 4) return Reply.BadRequest;
-        string name = parts[2].Trim();
-        if (name.Length is < 1 or > 16 || name.Any(char.IsControl)) return Reply.BadRequest;
-        if (Seats(room) >= room.Max) return Reply.Conflict;
-        string bot = BotPrefix + Token();
-        match.Players[bot] = new Player(name, course, now) { Ok = true, No = -++match.Bots };
+            || !int.TryParse(parts[1], out int course) || course is < 0 or > 4 || !int.TryParse(parts[2], out int no)) return Reply.BadRequest;
+        int index = room.Autos.FindIndex(a => a.No == no);
+        if (index < 0) return Reply.BadRequest;
+        string bot = BotPrefix + no;
+        match.Players[bot] = new Player(room.Autos[index].Name, course, now) { Ok = true, No = no };
         return Reply.Text(bot);
     }
 

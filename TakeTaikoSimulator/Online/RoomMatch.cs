@@ -50,7 +50,9 @@ internal sealed class RoomMatch : IOnlineMatch
     async Task Run()
     {
         long lastOk = Environment.TickCount64;
-        while (!closed)
+        // 途中でやめたときは、画面が先に閉じても（closed）、やめたことだけは必ず送る
+        //   （送らないと、ルームが「演奏中」のまま8秒、AUTO がいると曲が終わるまで戻らなかった。12/22）
+        while (!closed || leaving)
         {
             if (leaving)
             {

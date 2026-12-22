@@ -282,13 +282,15 @@ foreach (var (label, Client) in transports)
         string digest = (await a.Status()).Split('\n')[1];
         string match = await host.StartMatch(digest);
         await host.Ready(match, 3, "ホスト");
-        await Denied(a.AddBot(match, 3, "AUTO"), HttpStatusCode.BadRequest);   // AUTO を入れられるのはホストだけ
-        string bot = await host.AddBot(match, 3, "AUTO（上級者）");
+        await Denied(a.AddBot(match, 3, -1), HttpStatusCode.BadRequest);   // AUTO を入れられるのはホストだけ
+        await Denied(a.AddAuto(0, "AUTO"), HttpStatusCode.BadRequest);
+        int first = await host.AddAuto(0, "AUTO（上級者）");
+        string bot = await host.AddBot(match, 3, first);
         Check(bot.StartsWith("bot"));
         await Denied(a.BotReport(match, bot, false, default), HttpStatusCode.BadRequest);   // AUTO の成績を送れるのもホストだけ
         // 8人まで（人2人 + AUTO 6人）。人の席は AUTO で埋まらない
-        for (int i = 2; i <= 6; i++) await host.AddBot(match, 1, $"AUTO{i}");
-        await Denied(host.AddBot(match, 1, "AUTO7"), HttpStatusCode.Conflict);
+        for (int i = 2; i <= 6; i++) await host.AddBot(match, 1, await host.AddAuto(3, $"AUTO{i}"));
+        await Denied(host.AddAuto(3, "AUTO7"), HttpStatusCode.Conflict);
         await Denied(Client().Enter(false, host.Id, "", ""), HttpStatusCode.Conflict);
         await a.Ready(match, 3, "エー");
         Check((await a.Status()).Split('\n')[3] == $"{match} gathering 8 1");
@@ -315,6 +317,7 @@ foreach (var (label, Client) in transports)
     }
     finally { root.Delete(true); }
     await host.Leave();
+    await SeatAutos(label, Client);
     Console.WriteLine($"PASS: {label} auto: host only, 8 players, timeline, report, ranking, silent bot drop");
 }
 
@@ -386,3 +389,57 @@ foreach (var (label, Client) in transports)
 
 // 仮のネットワークでも、ホストの役目を止めたら答えは返らない（ホストの PC がゲームを閉じたとき）
 packetHost.Stop();
+
+// ===== 12/22：席の AUTO（曲が終わっても残る・満員なら席をゆずる）・準備をやめる・人が全員やめたら終わり =====
+static async Task SeatAutos(string label, Func<RoomClient> make)
+{
+    static string[] Autos(string status) => status.Split('\n').Where(l => l.StartsWith("A\t")).ToArray();
+    static string Line(string status, int index) => status.Split('\n')[index];
+    var host = make();
+    await host.Enter(true, "席の AUTO", "public", "", 3);
+    int one = await host.AddAuto(0, "AUTO（上級者）"), two = await host.AddAuto(3, "AUTO2（初心者）");
+    string status = await host.Status();
+    Check(Autos(status).SequenceEqual([$"A\t{one} 0 -1\tAUTO（上級者）", $"A\t{two} 3 -1\tAUTO2（初心者）"]) && Line(status, 0) == "3");
+    await Denied(host.AddAuto(1, "AUTO3"), HttpStatusCode.Conflict);
+    // 満員でも、AUTO が最後の1人ゆずる
+    var guest = make();
+    await guest.Enter(false, host.Id, "", "");
+    Check(Autos(await guest.Status()).Length == 1);
+    await Denied(guest.RemoveAuto(one), HttpStatusCode.BadRequest);
+
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        string tja = Path.Combine(root.FullName, "seat.tja");
+        File.WriteAllText(tja, "TITLE:Seat\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
+        File.WriteAllBytes(Path.Combine(root.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
+        await host.Upload(SharedSong.Pack(tja, "テスト"));
+        string digest = Line(await host.Status(), 1);
+        // 準備中は、ゆずらない。準備をやめると、曲を選ぶ前に戻る
+        string match = await host.StartMatch(digest);
+        await Denied(make().Enter(false, host.Id, "", ""), HttpStatusCode.Conflict);
+        await Denied(guest.CancelMatch(match), HttpStatusCode.BadRequest);
+        await host.CancelMatch(match);
+        Check(Line(await host.Status(), 3) == "" && Autos(await host.Status()).Length == 1);
+
+        // AUTO がまだ演奏していても、人が全員やめたら終わる。席の AUTO は残る
+        match = await host.StartMatch(digest);
+        await host.Ready(match, 3, "ホスト");
+        await guest.Ready(match, 1, "ゲスト");
+        await host.AddBot(match, 3, one);
+        Check(Autos(await host.Status()).Single() == $"A\t{one} 0 3\tAUTO（上級者）");
+        await host.Ok(match, true);
+        await guest.Ok(match, true);
+        Check(Line(await host.Status(), 3) == $"{match} playing 3 1");
+        await Denied(host.RemoveAuto(one), HttpStatusCode.Conflict);
+        await host.Drop(match);
+        Check(Line(await host.Status(), 3).Contains("playing"));
+        await guest.Drop(match);
+        Check(Line(await host.Status(), 3) == $"{match} finished 3 1" && Autos(await host.Status()).Length == 1);
+        await host.RemoveAuto(one);
+        Check(Autos(await host.Status()).Length == 0);
+    }
+    finally { root.Delete(true); }
+    await host.Leave();
+    Console.WriteLine($"PASS: {label} seat autos: stay, give way, cancel, all humans quit");
+}
