@@ -4,6 +4,9 @@
     // 新しい画面を作るときは、これを継承して Draw などを書く
     public abstract class Scene
     {
+        // オンラインの入口、選曲、演奏、結果で共通の設定を一時停止する。
+        public virtual bool IsOnline => false;
+
         // この画面で設定パネルを開けるか(演奏画面では false にする)
         public virtual bool CanOpenSettings => true;
 

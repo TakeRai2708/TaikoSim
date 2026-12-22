@@ -165,7 +165,7 @@ internal sealed partial class RoomPanel
         }
         if (m[0] != matchId) NewMatch(m[0]);
         (matchId, matchState, matchPlayers, matchMe) = (m[0], m[1], players, m[3] == "1");
-        if (matchState == "playing" && matchMe && launched != matchId && songPath != null && readyCourse >= 0)
+        if (!leaving && matchState == "playing" && matchMe && launched != matchId && songPath != null && readyCourse >= 0)
         {
             launched = matchId;
             if (botsFor == matchId) bots?.Start();
@@ -217,7 +217,11 @@ internal sealed partial class RoomPanel
         });
     }
 
-    void Run(Func<Task<Action>> work) => queued.Enqueue(work);
+    void Run(Func<Task<Action>> work)
+    {
+        // 退出要求を最後にする。通信待ちの間に別の操作が続かないようにする。
+        if (!leaving) queued.Enqueue(work);
+    }
 
     // 演奏画面に出す、みんなのネームプレート（ルームに入った順の番号ごと）
     public Dictionary<int, NamePlateConfig> Plates() => members.ToDictionary(m => m.No, m => m.Plate);
@@ -421,12 +425,21 @@ internal sealed partial class RoomPanel
         if (WindowsIme.IsComposing) return;           // 変換中の Esc は、変換の取り消し
         if (botSlot >= 0) { botSlot = -1; return; }   // AUTO の上手さを選んでいる間の Esc は、それを閉じるだけ
         if (chatting) { chatting = false; return; }   // チャットを打っている間の Esc は、チャットを閉じるだけ
-        if (Busy && !Member && page != Page.Home) return;
+        if (Member)
+        {
+            if (Open && !leaving) leaveHold.Begin(Raylib.GetTime(), byKey: true);
+            return;
+        }
+        if (Busy && page != Page.Home) return;
         if (page is Page.Join or Page.Create or Page.Match) Form(Page.Home);
-        else if (!Member) Open = false;
-        else if (matchState == "gathering" && readyCourse >= 0) Reselect();
+        else Open = false;
+    }
+
+    void RoomBack()
+    {
+        if (matchState == "gathering" && readyCourse >= 0) Reselect();
         else if (matchState == "gathering" && (CanPick || client!.Host)) CancelMatch();
-        else message = client!.Host ? "右上の「長押しで解散」を押し続けると、ルームを終了します" : "右上の「長押しで退出」を押し続けると、ルームを抜けます";
+        else message = client!.Host ? "Esc または右上のボタンを1.5秒長押しで解散します" : "Esc または右上のボタンを1.5秒長押しで退出します";
     }
 
     public void Exit()
@@ -451,6 +464,7 @@ internal sealed partial class RoomPanel
         {
             pending = null;
             if (working) offering = false;
+            if (working && leaving && queued.Count == 0) leaving = false; // 退出失敗時も再操作できる
             working = false;
             try { result.GetAwaiter().GetResult()(); }
             catch (HttpRequestException e)
@@ -480,7 +494,7 @@ internal sealed partial class RoomPanel
             catch (Exception) { message = "処理に失敗しました。譜面・音源・保存先を確認してください"; }
         }
         UpdateReceive();
-        UpdateMatchInput(keys);
+        UpdateMatchInput(keys && !leaving);
         // 通信の途中でも、打った文字や変換がなくならないように先に読む
         if (keys)
         {

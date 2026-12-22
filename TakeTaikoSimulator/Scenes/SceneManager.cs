@@ -12,6 +12,7 @@ namespace TakeTaikoSimulator.Scenes
     //   ・明るくしている間は、次の画面はもう動いている
     public static class SceneManager
     {
+        public static bool IsOnline => Current?.IsOnline == true || waiting?.IsOnline == true || next?.IsOnline == true;
         public static bool SkipTransitions => Configs.ConfigManager.Game.EnabledFast?.SkipTransitions == true;
 
         // 今の画面
@@ -49,7 +50,7 @@ namespace TakeTaikoSimulator.Scenes
         public static void ToPlayWithLoading(Scene scene, string title, string subtitle, float? wait = null, LoadingBoard? board = null)
         {
             if (scene is PlayScene { IsDan: false } or LocalPlayScene) PlayBackground.BeginPrepare();
-            if (SkipTransitions) ChangeScene(scene);
+            if (!scene.IsOnline && SkipTransitions) ChangeScene(scene);
             else SongLoading.Start(scene, title, subtitle, wait, board);
         }
         // 段位選択 → 段位の演奏：道場の絵の読み込み画面をはさむ（DanLoading）
@@ -80,7 +81,7 @@ namespace TakeTaikoSimulator.Scenes
         //   fadeIn ：次の画面をだんだん明るくする秒数(0 ならいきなり)
         public static void ChangeScene(Scene scene, float fadeOut = 0f, float hold = 0f, float fadeIn = 0f)
         {
-            if (SkipTransitions) fadeOut = hold = fadeIn = 0f;
+            if (!scene.IsOnline && SkipTransitions) fadeOut = hold = fadeIn = 0f;
             fadeOutSeconds = Math.Max(0f, fadeOut);
             holdSeconds = Math.Max(0f, hold);
             fadeInSeconds = Math.Max(0f, fadeIn);

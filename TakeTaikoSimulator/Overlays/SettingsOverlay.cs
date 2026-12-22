@@ -757,10 +757,18 @@ namespace TakeTaikoSimulator.Overlays
 
             GameConfig game = ActiveGame;
             game.ShowFps = CheckboxRow("FPS表示", game.ShowFps);
-            bool fast = CheckboxRow("ドパガキ仕様", game.DopagakiMode);
-            if (fast && !game.DopagakiMode) ShowingFastHelp = true;
-            game.DopagakiMode = fast;
-            if (fast) DrawFastOptions(game);
+            if (SceneManager.IsOnline)
+            {
+                DisabledRow("ドパガキ仕様", "オンライン中は無効");
+                NoteRow("オンラインを終了すると、元の設定に戻ります。");
+            }
+            else
+            {
+                bool fast = CheckboxRow("ドパガキ仕様", game.DopagakiMode);
+                if (fast && !game.DopagakiMode) ShowingFastHelp = true;
+                game.DopagakiMode = fast;
+                if (fast) DrawFastOptions(game);
+            }
             SubHeader("記録表示");
             game.RecordGroup = (RecordGroup)DropdownRow("recordGroup", "王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup);
             NoteRow("表示する獲得数の難易度です。曲ごとの記録は難易度別に保存します。");

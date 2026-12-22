@@ -109,6 +109,7 @@ namespace TakeTaikoSimulator.Scenes
         private int Rank => data.Stats.ScoreRank;          // -1 ならランク無し
         private float BalloonTime => IsClear ? ClearBalloonTime : FailBalloonTime;
 
+        public override bool IsOnline => Online != null;
         internal Online.IOnlineMatch? Online { get; init; }
 
         private readonly string retryPath;

@@ -18,6 +18,7 @@ internal sealed class OnlineScene : Scene
 
     // BGM は流さない（12/22 たけらい「オンラインはbgm無くてもいいかも」）
     public override string? MenuBgmFile => null;
+    public override bool IsOnline => true;
     public bool InRoom => panel.Member;
     public override bool CanOpenSettings => panel.AllowSettingsKey;
     public override bool IsWaitingKey => true;
@@ -103,6 +104,7 @@ internal sealed class OnlineScene : Scene
     public override void OnBack() => panel.Back();
     public override void Exit()
     {
+        panel.CancelLeaveHold();
         if (!away) panel.Exit();
     }
 

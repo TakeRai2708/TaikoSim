@@ -82,7 +82,7 @@ namespace TakeTaikoSimulator.Scenes
         internal Online.IOnlineMatch? Match { get; init; }
         private Online.IOnlineMatch? online;
         private bool sentResult;
-        private bool IsOnline => Room != null || Match != null;
+        public override bool IsOnline => Room != null || Match != null;
         // 対戦中の Esc：1回目で「もう一度で退出」と出し、2秒以内にもう一度押したら退出（12/16：押し間違いで相手の対戦まで終わらないように）
         private long escArmedUntil;
         private const long EscConfirmMs = 2000;

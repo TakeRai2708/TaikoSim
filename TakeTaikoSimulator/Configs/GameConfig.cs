@@ -164,7 +164,7 @@ namespace TakeTaikoSimulator.Configs
         public int LastKeySet { get; set; }
 
         [System.Text.Json.Serialization.JsonIgnore]
-        public FastOptions? EnabledFast => DopagakiMode ? Fast : null;
+        public FastOptions? EnabledFast => DopagakiMode && !Scenes.SceneManager.IsOnline ? Fast : null;
 
         // FPSを表示するか
         public bool ShowFps { get; set; } = true;

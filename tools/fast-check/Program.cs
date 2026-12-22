@@ -1,5 +1,7 @@
 // 本体の Release ビルド後に dotnet run --project tools/fast-check -c Release
 using TakeTaikoSimulator.Configs;
+using TakeTaikoSimulator.Online;
+using LeaveAction = TakeTaikoSimulator.Online.RoomLeaveHold.Action;
 using TakeTaikoSimulator.Charts;
 using TakeTaikoSimulator.Audio;
 using Raylib_cs;
@@ -94,6 +96,65 @@ try
 }
 finally { folder.Delete(true); }
 
+var leave = new RoomLeaveHold();
+leave.Begin(10, true);
+Check(leave.Update(10.75, true, true, false) == LeaveAction.None && leave.Progress == .5f, "Esc の進み具合");
+Check(leave.Update(11.499, true, false, false) == LeaveAction.Back && leave.Progress == 0, "短い Esc で戻る");
+foreach (bool key in new[] { true, false })
+{
+    leave.Begin(20, key);
+    Check(leave.Update(21.499, true, key, !key) == LeaveAction.None &&
+          leave.Update(21.5, true, key, !key) == LeaveAction.Leave &&
+          leave.Update(23, true, key, !key) == LeaveAction.None, $"1.5秒で一度だけ退出（Esc={key}）");
+    leave.Begin(24, key);
+    Check(leave.Update(25, false, key, !key) == LeaveAction.None &&
+          leave.Update(26, true, key, !key) == LeaveAction.None, "フォーカス喪失・設定表示で中断");
+}
+leave.Begin(30, false);
+Check(leave.Update(31, true, true, false) == LeaveAction.None &&
+      leave.Update(32, true, true, false) == LeaveAction.None, "ボタンから Esc へ長押しを持ち越さない");
+
+// ネットワーク接続や描画を開始せず、各画面で実際に使用するオンライン判定を確認する。
+var assembly = typeof(Scene).Assembly;
+var lobby = (Scene)Activator.CreateInstance(assembly.GetType("TakeTaikoSimulator.Scenes.OnlineScene")!)!;
+Check(lobby.IsOnline, "オンライン入口とルーム");
+var duel = Activator.CreateInstance(assembly.GetType("TakeTaikoSimulator.Scenes.DuelRoom")!,
+    new Uri("http://localhost/"), "test")!;
+var match = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+    assembly.GetType("TakeTaikoSimulator.Online.RoomMatch")!);
+void CheckOnline(Scene scene, string property, object context)
+{
+    Check(!scene.IsOnline, $"{scene.GetType().Name} 通常時");
+    scene.GetType().GetProperty(property, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+        .SetValue(scene, context);
+    Check(scene.IsOnline, $"{scene.GetType().Name} {property} オンライン時");
+}
+CheckOnline(new SongSelectScene(), "Sharing", lobby);
+CheckOnline(new SongSelectScene(), "Duel", duel);
+CheckOnline(new PlayScene(""), "Room", duel);
+CheckOnline(new PlayScene(""), "Match", match);
+CheckOnline(new ResultScene(new PlayResultData(), true, ""), "Online", match);
+
+var online = new Probe { Online = true };
+var beforeOnline = ConfigManager.Copy(game);
+SceneManager.ChangeScene(online);
+Check(SceneManager.IsOnline && game.EnabledFast == null, "オンライン予約時点から無効");
+SceneManager.ApplyChange();
+Check(game.EnabledFast == null && !SceneManager.SkipTransitions && ConfigManager.Same(beforeOnline, game),
+    "オンラインで全設定を停止して保存値を保持");
+SceneManager.ChangeScene(new Probe());
+Check(game.EnabledFast == null, "オンラインを離れる直前まで無効");
+SceneManager.ApplyChange();
+Check(game.EnabledFast == game.Fast && SceneManager.SkipTransitions && ConfigManager.Same(beforeOnline, game),
+    "通常画面で元の詳細設定に復帰");
+game.DopagakiMode = false;
+SceneManager.ChangeScene(online);
+SceneManager.ApplyChange();
+SceneManager.ChangeScene(new Probe());
+SceneManager.ApplyChange();
+Check(game.EnabledFast == null && !game.DopagakiMode, "元が OFF なら OFF のまま");
+game.DopagakiMode = true;
+
 var first = new Probe();
 SceneManager.Simple(first);
 Check(!SceneManager.IsBlocking && first.Entries == 0, "フェード省略、フレーム境界まで予約");
@@ -113,6 +174,8 @@ Check(SceneManager.IsBlocking && dan.Exits == 0, "OFF でフェード復帰");
 
 sealed class Probe : Scene
 {
+    public bool Online { get; init; }
+    public override bool IsOnline => Online;
     public int Entries, Exits;
     public override void Enter() => Entries++;
     public override void Exit() => Exits++;

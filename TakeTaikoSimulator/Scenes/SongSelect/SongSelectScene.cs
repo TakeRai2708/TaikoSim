@@ -196,6 +196,7 @@ namespace TakeTaikoSimulator.Scenes
         internal DuelRoom? Duel { get; init; }
         public override bool IsWaitingKey => searchFocused || join.Naming || options.IsTyping;
         public override bool CanOpenSettings => !join.Naming && !join.Busy;
+        public override bool IsOnline => Sharing != null || RoomSong != null || Duel != null;
         public bool InRoom => Sharing != null;
         // 設定を開いている間も、ルームの通信は続ける(曲が変わった・始まったときは、ルームの画面に戻る)
         public override void UpdateBehindSettings() => Sharing?.UpdatePicker(RoomSong?.Match);

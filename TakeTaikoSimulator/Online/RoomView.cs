@@ -38,10 +38,10 @@ internal sealed partial class RoomPanel
     int roomMax = RoomCore.MaxMembers;                   // このルームに入れる人数
     bool rotate;                                         // 選曲担当を1曲ごとに交代するか
     bool offering;                                       // 自分（選曲担当）が曲を配っている途中か
-    bool leaveHeld;                                      // 「長押しで解散」を押しているか
-    float leaveHold;
+    readonly RoomLeaveHold leaveHold = new();
+    bool leaving;
+    public void CancelLeaveHold() => leaveHold.Cancel();
 
-    const float LeaveSeconds = 0.8f;                     // 解散・退出の長押しの長さ
     const float JoinSeconds = 0.35f;                     // 人が入ってきたときの動きの長さ
     const float ChatTextSize = 25f, ChatWrap = 400f;     // チャットの字の大きさと、折り返す幅
 
@@ -54,8 +54,8 @@ internal sealed partial class RoomPanel
         chat.Clear();
         lastChat = 0;
         chatInput.Reset("");
-        chatting = showId = rotate = offering = leaveHeld = false;
-        leaveHold = 0f;
+        chatting = showId = rotate = offering = leaving = false;
+        leaveHold.Cancel();
         roomMax = RoomCore.MaxMembers;
     }
 
@@ -324,9 +324,10 @@ internal sealed partial class RoomPanel
         bool popup = match && chatting;
         // チャットの外を押したら、入力をやめる
         if (chatting && Gui.Clicked(new(0, 0, 1920, 1080)) && !Gui.IsMouseOver(ChatArea)) chatting = false;
-        if (popup) Gui.SetClip(new(-10, -10, 1, 1));
+        if (popup || leaving) Gui.SetClip(new(-10, -10, 1, 1));
         DrawHeader();
         // 画面を離れた・ルームを出たときは、その先を描かない
+        if (leaving) Gui.SetClip(new(-10, -10, 1, 1));
         if (Member && Open) { if (match) DrawMatch(); else DrawLobby(); }
         Gui.ResetClip();
         if (popup && Member && Open) DrawChat(ChatPopup, true);
@@ -372,21 +373,25 @@ internal sealed partial class RoomPanel
     // 長押しで解散・退出（まちがって押しても、すぐには終わらない）
     void DrawLeave(Rectangle area)
     {
-        string text = client!.Host ? "長押しで解散" : "長押しで退出";
-        if (Gui.Clicked(area)) { leaveHeld = true; message = $"「{text}」は、輪がいっぱいになるまで押し続けてください"; }
-        if (!Raylib.IsMouseButtonDown(MouseButton.Left) || !Gui.IsMouseOver(area)) leaveHeld = false;
-        leaveHold = leaveHeld ? leaveHold + Gui.FrameDt : 0f;
         bool hover = Gui.IsMouseOver(area);
+        string text = client!.Host
+            ? (hover ? "1.5秒長押しで解散" : "Esc 1.5秒で解散")
+            : (hover ? "1.5秒長押しで退出" : "Esc 1.5秒で退出");
+        bool allowed = Open && !leaving && !Game.IsSettingsOpen && !SceneManager.IsBlocking
+            && Raylib.IsWindowFocused() && !chatting && botSlot < 0 && !WindowsIme.IsComposing;
+        double now = Raylib.GetTime();
+        if (allowed && Gui.Clicked(area)) leaveHold.Begin(now, byKey: false);
+        var action = leaveHold.Update(now, allowed, Raylib.IsKeyDown(KeyConfig.BackKey),
+            Raylib.IsMouseButtonDown(MouseButton.Left) && hover);
+        if (action == RoomLeaveHold.Action.Back) RoomBack();
         SmoothShapes.Rectangle(area, 30, hover ? Gui.BoxHoverColor : Gui.BoxColor);
         SmoothShapes.Border(area, 30, 1.5f, hover ? Gui.AccentColor : Gui.BorderColor);
         Vector2 ring = new(area.X + 36, area.Y + area.Height / 2);
         SmoothShapes.Ring(ring, 13, 18, Gui.TrackColor);
-        float part = Math.Clamp(leaveHold / LeaveSeconds, 0f, 1f);
+        float part = leaveHold.Progress;
         if (part > 0f) Raylib.DrawRing(ring, 13, 18, -90f, -90f + 360f * part, 48, Gui.AccentColor);
-        Gui.DrawCentered(text, new(area.X + 58, area.Y, area.Width - 70, area.Height), 23, Gui.TextColor);
-        if (part < 1f) return;
-        leaveHeld = false;
-        leaveHold = 0f;
+        Gui.DrawCentered(text, new(area.X + 58, area.Y, area.Width - 70, area.Height), 20, Gui.TextColor);
+        if (action != RoomLeaveHold.Action.Leave) return;
         var room = client;
         Run(async () =>
         {
@@ -399,6 +404,7 @@ internal sealed partial class RoomPanel
                 if (connector.CanList) Refresh();
             };
         });
+        leaving = true;
     }
 
     // 曲が決まっていないとき：つぎの曲・プレイヤー・チャット
