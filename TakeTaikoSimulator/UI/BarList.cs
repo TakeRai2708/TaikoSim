@@ -188,6 +188,45 @@ namespace TakeTaikoSimulator.UI
             SmoothShapes.Rounded(frame, MenuDraw.Roundness(frame, 30), 12, MenuDraw.Fade(color, a));
         }
 
+        // ===== ジャンル（ボックス）を決めたときの枠 =====
+        //   12/23 本家（アーケード）の録画2本を1/60秒ずつ測った：パッと切り替わるのではなく、白と黄色をなめらかに行き来する。
+        //   はじめは枠も半分くらい透けて、だんだん透けなくなる。最後は白からゆっくり黄色に戻って、0.667〜0.75秒で消える
+        //   (決めてからの秒, 枠の濃さ, 白の混ざり具合)
+        private static readonly (float Time, float Alpha, float White)[] BoxFrameCurve =
+        {
+            (0f, 0.45f, 0f), (0.067f, 1f, 1f), (0.133f, 0.5f, 0f), (0.200f, 1f, 1f), (0.267f, 0.72f, 0f),
+            (0.333f, 1f, 1f), (0.400f, 0.92f, 0f), (0.467f, 1f, 1f), (0.650f, 1f, 0f), (0.667f, 1f, 0f), (0.750f, 0f, 0f),
+        };
+
+        public void DrawBoxFrame(Rectangle area, float time, float alpha)
+        {
+            int i = 1;
+            while (i < BoxFrameCurve.Length && time > BoxFrameCurve[i].Time) i++;
+            if (i == BoxFrameCurve.Length) return;   // もう消えている
+            var (t0, a0, w0) = BoxFrameCurve[i - 1];
+            var (t1, a1, w1) = BoxFrameCurve[i];
+            float p = Math.Clamp((time - t0) / (t1 - t0), 0f, 1f);
+            DrawFramePair(area, alpha * (a0 + (a1 - a0) * p), w0 + (w1 - w0) * p);
+        }
+
+        // 黄色い枠の上に、白い枠を white の濃さで重ねる
+        private void DrawFramePair(Rectangle area, float alpha, float white)
+        {
+            Rectangle frame = new Rectangle(area.X - FrameWidth, area.Y - FrameWidth, area.Width + FrameWidth * 2, area.Height + FrameWidth * 2);
+            string path = Folder + "Bar/Selected.png";
+            if (MenuSkin.NPatchPart(path, new Rectangle(18, 22, 972, 166), frame, 50, MenuSkin.White(alpha)))
+            {
+                if (white > 0f) MenuSkin.NPatchPart(path, new Rectangle(18, 22 + 210 * 2, 972, 166), frame, 50, MenuSkin.White(alpha * white));
+                return;
+            }
+            if (MenuSkin.NPatch(Folder + "Bar_Cursor.png", frame, 40, MenuSkin.White(alpha)))
+            {
+                if (white > 0f) MenuSkin.NPatch(Folder + "Bar_Cursor_Decide.png", frame, 40, MenuSkin.White(alpha * white));
+                return;
+            }
+            SmoothShapes.Rounded(frame, MenuDraw.Roundness(frame, 30), 12, MenuDraw.Fade(MenuDraw.Tint(CursorColor, white), alpha));
+        }
+
         // 開いたジャンルの板の、中の明るい板(TaikøNauts の動画：ジャンル名の帯より下だけ。板の上から113px〜下から22px)
         //   枠が出ると、閉じた板の中の板はいったん消える。板が開くと、ジャンル名の帯の下から下へ広がる
         //   (板が閉じているときは高さが0より小さくなるので、描かない)

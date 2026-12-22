@@ -117,8 +117,9 @@ namespace TakeTaikoSimulator.Scenes
         // ミニ太鼓が光る時間（叩いてからの秒 → 濃さ）。11/26 TaikøNauts の録画（30fps）を1コマずつ見た：
         //   3コマ（0.1秒）まっ白 → 4コマ目 約0.5 → 5コマ目 約0.15 → 6コマ目で消える。コマとコマの間は直線でつないだ（30fps なので細かい形は推測）
         //   前は OpenTaiko と同じ「20ms × 8段（不透明度 = 段 × 73）」で、0.1秒から 0.06秒で消えていた（4・5コマ目が少し暗かった）
-        private static readonly (float Time, float Alpha)[] MiniTaikoCurve = { (0f, 1f), (0.100f, 1f), (0.133f, 0.5f), (0.167f, 0.15f), (0.200f, 0f) };
-        private const float MiniTaikoSeconds = 0.200f;
+        //   12/23 本家（アーケード）の 60fps の録画で測り直した：6コマ（〜0.083秒）そのまま → 0.75・0.5・0.25 とまっすぐ薄くなって、0.15秒で消える。ドンもカッも同じ
+        private static readonly (float Time, float Alpha)[] MiniTaikoCurve = { (0f, 1f), (0.083f, 1f), (0.150f, 0f) };
+        private const float MiniTaikoSeconds = 0.150f;
         private const float ComboBumpStep = 0.012f;     // コンボの数字が伸び縮みする1段(12ms)
         private const float GoGoStepSeconds = 0.018f;   // ゴーゴーが始まってからの動き1段(18ms × 18段)
         // ゴーゴーの炎(TaikøNauts の「愛をこめて花束を」の動画を測った値)
