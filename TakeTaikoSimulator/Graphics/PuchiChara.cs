@@ -70,7 +70,7 @@ public static class PuchiChara
     }
 
     internal static void DrawAppearance(PlayerAppearanceConfig cfg, int side, string scene,
-        double? beat = null, bool goGo = false, float reaction = 0, float? previewCenterX = null)
+        double? beat = null, bool goGo = false, float reaction = 0, (float CenterX, float Size)? preview = null)
     {
         if (!cfg.IsUsePuchiChara || SkinManager.SystemSkin || SkinManager.CurrentPath == null) return;
         if (generation != SkinManager.Generation) { assets.Clear(); generation = SkinManager.Generation; }
@@ -100,12 +100,13 @@ public static class PuchiChara
         float width = Math.Clamp(layout.Width > 0 ? layout.Width : texture.Width / count, 1, texture.Width);
         float height = Math.Clamp(layout.Height > 0 ? layout.Height : texture.Height, 1, texture.Height);
         int frame = Frame(Math.Min(count, (int)(texture.Width / width)));
-        float size = playing ? 100 : 124;
-        float scale = scene == "preview" ? 184 / Math.Max(width, height) :
-            layout.Scale > 0 ? layout.Scale : Math.Min(1, size / Math.Max(width, height));
+        var place = Place(scene, side);
+        var (previewX, previewSize) = preview ?? (LayoutAdjustments.Dressing.CharacterCenterX, 184f);
+        float scale = scene == "preview" ? previewSize / Math.Max(width, height) :
+            layout.Scale > 0 ? layout.Scale : Math.Min(1, place.Size / Math.Max(width, height));
         float w = width * scale, h = height * scale;
-        float x = scene == "preview" ? (previewCenterX ?? LayoutAdjustments.Dressing.CharacterCenterX) - w / 2 : layout.X;
-        float y = scene == "preview" ? LayoutAdjustments.Dressing.CharacterBottom - h : float.IsNaN(layout.Y) ? 870 - h : layout.Y;
+        float x = scene == "preview" ? previewX - w / 2 : float.IsNaN(layout.X) ? place.CenterX - w / 2 : layout.X;
+        float y = scene == "preview" ? LayoutAdjustments.Dressing.CharacterBottom - h : float.IsNaN(layout.Y) ? place.Bottom - h : layout.Y;
 
         // 足元を軸にする。演奏中は譜面の時計を使うので一時停止・速度変更にも追従する。
         float arc = MathF.Sin((float)phase * MathF.PI);
@@ -121,6 +122,21 @@ public static class PuchiChara
             new(x + w / 2, y + h - lift * h, dw, dh), new Vector2(dw / 2, dh), tilt, Color.White);
     }
 
+    // Config.json に位置が無いときの置き場所（1コマの まん中の X・下の Y・大きさ）
+    //   どんちゃんの左に、体に少し重なって前に立つ（12/23 たけらい「大体は左側に立つよ」。本家ニジイロのスクショ2枚を測った：
+    //   まん中は、どんちゃんの幅の 30% 左。背の高さは、どんちゃんの約 76%。足は、どんちゃんの足より少し上）
+    //   どんちゃんの場所は CharaPositionPreset（どんちゃん・かつちゃん）の値。どんちゃんを出さない画面は、前のまま
+    private static (float CenterX, float Bottom, float Size) Place(string scene, int side) => scene switch
+    {
+        "ensoGame" => (162f, 277f, 170f),
+        "songSelect" or "entry" => (side == 0 ? 113f : 1598f, 915f, 210f),
+        "result" => (side == 0 ? 153f : 1633f, 897f, 158f),
+        "danSelect" => (108f, 924f, 210f),
+        "sideSelect" => (849f, 574f, 210f),
+        "localResult" => (552f + side * 960, 909f, 124f),
+        _ => (side == 0 ? 412f : 1512f, 870f, 124f)
+    };
+
     private static Layout ReadLayout(Art art, string scene, int side)
     {
         float Read(string name, float fallback)
@@ -134,14 +150,7 @@ public static class PuchiChara
             return value.ValueKind == JsonValueKind.Number && value.TryGetSingle(out float n) && float.IsFinite(n) ? n : fallback;
         }
 
-        var (x, y) = scene switch
-        {
-            "ensoGame" => (244f, 165f),
-            "sideSelect" => (1110f, 445f),
-            "localResult" => (490f + side * 960, 785f),
-            _ => (side == 0 ? 350f : 1450f, float.NaN)
-        };
-        return new(Read(scene + "X", x), Read(scene + "Y", y), Math.Clamp(Read(scene + "Scale", 0), 0, 10),
+        return new(Read(scene + "X", float.NaN), Read(scene + "Y", float.NaN), Math.Clamp(Read(scene + "Scale", 0), 0, 10),
             Math.Clamp(Read("motion", 1), 0, 1), Math.Clamp(Read("fps", 0), 0, 60),
             (int)Read("charaImageCount", 0), Read("charaSizeWidth", 0), Read("charaSizeHeight", 0));
     }

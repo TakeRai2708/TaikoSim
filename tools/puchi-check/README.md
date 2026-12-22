@@ -19,16 +19,16 @@
   "charaImageCount": 2,
   "charaSizeWidth": 256,
   "charaSizeHeight": 256,
-  "ensoGameX": [244, 244],
-  "ensoGameY": 165,
-  "ensoGameScale": 0.39,
+  "ensoGameX": [77, 77],
+  "ensoGameY": 107,
+  "ensoGameScale": 0.66,
   "motion": 1,
   "fps": 4
 }
 ```
 
 - 512×256 を1枚で使うときは charaImageCount だけを 1 にしてサイズ指定を省く。
-- 座標は1920×1080基準の左上。X・Y・Scale の前は sideSelect、entry、songSelect、ensoGame、result、localResult、danSelect、danResult。数値1つで共通、配列で1P・2P個別。試着は着せ替え画面専用の位置。
+- 座標は1920×1080基準の左上。省略すると、どんちゃんの左に少し重なって立つ。X・Y・Scale の前は sideSelect、entry、songSelect、ensoGame、result、localResult、danSelect、danResult。数値1つで共通、配列で1P・2P個別。試着は着せ替え画面専用の位置。
 - motion は0で静止、1で通常。fps はメニューのコマ送り速度（最大60）。省略時は1秒で1周。演奏中は直前の有効な小節線とそのBPMで1拍1周。3・4レーンで自分の段が上に動くときは非表示。通信相手の素材は共有しない。
 - スキンなし、システムスキンでは非表示。試作素材「もちリーフ」はこのプロジェクト用に作成。
 

@@ -105,9 +105,9 @@ public static class LayoutAdjustments
         public static readonly float CharacterCenterX = 1554;   // 見えている部分のまん中（ネームプレート 1385〜1723 のまん中）
         public static readonly float CharacterBottom = 690;     // 見えている部分の下（ネームプレートの 20px 上）
         public static readonly Vector2 CharacterMaxSize = new(560, 380); // 見えている部分が収まる最大の幅/高さ。縦横比は維持
-        // ぷちキャラのタブ（12/23 たけらい「どんちゃんも表示させよ」）：どんちゃんの右にぷちキャラを置いて、2人のまん中を CharacterCenterX に合わせる
-        public static readonly Vector2 PairMaxSize = new(400, 380); // そのときの、どんちゃんの最大の幅/高さ
-        public const float PairPuchiWidth = 150;                  // ぷちキャラのために空ける幅
+        // ぷちキャラのタブ（12/23 たけらい「どんちゃんも表示させよ」）：どんちゃんの左に、少し重ねてぷちキャラを置く（割合は PuchiChara.Place と同じ）
+        public static readonly Vector2 PairMaxSize = new(560, 310); // そのときの、どんちゃんの最大の幅/高さ
+        public const float PairPuchiLeft = 0.3f, PairPuchiSize = 0.82f; // どんちゃんの幅の何割だけ左か・1コマの大きさ（どんちゃんの高さとの比）
         public const float CharacterMaxScale = 1f;               // これより大きくはしない（小さいキャラをぼやけさせない）
         public static readonly Vector2 PlatePosition = new(1385, 710); // プレビューのネームプレート
     }

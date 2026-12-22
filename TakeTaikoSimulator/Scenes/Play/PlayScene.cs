@@ -1978,6 +1978,13 @@ namespace TakeTaikoSimulator.Scenes
             if (band) DrawBand(bandTotal, viewMs);
             if (localPlay) Screen.BeginScissorMode(localPlayer * 960, 270, 960, 540);
             if (selfShift == 0) chara.DrawNormal();   // どんちゃん（背景の上・レーンの下。足がレーンの枠に少し隠れる）
+            if (selfShift == 0)   // ぷちキャラ（どんちゃんのすぐ前。足した点数や連打の数字は、この前に出る。本家のスクショと同じ）
+            {
+                double age = nowMs - puchiReactionMs;
+                float reaction = age is >= 0 and < 320 ? MathF.Sin((float)age * MathF.PI / 320) : 0;
+                PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile,
+                    localPlay ? localPlayer : 0, "ensoGame", puchiBeat, puchiGoGo, puchiMiss ? -reaction : reaction);
+            }
             // 段位のときは、下半分を条件パネルにする(下の背景・ダンサーの上に描く)
             if (dan != null && danPanel != null)
             {
@@ -2083,13 +2090,6 @@ namespace TakeTaikoSimulator.Scenes
             }
             else if (dan == null && !isTraining && selfShift == 0)
                 SongCounter.DrawPlay(SongCounter.Number(LocalSession.SongsPlayed), genreName, genreColor, infoBarAge);
-            if (selfShift == 0)
-            {
-                double age = nowMs - puchiReactionMs;
-                float reaction = age is >= 0 and < 320 ? MathF.Sin((float)age * MathF.PI / 320) : 0;
-                PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile,
-                    localPlay ? localPlayer : 0, "ensoGame", puchiBeat, puchiGoGo, puchiMiss ? -reaction : reaction);
-            }
             if (Baton != null && batonPlan != null) DrawBatonPlate(batonPlan.OwnerAt(gameMs), 0, 450, .96f);   // バトンタッチ：今の担当
             else NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, 0, 450 + selfShift, .96f);
             DrawBatonBoard(gameMs);

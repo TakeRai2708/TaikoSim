@@ -278,7 +278,7 @@ public sealed class DressingScene : Scene
             string? chara = characters.Length == 0 || category > 1 ? null : category == 0 ? characters[cursor]
                 : CosmeticCatalog.Choose(characters, Current.Appearance.DonchanId, Current.Appearance.DonchanType);
             bool pair = category == 1 && Current.Appearance.IsUsePuchiChara && puchi.Length > 0;
-            float puchiX = Layout.CharacterCenterX;
+            var puchiPlace = (CenterX: Layout.CharacterCenterX, Size: 184f);   // どんちゃんの素材が無いスキンでは、ぷちキャラだけをまん中に
             string? rel = chara == null ? null : "Image/99.Common/Chara/" + chara + "/songselect_loop/0.png";
             if (rel != null && SkinManager.GetTexture(rel) is Texture2D tex)
             {
@@ -287,13 +287,12 @@ public sealed class DressingScene : Scene
                 Vector2 max = pair ? Layout.PairMaxSize : Layout.CharacterMaxSize;
                 float scale = Math.Min(Layout.CharacterMaxScale, Math.Min(max.X / src.Width, max.Y / src.Height));
                 float w = src.Width * scale, h = src.Height * scale;
-                float centerX = Layout.CharacterCenterX - (pair ? Layout.PairPuchiWidth / 2 : 0);
-                Raylib.DrawTexturePro(tex, src, new Rectangle(centerX - w / 2, Layout.CharacterBottom - h, w, h), Vector2.Zero, 0, Color.White);
-                puchiX = centerX + (w + Layout.PairPuchiWidth) / 2;
+                Raylib.DrawTexturePro(tex, src, new Rectangle(Layout.CharacterCenterX - w / 2, Layout.CharacterBottom - h, w, h), Vector2.Zero, 0, Color.White);
+                puchiPlace = (Layout.CharacterCenterX - w * Layout.PairPuchiLeft, h * Layout.PairPuchiSize);
             }
             if (category == 1)
             {
-                PuchiChara.DrawAppearance(Current.Appearance, side, "preview", previewCenterX: puchiX);
+                PuchiChara.DrawAppearance(Current.Appearance, side, "preview", preview: puchiPlace);
                 FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選べます" : "上下で試着　ドン・Enterで適用", 890, 570, 28, Gui.SubTextColor);
             }
             if (category == 3)

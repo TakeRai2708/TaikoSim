@@ -58,7 +58,7 @@ try
             Rlgl.PushMatrix();
             Rlgl.Translatef(256, 265, 0);
             Rlgl.Scalef(1.85f, 1.85f, 1);
-            Rlgl.Translatef(-294, -265, 0);
+            Rlgl.Translatef(-162, -277, 0);
         }
         draw.Invoke(null, [cfg, side, "ensoGame", phase, goGo, reaction]);
         if (demo) Rlgl.PopMatrix();
@@ -72,7 +72,7 @@ try
         Image image = Render(id, phase, goGo, side);
         try
         {
-            int x = id == "sequence" ? 132 + side * 100 : 276;
+            int x = id == "sequence" ? 132 + side * 100 : 162;
             for (int y = 0; y < 320; y++)
             {
                 Color c = Raylib.GetImageColor(image, x, y);
