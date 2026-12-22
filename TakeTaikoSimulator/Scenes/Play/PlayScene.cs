@@ -489,7 +489,7 @@ namespace TakeTaikoSimulator.Scenes
             playSpeed = IsOnline || isTraining || localPlay || dan != null ? 1.0 : ConfigManager.Game.PlaySpeed;
             // 何曲目かを数える（やりなおしでは数えない。Enter は曲ごとに1回）。段位・特訓は数えない
             if (!isTraining && dan == null) LocalSession.SongsPlayed++;
-            if (dan == null) PlayBackground.Randomize(second: Match != null); // 背景は曲ごとにランダム（やりなおしでは変えない）
+            if (dan == null && (!localPlay || localLeader)) PlayBackground.Randomize(second: Match != null); // 背景は曲ごとにランダム（やりなおしでは変えない）
             (genreName, genreColor) = dan == null ? SongCounter.GenreInfo(path) : ("", Color.White);
             FontManager.PreloadDetail(new[] { genreName, "0123456789曲目" });   // 曲数・ジャンルの札は細かい字のフォント
             if (dan != null)
@@ -926,6 +926,14 @@ namespace TakeTaikoSimulator.Scenes
 
             if (!end.Started)
             {
+                if (SceneManager.SkipTransitions)
+                {
+                    // 最後の音符から #END までの余韻を残し、結果の確定と保存は通常と同じ経路を通す。
+                    if (gameMs < course.EndTimeMs + EndAfterChartEndMs) return;
+                    StartEnd();
+                    FinishPlay();
+                    return;
+                }
                 if (gameMs >= GetChartEndMs()) StartEnd();
                 return;
             }
@@ -981,6 +989,7 @@ namespace TakeTaikoSimulator.Scenes
                 : okCount > 0 ? PlayResult.FullCombo
                 : PlayResult.DondaFullCombo;
             end.Start(result);
+            if (SceneManager.SkipTransitions && dan == null) return;
             if (result == PlayResult.Failed) chara.OnFailed();   // どんちゃんが崩れてしょんぼり
 
             SoundConfig sound = ConfigManager.Sound;
@@ -1030,7 +1039,7 @@ namespace TakeTaikoSimulator.Scenes
             online?.Report(CurrentMatchStats(), CurrentMatchDetail());
             online?.Finish(CurrentMatchStats());
             sentResult = true;
-            SceneManager.ChangeScene(new ResultScene(data, returnToSelect) { Online = online });
+            SceneManager.ChangeScene(new ResultScene(data, returnToSelect, path) { Online = online });
         }
 
         // 段位道場：今の曲の成績を DanPlay に入れる(条件パネルが今の数を出せるように、毎フレーム)

@@ -212,14 +212,23 @@ namespace TakeTaikoSimulator.Graphics
             {
                 if (files.TryGetValue(path, out Frame? frame)) { frames[i] = frame; continue; }
                 frame = null;
-                if (File.Exists(path))
+                if (ImagePrefetch.TryTake(path, out Image ready, out string? preparedKey))
+                {
+                    if (preparedKey != null && byContent.TryGetValue(preparedKey, out frame))
+                        Raylib.UnloadImage(ready);
+                    else
+                    {
+                        frame = LoadFrame(ready, bled: preparedKey != null);
+                        if (preparedKey != null) byContent[preparedKey] = frame;
+                    }
+                }
+                else if (File.Exists(path))
                 {
                     byte[] bytes = File.ReadAllBytes(path);
-                    string key = bytes.Length + ":" + Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(bytes));
+                    string key = ImagePrefetch.ContentKey(bytes);
                     if (!byContent.TryGetValue(key, out frame))
                     {
-                        // 先読みしてあれば（透明な所の色も埋めてある）、GPU に送るだけ
-                        frame = ImagePrefetch.TryTake(path, out Image ready) ? LoadFrame(ready, bled: true) : LoadFrame(bytes);
+                        frame = LoadFrame(bytes);
                         byContent[key] = frame;
                     }
                 }

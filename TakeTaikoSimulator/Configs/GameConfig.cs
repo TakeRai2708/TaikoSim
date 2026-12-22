@@ -151,6 +151,16 @@ namespace TakeTaikoSimulator.Configs
         // 実際に使っている音声エンジンを画面の右上に出すか
         public bool ShowAudioEngineOverlay { get; set; } = false;
 
+        // 画面切り替えの演出を省き、Esc 長押しで終了する
+        public bool DopagakiMode { get; set; }
+        public FastOptions Fast { get; set; } = new();
+        public int LastProfile { get; set; }
+        public int LastSide { get; set; }
+        public int LastKeySet { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public FastOptions? EnabledFast => DopagakiMode ? Fast : null;
+
         // FPSを表示するか
         public bool ShowFps { get; set; } = true;
 
@@ -178,6 +188,8 @@ namespace TakeTaikoSimulator.Configs
         // おかしな値を直す
         public void Fix()
         {
+            Fast ??= new();
+            Fast.Fix();
             if (!Enum.IsDefined(RecordGroup)) RecordGroup = RecordGroup.OniAndUra;
             if (!Enum.IsDefined(GraphicsBackend)) GraphicsBackend = Graphics.GraphicsBackendType.OpenGL;
             if (!float.IsFinite(HiSpeed) || HiSpeed < 0f) HiSpeed = 0f;

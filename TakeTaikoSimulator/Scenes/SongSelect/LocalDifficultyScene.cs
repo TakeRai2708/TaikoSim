@@ -23,6 +23,7 @@ public sealed class LocalDifficultyScene(SongEntry song) : Scene
     public override bool MenuBgmMuted => preview.HasPlaybackRequest || leaving || SongLoading.IsActive;
     private readonly SongPreview preview = new();
     private readonly MenuChara chara = new();
+    public override bool IsWaitingKey => options.IsTyping;
     private readonly PlayOptionsPanel options = new();
     private int optionPlayer = -1;
     private int focus = LocalSession.Controller;

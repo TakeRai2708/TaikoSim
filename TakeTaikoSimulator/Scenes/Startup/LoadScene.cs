@@ -275,6 +275,7 @@ namespace TakeTaikoSimulator.Scenes
                     break;
 
                 case Step.Done:
+                    if (SceneManager.SkipTransitions && SongList.ErrorCount == 0) { GoNext(); return; }
                     if (shownProgress < 0.995f) return;   // 100% を見せてから
                     doneTimer += dt;
                     float wait = SongList.ErrorCount > 0 ? ErrorWait : DoneWait;
@@ -290,16 +291,44 @@ namespace TakeTaikoSimulator.Scenes
             skinLoader = null;
         }
 
+        private static Scene FirstScene()
+        {
+            GameConfig game = ConfigManager.Game;
+            int slot = game.LastProfile;
+            if (game.EnabledFast?.QuickBoot != true || slot is < 1 or > 3 || !PlayerDataStore.HasName(slot)
+                || game.LastSide is < 0 or > 1 || game.LastKeySet is < 0 or > 1
+                || Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift))
+                return new EntryScene();
+            try
+            {
+                PlayerDataStore.NamePlate(slot);
+                SongHistory.SelectProfile(slot);
+                LocalSession.Reset();
+                LocalSession.Join(game.LastSide, game.LastKeySet, slot);
+                SongSelectScene.ResetForProfile();
+                if (!DanList.IsScanned && !DanList.IsScanning) DanList.StartScan();
+                return new SongSelectScene(fromMode: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                Console.WriteLine($"[Entry] 前回のデータを開けませんでした {ex.Message}");
+                return new EntryScene();
+            }
+        }
+
         // 次の画面へ(叩くキーが決まっていなければ初回起動セットアップ)
         private void GoNext()
         {
             step = Step.Leave;
 
             // この画面が透けて消えて、下から次の画面が出てくる（幕は SceneManager.DrawFade が描き続ける。黒は挟まない）
-            liftSkin = SkinLine();
-            TakeSnapshot();
-            liftTime = 0f;
-            Scene next = ConfigManager.Key.NeedsSetup() ? new SetupScene() : new EntryScene();
+            if (!SceneManager.SkipTransitions)
+            {
+                liftSkin = SkinLine();
+                TakeSnapshot();
+                liftTime = 0f;
+            }
+            Scene next = ConfigManager.Key.NeedsSetup() ? new SetupScene() : FirstScene();
             SceneManager.FromBoot(next, 0f);
         }
 
