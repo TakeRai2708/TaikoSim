@@ -489,7 +489,7 @@ namespace TakeTaikoSimulator.Scenes
             playSpeed = IsOnline || isTraining || localPlay || dan != null ? 1.0 : ConfigManager.Game.PlaySpeed;
             // 何曲目かを数える（やりなおしでは数えない。Enter は曲ごとに1回）。段位・特訓は数えない
             if (!isTraining && dan == null) LocalSession.SongsPlayed++;
-            if (dan == null) PlayBackground.Randomize(); // 背景は曲ごとにランダム（やりなおしでは変えない）
+            if (dan == null) PlayBackground.Randomize(second: Match != null); // 背景は曲ごとにランダム（やりなおしでは変えない）
             (genreName, genreColor) = dan == null ? SongCounter.GenreInfo(path) : ("", Color.White);
             FontManager.PreloadDetail(new[] { genreName, "0123456789曲目" });   // 曲数・ジャンルの札は細かい字のフォント
             if (dan != null)
@@ -568,6 +568,8 @@ namespace TakeTaikoSimulator.Scenes
             windowsInput.Dispose();
             StopSong();
             chara.Dispose();
+            rivalChara?.Dispose();
+            rivalChara = null;
             danPanel?.Unload();
             danShutter?.Unload();
             foreach (Aup2 anime in danBackground) anime.Unload();
@@ -726,6 +728,8 @@ namespace TakeTaikoSimulator.Scenes
             nextHittable = 0;
             goodCount = okCount = badCount = combo = maxCombo = 0;
             hitLog.Clear();
+            tapLog.Clear();
+            tapCount = 0;
             infoBarAge = 0f;
             if (course != null)
             {
@@ -1457,6 +1461,7 @@ namespace TakeTaikoSimulator.Scenes
                     bool don = IsDonNote(note);
                     DrumPart part = NextAutoPart(don);
                     effects.OnDrumHit(part);
+                    LogTap(part, hitMs);
                     (don ? donSound : kaSound)?.Play(volume);
                     Judge judge = autoJudges[hit.Index];
                     double delta = autoDeltas[hit.Index];
@@ -1480,6 +1485,7 @@ namespace TakeTaikoSimulator.Scenes
 
                     DrumPart part = NextAutoPart(true);
                     effects.OnDrumHit(part);
+                    LogTap(part, hitMs);
                     HitRoll(hit.Index, true, KeyboardKey.Null, part, hitMs, volume, "AUTO");
 
                     // 連打・風船とも、始まりから 1000 ÷ 速さ ms ごと(オプションの「オート連打」の速さ)
@@ -1578,6 +1584,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             bool don = KeyConfig.IsDon(part); // true なら面(ドン)、false なら縁(カッ)
             effects.OnDrumHit(part);          // ミニ太鼓とレーンの光(当たっても空振りでも)
+            LogTap(part, gameMs);
             SoundConfig sound = ConfigManager.Sound;
             float volume = (float)sound.GetFinalVolume(sound.SeVolume);
 
@@ -1916,17 +1923,21 @@ namespace TakeTaikoSimulator.Scenes
 
             // デバッグ記録：どこに何 ms かかったかを測る(PerfSection.Play〜)
             long t = DebugLog.Begin();
+            // オンライン（ルームのみんなで演奏）：ほかの人の段（2〜4人）かカード（5人から）。PlayScene.Band.cs
+            int bandTotal = UpdateBand(viewMs - BandDelayMs);
+            bool band = bandTotal > 0, bandLanes = bandTotal is >= 2 and <= BandLanes;
+            float selfShift = BandSelfShift(bandTotal);   // 3人・4人は、自分の段が上に動く（どんちゃんは出さない）
             // システムのスキンのときは背景を描かない(背景のアニメは画像を先に持っているので)
-            if (!SkinManager.SystemSkin)
+            if (bandTotal == 3) DrawBandGaps();
+            else if (!SkinManager.SystemSkin)
             {
                 if (danBackground.Count > 0)
                     foreach (Aup2 anime in danBackground) anime.Draw(anime.LoopedFrameAt(danBackgroundTime));
-                else background.Draw(localPlay ? localPlayer * 960 : 0, localPlay ? 270 : 0, localPlay ? .5f : 1);
+                else background.Draw(localPlay ? localPlayer * 960 : 0, localPlay ? 270 : 0, localPlay ? .5f : 1, bandLanes ? bandOrder[0].Stats.IsClear : null);
             }
-            // オンライン（ルームのみんなで演奏）：下半分に、ほかの人のレーンかカード（PlayScene.Band.cs）。上半分と自分のレーンはいつもどおり
-            bool band = DrawBand(viewMs);
+            if (band) DrawBand(bandTotal, viewMs - BandDelayMs);
             if (localPlay) Screen.BeginScissorMode(localPlayer * 960, 270, 960, 540);
-            chara.DrawNormal();   // どんちゃん（背景の上・レーンの下。足がレーンの枠に少し隠れる）
+            if (selfShift == 0) chara.DrawNormal();   // どんちゃん（背景の上・レーンの下。足がレーンの枠に少し隠れる）
             // 段位のときは、下半分を条件パネルにする(下の背景・ダンサーの上に描く)
             if (dan != null && danPanel != null)
             {
@@ -1935,6 +1946,7 @@ namespace TakeTaikoSimulator.Scenes
             }
             DebugLog.End(PerfSection.PlayBackground, t);
 
+            BeginBandShift(selfShift);
             t = DebugLog.Begin();
             DrawLane();
             branchLane.Draw(LaneX, LaneY); // 分岐のレーンの色(普通譜面なら何も描かない)
@@ -1942,7 +1954,9 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.End(PerfSection.PlayLane, t);
 
             t = DebugLog.Begin();
+            if (bandLanes) Screen.BeginScissorMode(0, 0, 1920, (int)(LaneY + LaneHeight + selfShift));   // 炎を次の人の段にかぶせない
             effects.DrawFireLayer();   // ゴーゴーの炎（魂ゲージの下になるように、ゲージより先に）
+            if (bandLanes) Screen.EndScissorMode();
             DebugLog.End(PerfSection.PlayEffects, t);
 
             t = DebugLog.Begin();
@@ -1990,25 +2004,35 @@ namespace TakeTaikoSimulator.Scenes
             effects.DrawHitEffects();
             effects.DrawPanel(); // ミニ太鼓とコンボ数
             // 左パネルで風船中のキャラの左端が切れないようにする。
+            BeginBandPopup(selfShift);
             chara.DrawBalloon();
+            Rlgl.PopMatrix();
             DrawBalloonAnime(gameMs);
             // コンボの巻物は、飛んでいく音符より後ろ（12/20：TaikøNauts の録画では、音符が巻物の手前を通る）
+            BeginBandPopup(selfShift);
             effects.DrawMilestone();
+            Rlgl.PopMatrix();
             effects.DrawFlyingNotes();
             DebugLog.End(PerfSection.PlayEffects, t);
 
             t = DebugLog.Begin();
             DrawJudgeText();
+            BeginBandPopup(selfShift);
             DrawRollPopup();
             DrawBalloonPopup(gameMs);
+            Rlgl.PopMatrix();
             DebugLog.End(PerfSection.PlayHud, t);
 
             t = DebugLog.Begin();
-            effects.DrawFront(); // ゴーゴー開始の火花
+            if (!bandLanes) effects.DrawFront(); // ゴーゴー開始の火花（画面の下から出るので、ほかの人の段があるときは出さない）
+            Rlgl.PopMatrix();   // BeginBandShift
+            if (bandLanes) DrawBandFront(bandTotal, viewMs - BandDelayMs);
             DebugLog.End(PerfSection.PlayEffects, t);
 
             t = DebugLog.Begin();
+            BeginBandTitle(bandTotal);
             hud.DrawSongTitle();
+            Rlgl.PopMatrix();
             // 曲名の下：「N曲目 / 3曲」とジャンルを2秒ずつ交互に（特訓は出さない）
             //   段位も同じ札で「何曲目 / 課題曲の数」と、その課題曲のジャンル（12/6 たけらい「段位の専用以外は演奏と同じやつ使ってほしい」）
             if (dan != null && dan.SongCount > 0)
@@ -2016,11 +2040,13 @@ namespace TakeTaikoSimulator.Scenes
                 (string name, Color color) = DanGenre();
                 SongCounter.DrawPlay(Math.Clamp(dan.SongIndex, 0, dan.SongCount - 1) + 1, name, color, infoBarAge, dan.SongCount);
             }
-            else if (dan == null && !isTraining)
+            else if (dan == null && !isTraining && selfShift == 0)
                 SongCounter.DrawPlay(SongCounter.Number(LocalSession.SongsPlayed), genreName, genreColor, infoBarAge);
-            PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, "ensoGame");
-            NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, 0, 450, .96f);
+            if (selfShift == 0) PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, "ensoGame");
+            NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, 0, 450 + selfShift, .96f);
+            BeginBandShift(selfShift);
             branchLane.DrawPopup();  // 「レベルアップ／レベルダウン」
+            Rlgl.PopMatrix();
             if (dan != null && danPanel != null)
             {
                 // 段位：良・可・不可・連打数は、ふつうと同じスコアボード（スキンの絵）に全部の曲の合計を出す。場所は左上
@@ -2034,11 +2060,15 @@ namespace TakeTaikoSimulator.Scenes
                 scoreboard.Set(goodCount, okCount, badCount, totalRollHits);
                 if (!isTraining && !band && ConfigManager.Game.ShowScoreboard) scoreboard.Draw(); // 良・可・不可・連打数(左下。選曲画面のオプションで消せる)
             }
+            BeginBandShift(selfShift);
+            BeginBandPopup(selfShift);
             if (dan == null && !isTraining) scoreRank.Draw();    // 粋・雅・極(段位では出さない)
+            Rlgl.PopMatrix();
             DebugLog.End(PerfSection.PlayHud, t);
 
             t = DebugLog.Begin();
             end.Draw();          // 演奏後の演出(クリア成功・フルコンボなど)。段位では最後のフルコンボ・ドンダフルコンボだけ
+            Rlgl.PopMatrix();    // BeginBandShift
             if (!end.Started) using (DanText()) danEnd.Draw();   // 段位：最後の曲の終わりの「不合格」など（フルコンボの帯に切りかわったら消す）
             // オート演奏の印は、左上の黄緑の箱から A-Style のバッジ(UI/OptionBadges.cs)に移した。
             // 曲名の下に「AUTO」のバッジが出る(スキンに画像が無ければ文字の札で代わりに出る)
@@ -2054,7 +2084,7 @@ namespace TakeTaikoSimulator.Scenes
             // オートのときは記録を残さないので、始まってからしばらく、右上に帯で知らせる（TaikøNauts と同じ場所・同じ文）
             //   ゲストのときも同じ（記録を残さない）
             if ((autoPlay || SongHistory.IsGuest) && !isTraining && !localPlay)
-                InfoBar.Draw(InfoBar.PlayX, InfoBar.PlayY, InfoBar.NotSavedText, InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));
+                InfoBar.Draw(selfShift == 0 ? InfoBar.PlayX : 20, selfShift == 0 ? InfoBar.PlayY : 12, InfoBar.NotSavedText, InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));
 
             if (online != null)
             {
@@ -2311,10 +2341,16 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (shownJudge is not Judge judge || judgeTimer <= 0f) return;
 
-            float t = 1f - judgeTimer / JudgeShowSeconds;   // 0 → 1 に進む
-            float age = Math.Max(0f, JudgeShowSeconds - judgeTimer);
+            DrawJudgeMark(judge, Math.Max(0f, JudgeShowSeconds - judgeTimer), NoteY - 119);
+        }
+
+        // age：出てからの秒。centerY：止まっているときの、文字の真ん中
+        private static void DrawJudgeMark(Judge judge, float age, float centerY)
+        {
+            float t = age / JudgeShowSeconds;   // 0 → 1 に進む
+            if (t >= 1f) return;
             float bounce = age < 0.1f ? 9f * MathF.Sin(MathF.PI * age / 0.1f) : 0f;
-            float y = NoteY - 119 - bounce;
+            float y = centerY - bounce;
             float alpha = t < 0.7f ? 1f : (1f - t) / 0.3f;  // 最後の3割で消える
             Color tint = Raylib.ColorAlpha(Color.White, alpha);
 
@@ -2504,13 +2540,12 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // heat：連打の頭が赤くなる見た目を使うか（ほかの人のレーンでは使わない）
-        private float noteRight = 1920f;   // これより右の音符は描かない（ほかの人のレーンは縮めて描くので、もっと右まで見える）
         private void DrawNote(Note note, float x, float endX, bool heat = true)
         {
             // ----- 風船・くすだま -----
             if (note.IsBalloon)
             {
-                if (x - NoteHalf > noteRight) return;
+                if (x - NoteHalf > Screen.Width) return;
 
                 // 風船の画像は横長(390×195)。左の丸の中心が音符の位置
                 if (GetNoteTexture(10) is Texture2D balloon)
@@ -2525,7 +2560,7 @@ namespace TakeTaikoSimulator.Scenes
             // ----- 連打 -----
             if (note.IsRoll)
             {
-                if (x - NoteHalf > noteRight || endX + NoteHalf < 0) return;
+                if (x - NoteHalf > Screen.Width || endX + NoteHalf < 0) return;
 
                 bool big = note.IsBig;
                 Texture2D? head = GetNoteTexture(big ? 7 : 4);
@@ -2555,7 +2590,7 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             // ----- ドン・カッ・大ドン・大カッ -----
-            if (x - NoteHalf > noteRight || x + NoteHalf < 0) return;
+            if (x - NoteHalf > Screen.Width || x + NoteHalf < 0) return;
 
             int image = note.Type switch
             {

@@ -58,6 +58,8 @@ namespace TakeTaikoSimulator.Scenes
 
         // 状態
         private bool goGo;
+        /// <summary>オンラインで2人のときの、下のどんちゃん（スキンの 2P の場所に描く）</summary>
+        public bool Second { get; init; }
         private bool cleared, maxed;
         private bool missing;            // 不可のあと、まだ良・可を出していない
         private int missStreak;          // 続けて出した不可の数
@@ -307,6 +309,12 @@ namespace TakeTaikoSimulator.Scenes
 
             float x = balloonPlace ? config.EnsoGameBalloonX[0] : config.EnsoGameX[0];
             float y = balloonPlace ? config.EnsoGameBalloonY[0] : config.EnsoGameY[0];
+            if (Second && !balloonPlace)
+            {
+                // 2P の場所が書いていない（1P とほぼ同じ）スキンは、下の背景の同じ位置へ
+                x = config.EnsoGameX[1];
+                y = config.EnsoGameY[1] > config.EnsoGameY[0] + 270f ? config.EnsoGameY[1] : config.EnsoGameY[0] + 804f;
+            }
             float scale = balloonPlace ? config.EnsoGameBalloonScale : config.EnsoGameNormalScale;
             // A-Style は風船の絵を右へ動かしている（PlayScene.DrawBalloonAnime）。キャラの口もそこへ合わせる（12/20 スクショで測った）
             if (balloonPlace && SkinManager.CurrentName == "A-Style") { x += 82f; y += 10f; }

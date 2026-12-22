@@ -49,6 +49,8 @@ foreach (BotLevel level in Enum.GetValues<BotLevel>())
         var detail = plan.DetailAt(plan.EndMs + 1000);
         Check(detail.Roll == plan.RollTimes.Length && detail.Hits.Length == MatchDetail.Keep && MatchDetail.IsValid(detail.ToString())
             && MatchDetail.Parse(detail.ToString()).Hits.SequenceEqual(detail.Hits), "detail text");
+        Check(detail.TapCount == plan.Taps.Length && plan.Taps.Length >= last.Good + last.Ok + plan.RollTimes.Length && detail.Taps.Length == MatchDetail.KeepTaps
+            && MatchDetail.Parse(detail.ToString()).Taps.SequenceEqual(detail.Taps), "taps");
         goodSum += (double)last.Good / regular;
         badSum += (double)last.Bad / regular;
         scoreSum += last.Score;

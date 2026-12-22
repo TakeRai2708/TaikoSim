@@ -25,6 +25,7 @@ namespace TakeTaikoSimulator.Scenes
         private const float GaugeX = 725f, GaugeY = 204f;
         // ゲージの左上(リザルト画面で小さくして描くときに使う)
         public const float GaugeLeft = GaugeX, GaugeTop = GaugeY;
+        private const float BelowFlip = 1080f;   // 下の人のゲージ：いつもの y を 1080 − y にする（204〜288 → 792〜876）
         private const float CellWidth = 21f;
         private const int Cells = 50;
         private const float ScoreBounceSeconds = 0.15f;
@@ -236,27 +237,82 @@ namespace TakeTaikoSimulator.Scenes
             //   11/7 たけらい「スコアのバックグラウンドがない」：段位用の絵には板が入っていなかった（本家の六段の動画には (0,284)〜(303,339) にある）
             if (dan) SkinManager.Draw(DanScoreBackground, 0, 276);
             SkinManager.Draw(ScoreBackground, 0, 276);
-            // 7桁まで元の大きさ。桁が増えても太鼓やパネルの外へはみ出さない。
-            float scale = Math.Min(1f, 7f / scoreText.Length);
-            float bounce = 0.15f * MathF.Sin(MathF.PI * scoreBounceElapsed / ScoreBounceSeconds);
-            if (!DrawDigits(scoreText, 272, 287, scale, bounce, true))
-                Raylib.DrawText(scoreText, Math.Max(8, 272 - scoreText.Length * 25), 292, 42, Color.White);
+            DrawScoreNumber();
             DrawScoreAdditions();
 
-            int row = (int)course.Type;
             if (dan) DrawDanSymbol();
-            else if (row is >= 0 and < 5 && SkinManager.GetTexture(CourseSymbol) is Texture2D symbol)
-            {
-                float height = symbol.Height / 5f;
-                DrawPart(symbol, new Rectangle(0, row * height, symbol.Width, height), 27, 351);
-            }
-            else FontManager.Draw(courseText, 30, 370, 22, Color.White);
+            else DrawCourseSymbol(course);
             // 難易度の★の数は出さない(難易度のマークだけ)
             if (!dan) DrawBestUpdate();
 
             // つけているオプションのバッジ(何もつけていなければ何も描かない)
             //   11/12 たけらいのスクショ：3個ずつ2段（難易度の印の右。段の間は約42px）
             OptionBadges.DrawGrid(Configs.ConfigManager.Game, OptionBadgeX, OptionBadgeY, OptionBadgeScale, 3, gap: 2f);
+        }
+
+        // オンライン：ほかの人のパネル（点数と難易度の印だけ）。いつもの場所から縦にずらして描く
+        //   below：2人のときの下の人。点数の黒い板を上下逆にして、パネルの下のはしに付ける
+        public void DrawRivalPanel(Course course, float scoreShift, float symbolShift, bool below)
+        {
+            if (below && SkinManager.GetTexture(ScoreBackground) is Texture2D board)
+                DrawPart(board, new Rectangle(0, 0, board.Width, -board.Height), 0, 540, board.Width, board.Height);
+            Rlgl.PushMatrix();
+            Rlgl.Translatef(0, scoreShift, 0);
+            if (!below) SkinManager.Draw(ScoreBackground, 0, 276);
+            DrawScoreNumber();
+            Rlgl.PopMatrix();
+            Rlgl.PushMatrix();
+            Rlgl.Translatef(0, symbolShift, 0);
+            DrawCourseSymbol(course);
+            Rlgl.PopMatrix();
+        }
+
+        // オンライン4人：ほかの人の魂ゲージ（Wii U の4人演奏のような、横幅いっぱいの細い帯）。マスはスキンの絵を引きのばす
+        public const float StripHeight = 29f;
+        public void DrawGaugeStrip(PlayStats stats, float x, float y, float width)
+        {
+            Raylib.DrawRectangleRec(new Rectangle(x, y, width, StripHeight), Color.Black);
+            float cell = (width - 71f) / Cells, cellY = y + 3, cellHeight = StripHeight - 6;
+            int filled = Math.Clamp((int)(stats.Gauge / 2), 0, Cells), border = stats.Norma / 2 - 1;
+            Texture2D? light = SkinManager.GetTexture(GaugeLight);
+            for (int i = 0; i < Cells; i++)
+            {
+                bool red = i < border;
+                Rectangle area = new(x + 4 + i * cell, cellY, cell, cellHeight);
+                if (i >= filled) Raylib.DrawRectangleRec(area, red ? new Color(74, 8, 6, 255) : new Color(92, 74, 0, 255));
+                else if (stats.IsMax) Raylib.DrawRectangleRec(area, Raylib.ColorFromHSV((i * 7f + 360f - elapsed * 180f % 360f) % 360f, 0.7f, 1f));
+                else if (light is Texture2D texture)
+                    DrawLightCell(texture, red ? new Rectangle(0, 33, 21, 33) : new Rectangle(84, 0, 21, 66), area.X, area.Y, Color.White, cell, cellHeight);
+                else Raylib.DrawRectangleRec(area, red ? new Color(248, 54, 12, 255) : Color.Yellow);
+                Raylib.DrawRectangleRec(new Rectangle(area.X + cell - 2, cellY, 2, cellHeight), new Color(0, 0, 0, i < filled ? 60 : 200));
+            }
+            if (SkinManager.GetTexture(ClearText) is Texture2D clear)
+            {
+                float height = clear.Height / 2f;
+                DrawPart(clear, new Rectangle(0, stats.IsClear ? height : 0, clear.Width, height), x + 8 + border * cell, y + 2, 58, 26);
+            }
+            if (SkinManager.GetTexture(SoulText) is Texture2D soul)
+                DrawPart(soul, new Rectangle(0, soul.Height / 3f, soul.Width, soul.Height / 3f), x + width - 52, y, 44, 44);
+        }
+
+        private void DrawScoreNumber()
+        {
+            // 7桁まで元の大きさ。桁が増えても太鼓やパネルの外へはみ出さない。
+            float scale = Math.Min(1f, 7f / scoreText.Length);
+            float bounce = 0.15f * MathF.Sin(MathF.PI * scoreBounceElapsed / ScoreBounceSeconds);
+            if (!DrawDigits(scoreText, 272, 287, scale, bounce, true))
+                Raylib.DrawText(scoreText, Math.Max(8, 272 - scoreText.Length * 25), 292, 42, Color.White);
+        }
+
+        private void DrawCourseSymbol(Course course)
+        {
+            int row = (int)course.Type;
+            if (row is >= 0 and < 5 && SkinManager.GetTexture(CourseSymbol) is Texture2D symbol)
+            {
+                float height = symbol.Height / 5f;
+                DrawPart(symbol, new Rectangle(0, row * height, symbol.Width, height), 27, 351);
+            }
+            else FontManager.Draw(courseText, 30, 370, 22, Color.White);
         }
 
         // 段位道場のときの難易度マーク（赤い布の包み＋「段位道場」）
@@ -363,15 +419,29 @@ namespace TakeTaikoSimulator.Scenes
         //   リザルトの満タンでない魂は灰色だった（演奏画面は満タンでなくても白）
         //   showValue：false ならゲージの中身を出さない（枠だけ。リザルトで、中身が出る前）
         //   allowRainbow：false なら満タンでも虹にしない（リザルトで、中身が出た直後の 0.25秒）
-        public void DrawGauge(PlayStats stats, bool dan = false, bool result = false, bool showValue = true, bool allowRainbow = true)
+        //   below：オンラインで2人のときの下の人（2P）。水色のゲージを上下逆にして、レーン（540〜804）の下に付ける。字は逆にしない
+        public void DrawGauge(PlayStats stats, bool dan = false, bool result = false, bool showValue = true, bool allowRainbow = true, bool below = false)
         {
             bool isMax = showValue && stats.IsMax, isClear = showValue && stats.IsClear;
             if (SkinManager.GetTexture(GaugeBase) is not Texture2D frame
                 || SkinManager.GetTexture(GaugeLight) is not Texture2D light)
             {
+                Rlgl.PushMatrix();
+                if (below) Rlgl.Translatef(0, 804 - 230, 0);
                 DrawFallbackGauge(stats);
+                Rlgl.PopMatrix();
                 return;
             }
+            if (below)
+            {
+                // 上下逆に描くと面が裏向きになるので、その間だけ裏の面も描く
+                Rlgl.DrawRenderBatchActive();
+                Rlgl.DisableBackfaceCulling();
+                Rlgl.PushMatrix();
+                Rlgl.Translatef(0, BelowFlip, 0);
+                Rlgl.Scalef(1, -1, 1);
+            }
+            int side = below ? 3 : 0;   // Gauge_Base の4〜6段目が2P（水色）
 
             int row = stats.Norma <= 60 ? 2 : stats.Norma <= 70 ? 1 : 0;
             int templateNorma = row == 2 ? 60 : row == 1 ? 70 : 80;
@@ -381,10 +451,10 @@ namespace TakeTaikoSimulator.Scenes
             float stepX = 12 + borderCell * CellWidth;
 
             // ★11以上の追加ノルマにも合わせて、背景の段差を移す。
-            DrawPart(frame, new Rectangle(0, row * 84, templateStep, 84), GaugeX, GaugeY, stepX, 84);
-            DrawPart(frame, new Rectangle(templateStep, row * 84, 1062 - templateStep, 84),
+            DrawPart(frame, new Rectangle(0, (row + side) * 84, templateStep, 84), GaugeX, GaugeY, stepX, 84);
+            DrawPart(frame, new Rectangle(templateStep, (row + side) * 84, 1062 - templateStep, 84),
                 GaugeX + stepX, GaugeY, 1062 - stepX, 84);
-            DrawPart(frame, new Rectangle(1062, row * 84, 133, 84), GaugeX + 1062, GaugeY);
+            DrawPart(frame, new Rectangle(1062, (row + side) * 84, 133, 84), GaugeX + 1062, GaugeY);
 
             bool rainbow = allowRainbow && isMax && SkinManager.GetTexture(Rainbow) is Texture2D;
             int filled = showValue ? Math.Clamp((int)(stats.Gauge / 2), 0, Cells) : 0;
@@ -438,7 +508,7 @@ namespace TakeTaikoSimulator.Scenes
                 {
                     Rectangle source;
                     float y;
-                    if (i < borderCell) { source = new Rectangle(0, 33, 21, 33); y = GaugeY + 45; }
+                    if (i < borderCell) { source = new Rectangle(below ? 21 : 0, 33, 21, 33); y = GaugeY + 45; }
                     else
                     {
                         int column = i == borderCell ? 3 : i == Cells - 1 ? 5 : 4;
@@ -451,7 +521,7 @@ namespace TakeTaikoSimulator.Scenes
                             Raylib.ColorAlpha(Color.White, flash));
                     // 増えたばかりの赤いマスはオレンジに（上の②。黄色いマスは光らない）
                     float glow = NewCellGlow(cellAge[i]);
-                    if (i < borderCell && glow > 0f && mask is Texture2D cellShape)
+                    if (!below && i < borderCell && glow > 0f && mask is Texture2D cellShape)
                         DrawPart(cellShape, new Rectangle(0, 0, cellShape.Width, cellShape.Height), GaugeX + 12 + i * CellWidth, y,
                             CellWidth, 33f, Raylib.ColorAlpha(NewCellColor, glow * NewCellPeakAlpha));
                 }
@@ -475,6 +545,13 @@ namespace TakeTaikoSimulator.Scenes
                 DrawPart(marks, new Rectangle(1062, markTop, 133, 84), GaugeX + 1062, GaugeY, tint: markTint);
             }
 
+            if (below)
+            {
+                Rlgl.PopMatrix();
+                Rlgl.DrawRenderBatchActive();
+                Rlgl.EnableBackfaceCulling();
+            }
+
             if (dan)
             {
                 // 段位：「クリア」の字は出さず、合格ボーダーに白い縦の目印（本家・八段のスクショで x≈1750・y235〜290）
@@ -490,7 +567,7 @@ namespace TakeTaikoSimulator.Scenes
             {
                 float height = clear.Height / 2f;
                 DrawPart(clear, new Rectangle(0, isClear ? height : 0, clear.Width, height),
-                    GaugeX + stepX - 7, GaugeY + 9);
+                    GaugeX + stepX - 7, below ? BelowFlip - GaugeY - 9 - height : GaugeY + 9);
             }
 
             if (isMax && SkinManager.GetTexture(SoulAnime) is Texture2D soul)
@@ -498,16 +575,16 @@ namespace TakeTaikoSimulator.Scenes
                 float width = soul.Width / 8f;
                 int frameIndex = (int)(elapsed / 0.05f) % 8;
                 DrawPart(soul, new Rectangle(frameIndex * width, 0, width, soul.Height),
-                    1764, 89, width, soul.Height);
+                    1764, below ? BelowFlip - 89 - soul.Height : 89, width, soul.Height);
             }
             if (SkinManager.GetTexture(SoulText) is Texture2D text)
             {
-                float height = text.Height / 3f;
+                float height = text.Height / 3f, soulY = below ? BelowFlip - 204 - 84 : 204;
                 int soulRow = result && !isMax ? 0 : 1;   // 0 = 灰色、1 = 白
-                DrawPart(text, new Rectangle(0, soulRow * height, text.Width, height), 1792, 204);
+                DrawPart(text, new Rectangle(0, soulRow * height, text.Width, height), 1792, soulY);
                 // 満タンで常時発光させず、飛んだ音符が到着したときだけ光を重ねる。
                 if (soulFlashAge < 0.16f)
-                    DrawPart(text, new Rectangle(0, 2 * height, text.Width, height), 1792, 204,
+                    DrawPart(text, new Rectangle(0, 2 * height, text.Width, height), 1792, soulY,
                         tint: Raylib.ColorAlpha(Color.White, 1f - soulFlashAge / 0.16f));
             }
             else Raylib.DrawText("SOUL", 1805, 232, 28, Color.White);
@@ -578,7 +655,8 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // Gauge_Light の source の部分を、切り出した絵で描く（切り出せなければ元の絵から）
-        private static void DrawLightCell(Texture2D light, Rectangle source, float x, float y, Color tint)
+        private static void DrawLightCell(Texture2D light, Rectangle source, float x, float y, Color tint,
+            float? width = null, float? height = null)
         {
             if (lightCellsSource != light.Id)
             {
@@ -605,8 +683,8 @@ namespace TakeTaikoSimulator.Scenes
                 }
                 lightCells[key] = cell;   // 作れなかったときも覚えて、毎フレーム作り直さない
             }
-            if (cell.Id != 0) DrawPart(cell, new Rectangle(0, 0, cell.Width, cell.Height), x, y, source.Width, source.Height, tint);
-            else DrawPart(light, source, x, y, tint: tint);
+            if (cell.Id != 0) DrawPart(cell, new Rectangle(0, 0, cell.Width, cell.Height), x, y, width ?? source.Width, height ?? source.Height, tint);
+            else DrawPart(light, source, x, y, width, height, tint);
         }
 
         private static void DrawFallbackGauge(PlayStats stats)

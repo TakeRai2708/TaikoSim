@@ -9,12 +9,16 @@ using Screen = TakeTaikoSimulator.Graphics.Screen;
 
 namespace TakeTaikoSimulator.Scenes;
 
-// 仲良く演奏（ルームのみんなで演奏）の、下半分の表示（12/22 たけらい）
+// 仲良く演奏（ルームのみんなで演奏）の、ほかの人の表示（12/22 たけらい）
 //   「4人まではノーツの画面表示、5人以上からは魂ゲージと良・可・不可・連打を人数分表示。名前はネームプレートで」
-//   「それであとはいつも通りの演奏画面で」→ 上半分と自分のレーンは変えない。踊り子と下の背景は隠れてよい
+//   段の形（Wii U の4人演奏・ニジイロの2人演奏の画面を見て、見本で決めた）：
+//     2人  自分は今の画面のまま。相手はその下（540〜）。水色のゲージは段の下に、上下逆に付く。どんちゃんも2人。下の背景は2P用
+//     3人  全員が今の段と同じ大きさ＋大きいゲージ（1人 336px）。どんちゃん無し。すき間は段の色の柄（DrawBandGaps）
+//     4人  自分は今の大きさ、ほかの人は 229px（ドン・カッの文字なし、ゲージは細い帯）。どんちゃん無し
+//     5人〜 下半分にカード
 //
-//   ほかの人のレーン：譜面は自分の PC にもあるので、どの音符が良・可・不可だったかだけをもらって（MatchDetail）、自分で流す。
-//   判定が届くまで少しかかるので、BandDelayMs だけ遅らせて流す（叩いた瞬間に音符が消えて見えるように）
+//   ほかの人の段：譜面は自分の PC にもあるので、どの音符が良・可・不可だったか・どこを叩いたかだけをもらって（MatchDetail）、自分で流す。
+//   届くまで少しかかるので、BandDelayMs だけ遅らせて流す（叩いた瞬間に音符が消えて見えるように）
 public partial class PlayScene
 {
     // みんなのネームプレート（ルームに入った順の番号ごと。OnlineScene が渡す）
@@ -30,13 +34,27 @@ public partial class PlayScene
         if (hitLog.Count > MatchDetail.Keep) hitLog.RemoveAt(0);
     }
 
-    private MatchDetail CurrentMatchDetail() => new(totalRollHits, branches.LastDecided, hitLog.ToArray());
+    private readonly List<int> tapLog = new();   // 叩いた所（MatchDetail.Tap の番号）。最後の KeepTaps 個だけ
+    private int tapCount;
+
+    private void LogTap(DrumPart part, double chartMs)
+    {
+        if (Match == null) return;
+        tapCount++;
+        tapLog.Add(MatchDetail.Tap(chartMs, (int)part));
+        if (tapLog.Count > MatchDetail.KeepTaps) tapLog.RemoveAt(0);
+    }
+
+    private MatchDetail CurrentMatchDetail() => new(totalRollHits, branches.LastDecided, hitLog.ToArray())
+    {
+        TapCount = tapCount, Taps = tapLog.ToArray(),
+    };
 
     // ===== みんなの表示 =====
     private const double BandDelayMs = 600;      // 送る間隔 0.2秒 ＋ 受け取る間隔 0.2秒 ＋ 通信の遅れ
     private const int BandLanes = 4;             // この人数まで（自分も入れて）はレーン、それより多ければカード
     private const float BandTop = LaneY + LaneHeight, BandHeight = 1080 - BandTop;
-    private const float BandNoteArea = 202f;     // レーンのうち、音符が流れるところの高さ（その下の文字は出さない）
+    private const long BandStatsDelayMs = 300;   // 点数・コンボ・ゲージも、流れる音符に合わせて少し遅らせる（届くまでの分を引いた、だいたいの値）
     private const float BandGaugeWidth = 1195f;  // 魂ゲージの絵の幅（PlayHUD）
 
     private sealed class BandPlayer
@@ -53,12 +71,37 @@ public partial class PlayScene
         public int Roll;
         public bool Dropped;
 
-        public void Set(MatchStats stats, int roll, bool dropped, float dt)
+        // 段の動き（ミニ太鼓・コンボ・レーンの光・判定の花火）
+        public readonly PlayEffects Effects = new(JudgeX, NoteY);
+        public readonly Queue<(double TimeMs, DrumPart Part)> Taps = new();   // まだ光らせていない叩き
+        public int TapSeen;
+        public int Shown = -1;                                    // いま出している判定（MatchDetail の 1〜3）
+        public double ShownAt = double.NegativeInfinity;          // その音符の時刻
+        private readonly Queue<(long At, MatchStats Stats, int Roll)> waiting = new();
+        private (MatchStats Stats, int Roll) last;
+
+        public void Set(MatchStats stats, int roll, bool dropped, float dt, long delay)
         {
-            (Now, Roll, Dropped) = (stats, roll, dropped);
+            Dropped = dropped;
+            long now = Environment.TickCount64;
+            if ((stats, roll) != last) waiting.Enqueue((now + delay, stats, roll));
+            last = (stats, roll);
+            while (waiting.TryPeek(out var next) && next.At <= now)
+            {
+                (Now, Roll) = (next.Stats, next.Roll);
+                waiting.Dequeue();
+            }
             if (Course == null) return;
-            Stats.SetGauge(stats.Gauge);
-            Hud.Update(dt, stats.Score);
+            Stats.SetGauge(Now.Gauge);
+            Hud.Update(dt, Now.Score);
+        }
+
+        public void ReceiveTaps(MatchDetail detail)
+        {
+            int fresh = Math.Min(detail.TapCount - TapSeen, detail.Taps.Length);
+            for (int i = Math.Max(0, detail.Taps.Length - fresh); i < detail.Taps.Length; i++)
+                Taps.Enqueue((detail.Taps[i] / 4 * 10.0, (DrumPart)(detail.Taps[i] % 4)));
+            TapSeen = Math.Max(TapSeen, detail.TapCount);
         }
 
         public bool Passes(BranchType? branch, int index) =>
@@ -68,6 +111,7 @@ public partial class PlayScene
     private readonly Dictionary<int, BandPlayer> bandPlayers = new();   // ルームに入った順の番号ごと
     private readonly List<BandPlayer> bandOrder = new();
     private BandPlayer? bandSelf;
+    private PlayChara? rivalChara;   // 2人のときの、下のどんちゃん（相手のキャラは分からないので、自分と同じキャラ）
 
     private BandPlayer NewBandPlayer(string name, int courseNumber, NamePlateConfig? plate)
     {
@@ -76,10 +120,15 @@ public partial class PlayScene
         return player;
     }
 
-    // 届いた様子を写す
-    private void UpdateBand(IReadOnlyList<MatchRival> rivals)
+    // 届いた様子を写す。答えは自分も入れた人数（ほかに参加している人がいなければ 0＝いつもの画面のまま）
+    private int UpdateBand(double viewMs)
     {
+        if (Match == null || online == null || course == null) return 0;
+        var rivals = online.Rivals;
+        if (rivals.Count == 0) return 0;
         float dt = Raylib.GetFrameTime();
+        int total = rivals.Count + 1;
+        bool lanes = total <= BandLanes;
         bandOrder.Clear();
         foreach (MatchRival rival in rivals)
         {
@@ -89,40 +138,161 @@ public partial class PlayScene
             foreach (int hit in rival.Detail.Hits) player.Judged[hit / 4] = hit % 4;
             player.LastBranch = rival.Detail.Branch % 4;
             player.Branches[rival.Detail.Branch / 4] = player.LastBranch;
-            player.Set(rival.Stats, rival.Detail.Roll, rival.Dropped, dt);
+            player.Set(rival.Stats, rival.Detail.Roll, rival.Dropped, dt, lanes ? BandStatsDelayMs : 0);
+            player.ReceiveTaps(rival.Detail);
             bandOrder.Add(player);
+            if (!lanes) { player.Taps.Clear(); continue; }
+
+            player.Effects.Update(dt);   // 新しい打撃は、このあとに足す（足したフレームで進めない）
+            while (player.Taps.TryPeek(out var tap) && tap.TimeMs <= viewMs)
+            {
+                if (viewMs - tap.TimeMs < 500) player.Effects.OnDrumHit(tap.Part);
+                player.Taps.Dequeue();
+            }
+            player.Effects.SetCombo(player.Now.Combo);
+            if (player.Course == null) continue;
+            player.Effects.SetGoGo(player.Course.IsGoGoAt(viewMs, range => player.Passes(range.Branch, range.BranchIndex)));
+            JudgeBand(player, player.Course, viewMs);
         }
-        bandSelf ??= NewBandPlayer("", (int)course!.Type, null);
-        bandSelf.Set(CurrentMatchStats(), totalRollHits, false, dt);
+        bandSelf ??= NewBandPlayer("", (int)course.Type, null);
+        bandSelf.Set(CurrentMatchStats(), totalRollHits, false, dt, 0);
+        if (total == 2) UpdateRivalChara(bandOrder[0], viewMs, dt);
+        return total;
     }
 
-    // 描いたら true。ほかに参加している人がいなければ何もしない（いつもの画面のまま）
-    private bool DrawBand(double viewMs)
+    // いちばん新しく通りすぎた音符の判定を見つけて、花火を出す
+    private void JudgeBand(BandPlayer player, Course data, double viewMs)
     {
-        if (Match == null || online == null || course == null) return false;
-        var rivals = online.Rivals;
-        if (rivals.Count == 0) return false;
-        UpdateBand(rivals);
-        Raylib.DrawRectangleRec(new(0, BandTop, 1920, BandHeight), Gui.BackgroundColor);
+        int found = -1;
+        foreach (var (index, result) in player.Judged)
+        {
+            if (result == MatchDetail.Popped || index >= data.Notes.Count) continue;
+            double time = data.Notes[index].TimeMs;
+            if (time <= viewMs && time > (found < 0 ? player.ShownAt : data.Notes[found].TimeMs)) found = index;
+        }
+        if (found < 0) return;
+        Note note = data.Notes[found];
+        (player.Shown, player.ShownAt) = (player.Judged[found], note.TimeMs);
+        if (player.Shown != MatchDetail.Bad && viewMs - note.TimeMs < 300)
+            player.Effects.OnNoteHit(player.Shown == MatchDetail.Good, note.IsBig);
+        rivalChara?.OnJudge(player.Shown == MatchDetail.Bad, player.Now.Combo, note.IsGoGo, player.Stats.IsClear, player.Stats.IsMax);
+    }
 
-        int total = bandOrder.Count + 1;
+    private void UpdateRivalChara(BandPlayer player, double viewMs, float dt)
+    {
+        if (rivalChara == null)
+        {
+            rivalChara = new PlayChara { Second = true };
+            rivalChara.Load();
+            rivalChara.Reset(false, false);
+        }
+        bool goGo = player.Course?.IsGoGoAt(viewMs, range => player.Passes(range.Branch, range.BranchIndex)) ?? false;
+        rivalChara.SetState(goGo, player.Stats.IsClear, player.Stats.IsMax, false);
+        rivalChara.Update(dt, GetCurrentBpm(chart!, course!));
+    }
+
+    // ===== 段の置き場所 =====
+    private enum BandGauge { Normal, Below, Strip }
+
+    // どれも「いつもの演奏画面の場所から、縦に何 px ずらすか」。Top・Height はその人の段（ゲージも入れて）、Plate はネームプレートの y
+    private readonly record struct BandRow(float Top, float Height, float Lane, float Score, float Symbol, float Taiko, float Plate, BandGauge Gauge);
+
+    private const float BandCompact = 229f;   // 4人のときの、ほかの人の段の高さ（ゲージの帯 29 ＋ レーン 200）
+
+    private static float BandSelfShift(int total) => total switch { 3 => 144 - LaneY, 4 => 128 - LaneY, _ => 0 };
+
+    private static BandRow BandPlace(int total, int index)
+    {
+        if (total == 2) return new(540, 540, 264, 456, 290, 264, 559, BandGauge.Below);   // ニジイロの2人プレイの画面を測った
+        if (total == 3)
+        {
+            float shift = 144 + 336 * (index + 1) - LaneY;
+            return new(LaneY + shift - 72, 336, shift, shift, shift, shift, 450 + shift, BandGauge.Normal);
+        }
+        float top = 128 + LaneHeight + BandCompact * index;
+        return new(top, BandCompact, top + 17 - LaneY, top - 283, top - 293, top - 292, top + 149, BandGauge.Strip);
+    }
+
+    // PopMatrix は呼んだ側で
+    private static void BeginBandShift(float shift)
+    {
+        Rlgl.PushMatrix();
+        Rlgl.Translatef(0, shift, 0);
+    }
+
+    // レーンの上に出るもの（コンボの巻物・連打の扇子・風船など）を、上のせまい場所に入るように縮める
+    private static void BeginBandPopup(float shift)
+    {
+        float scale = (LaneY + shift) / LaneY;
+        Rlgl.PushMatrix();
+        Rlgl.Translatef(JudgeX, LaneY, 0);
+        Rlgl.Scalef(scale, scale, 1);
+        Rlgl.Translatef(-JudgeX, -LaneY, 0);
+    }
+
+    // 曲名：3人・4人は、上のすき間に入るように少し小さく（右はしは 1888）
+    private static void BeginBandTitle(int total)
+    {
+        float scale = total switch { 3 => 0.8f, 4 => 0.727f, _ => 1f }, top = total == 3 ? 10 : 4;
+        Rlgl.PushMatrix();
+        if (scale == 1f) return;
+        Rlgl.Translatef(1888 - 1872 * scale, top - 36 * scale, 0);
+        Rlgl.Scalef(scale, scale, 1);
+    }
+
+    // 3人のときの、段と段のすき間（12/22 たけらい「②もうほんの少しだけ暗くするか」）
+    //   段位道場のパネルの柄（スキンの絵。横は 247px でくり返す）を、段の色にぬりかえて敷く。無いスキンはルームと同じ背景
+    private const string GapImage = "Image/08.DanGame/MiniTaiko/Background.png";
+    private const float GapTileWidth = 247f, GapTileTop = 12f, GapTileHeight = 240f;
+    private static readonly Color[] GapColors = [new(154, 33, 21, 255), new(25, 105, 123, 255), new(154, 94, 12, 255)];
+
+    private static void DrawBandGaps()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            if (RecoloredBars.Get(GapImage, GapColors[i]) is not Texture2D image
+                || image.Width < GapTileWidth || image.Height < GapTileTop + GapTileHeight)
+            {
+                RoomPanel.DrawBackground(new Rectangle(0, 0, 1920, 1080));
+                return;
+            }
+            float top = i == 0 ? 0 : 72 + 336 * i, height = i == 0 ? 156 : 84;
+            for (float x = 0; x < 1920; x += GapTileWidth)
+                Raylib.DrawTexturePro(image, new Rectangle(0, GapTileTop, GapTileWidth, height), new Rectangle(x, top, GapTileWidth, height), Vector2.Zero, 0f, Color.White);
+        }
+    }
+
+    // ===== 描く =====
+    private void DrawBand(int total, double viewMs)
+    {
         if (total > BandLanes)
         {
+            Raylib.DrawRectangleRec(new(0, BandTop, 1920, BandHeight), Gui.BackgroundColor);
             int columns = total <= 6 ? 3 : 4;
             DrawBandCard(bandSelf!, BandCard(0, columns), true);
             for (int i = 0; i < bandOrder.Count && i < 7; i++) DrawBandCard(bandOrder[i], BandCard(i + 1, columns), false);
-            return true;
+            return;
         }
-        // 2人のときは、1本のレーンの下に、ふたりのカードも出す（1本だけ引きのばすと、間のびするので）
-        float row = total == 2 ? BandHeight / 2 : BandHeight / bandOrder.Count;
+        if (total == 2) rivalChara?.DrawNormal();
+        for (int i = 0; i < bandOrder.Count; i++) DrawBandRow(bandOrder[i], BandPlace(total, i), i, viewMs);
+    }
+
+    // 自分の段を描いたあとで、いちばん上に重ねるもの（判定の花火・良可不可の字・切断）
+    private void DrawBandFront(int total, double viewMs)
+    {
         for (int i = 0; i < bandOrder.Count; i++)
-            DrawBandLane(bandOrder[i], new(8, BandTop + i * row + 3, 1904, row - 6), viewMs - BandDelayMs);
-        if (total == 2)
         {
-            DrawBandCard(bandSelf!, new(16, BandTop + row + 6, 938, 252), true);
-            DrawBandCard(bandOrder[0], new(966, BandTop + row + 6, 938, 252), false);
+            BandPlayer player = bandOrder[i];
+            BandRow row = BandPlace(total, i);
+            BeginBandShift(row.Lane);
+            player.Effects.DrawHitEffects();
+            float age = (float)(viewMs - player.ShownAt) / 1000f;
+            if (player.Shown >= 0 && age >= 0)
+                DrawJudgeMark(player.Shown switch { MatchDetail.Good => Judge.Good, MatchDetail.Ok => Judge.Ok, _ => Judge.Bad },
+                    age, NoteY - (row.Gauge == BandGauge.Strip ? 90 : 119));   // 帯のゲージには重ねない
+            Rlgl.PopMatrix();
+            if (player.Dropped) DrawBandDropped(new(0, row.Gauge == BandGauge.Below ? 540 : row.Top, 1920, row.Gauge == BandGauge.Below ? LaneHeight : row.Height));
         }
-        return true;
     }
 
     private static Rectangle BandCard(int index, int columns)
@@ -183,69 +353,77 @@ public partial class PlayScene
         Gui.DrawCentered("切断", area, 40, Color.White);
     }
 
-    // 4人まで：左にネームプレート・難易度の札・点数、右にコンボ・魂ゲージ・レーン
-    private void DrawBandLane(BandPlayer player, Rectangle area, double viewMs)
+    // パネルの色：2人目はスキンの水色（2P）、3人目・4人目は赤いパネルをぬりかえる
+    private const string SecondPanelImage = "Image/04.EnsoGame/MiniTaiko/Background_2P.png";
+    private static readonly Color[] PanelColors = [new(43, 160, 170, 255), new(226, 146, 24, 255), new(120, 200, 36, 255)];
+
+    // ほかの人の1段。いつもの演奏画面と同じ座標で描いて、縦にずらして置く
+    private void DrawBandRow(BandPlayer player, BandRow row, int index, double viewMs)
     {
-        float k = Math.Min(1.3f, area.Height / 172f);
-        SmoothShapes.Rectangle(area, 16, Gui.PanelColor);
-        SmoothShapes.Border(area, 16, 1.5f, Gui.BorderColor);
-        DrawBandPlate(player, area.X + 14, area.Y + 10 * k, 0.86f * k);
-        if (player.Course is Course c)
-            SongSelectScene.DrawChip(c.Type, c.Level, new(area.X + 14, area.Y + 92 * k, 139 * k, 68 * k), 1f);
-        FontManager.Draw($"{player.Now.Score:N0}", area.X + 14 + 154 * k, area.Y + 108 * k, 36 * k, Gui.TextColor);
-
-        float left = area.X + 400 * k, width = area.X + area.Width - 8 - left;
-        FontManager.Draw($"{player.Now.Combo} コンボ", left + 6, area.Y + 10 * k, 24 * k, Gui.SakuraColor);
-        float gauge = 0.44f * k;
-        DrawBandGauge(player, left + width - BandGaugeWidth * gauge, area.Y + 4 * k, gauge);
-
-        float top = area.Y + 45 * k, height = area.Y + area.Height - 7 - top, scale = height / BandNoteArea;
-        Rectangle lane = new(left, top, width, height);
-        if (SkinManager.GetTexture(LaneImage) is Texture2D image)
-            Raylib.DrawTexturePro(image, new(0, 0, image.Width, image.Height * BandNoteArea / LaneHeight), lane, Vector2.Zero, 0f, Color.White);
-        else Raylib.DrawRectangleRec(lane, new Color(50, 50, 50, 255));
+        Screen.BeginScissorMode(0, (int)row.Top, 1920, (int)row.Height);
+        BeginBandShift(row.Lane);
+        DrawLane();
+        player.Effects.DrawFireLayer();
+        if (row.Gauge == BandGauge.Normal && player.Course != null)
+        {
+            Screen.EndScissorMode();   // 満タンのときの魂の炎は、段の上にはみ出してよい
+            player.Hud.DrawGauge(player.Stats);
+            Screen.BeginScissorMode(0, (int)row.Top, 1920, (int)row.Height);
+        }
+        player.Effects.DrawLaneLayer();
+        DrawJudgeFrame();
+        player.Effects.DrawBehindNotes();
+        Rlgl.PopMatrix();
         if (player.Course != null)
         {
-            // いつものレーンと同じ座標で描いて、縮めて置く
-            Screen.BeginScissorMode((int)left, (int)top, (int)width, (int)height);
-            Rlgl.PushMatrix();
-            Rlgl.Translatef(left, top, 0);
-            Rlgl.Scalef(scale, scale, 1);
-            Rlgl.Translatef(-LaneX, -LaneY, 0);
+            if (row.Gauge == BandGauge.Below) player.Hud.DrawGauge(player.Stats, below: true);
+            if (row.Gauge == BandGauge.Strip) player.Hud.DrawGaugeStrip(player.Stats, LaneX + 5, row.Top, 1920 - LaneX - 5);
+            BeginBandShift(row.Lane);
             int face = noteFace;
-            (noteFace, noteRight) = (0, LaneX + width / scale);
-            DrawBandNotes(player, player.Course, viewMs);
-            (noteFace, noteRight) = (face, Screen.Width);
+            noteFace = 0;
+            DrawBandNotes(player, player.Course, viewMs, words: row.Gauge != BandGauge.Strip);
+            noteFace = face;
             Rlgl.PopMatrix();
-            Screen.EndScissorMode();
         }
-        if (player.Dropped) DrawBandDropped(area);
+
+        // 左のパネル（判定枠を通りすぎた音符はこの下に隠れる）
+        float panelTop = row.Gauge == BandGauge.Strip ? row.Top : row.Lane + LaneY;
+        Rectangle panel = new(0, panelTop, LaneX + 5, row.Gauge == BandGauge.Strip ? row.Height : LaneHeight);
+        Color color = PanelColors[Math.Min(index, PanelColors.Length - 1)];
+        Texture2D? image = index == 0 ? SkinManager.GetTexture(SecondPanelImage) : null;
+        if ((image ?? RecoloredBars.Get(PanelImage, color)) is Texture2D texture)
+            Raylib.DrawTexturePro(texture, new(0, 0, texture.Width, texture.Height), panel, Vector2.Zero, 0f, Color.White);
+        else Raylib.DrawRectangleRec(panel, color);
+        if (player.Course != null) player.Hud.DrawRivalPanel(player.Course, row.Score, row.Symbol, row.Gauge == BandGauge.Below);
+        BeginBandShift(row.Taiko);
+        player.Effects.DrawPanel();   // ミニ太鼓とコンボ数
+        Rlgl.PopMatrix();
+        NamePlate.Draw(PlayerDataStore.GuestSlot, row.Gauge == BandGauge.Below ? 1 : 0, 0, row.Plate, .96f, 1f, player.Plate);
+        if (row.Gauge == BandGauge.Strip) Raylib.DrawRectangleRec(new(0, row.Top, LaneX + 5, 3), Color.Black);   // 段のさかい目
+        Screen.EndScissorMode();
     }
 
-    private void DrawBandNotes(BandPlayer player, Course data, double viewMs)
+    private readonly List<(Note Note, float X, float EndX)> bandWords = new();
+
+    private void DrawBandNotes(BandPlayer player, Course data, double viewMs, bool words)
     {
-        DrawJudgeFrame();
         foreach (BarLine bar in data.BarLines)
         {
             if (!bar.Visible || !player.Passes(bar.Branch, bar.BranchIndex)) continue;
             float x = GetX(bar.TimeMs, bar.Bpm, bar.Scroll, viewMs);
-            if (x < LaneX || x > noteRight) continue;
-            SmoothShapes.Line(new Vector2(x, LaneY), new Vector2(x, LaneY + BandNoteArea), 3, new Color(255, 255, 255, 120));
+            if (x < LaneX || x > Screen.Width) continue;
+            SmoothShapes.Line(new Vector2(x, LaneY + 12), new Vector2(x, LaneY + 212), 3, new Color(255, 255, 255, 200));
         }
 
         // 後ろの音符から描いて、手前の音符が上に重なるようにする
-        int shown = -1;
-        double shownAt = double.NegativeInfinity;
+        bandWords.Clear();
         for (int i = data.Notes.Count - 1; i >= 0; i--)
         {
             Note note = data.Notes[i];
             if (!player.Passes(note.Branch, note.BranchIndex)) continue;
             bool passed = viewMs >= note.TimeMs;
-            if (passed && player.Judged.TryGetValue(i, out int result))
-            {
-                if (result != MatchDetail.Popped && note.TimeMs > shownAt) (shown, shownAt) = (result, note.TimeMs);
-                if (result != MatchDetail.Bad) continue;   // 叩けた音符・割れた風船は消える。不可はそのまま流れていく
-            }
+            // 叩けた音符・割れた風船は消える。不可はそのまま流れていく
+            if (passed && player.Judged.TryGetValue(i, out int result) && result != MatchDetail.Bad) continue;
             float x = GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
             if (note.IsBalloon)
             {
@@ -253,16 +431,10 @@ public partial class PlayScene
                 if (passed) x = JudgeX;
             }
             float endX = note.IsRoll ? GetX(note.EndTimeMs, note.Bpm, note.Scroll, viewMs) : x;
+            if (x - SeWidth > Screen.Width || endX + SeWidth < 0) continue;
             DrawNote(note, x, endX, heat: false);
+            if (words) bandWords.Add((note, x, endX));
         }
-
-        // いま叩いた音符の判定
-        double age = viewMs - shownAt;
-        if (shown < 0 || age > 300) return;
-        var (text, color) = shown switch
-        {
-            MatchDetail.Good => ("良", BandGoodColor), MatchDetail.Ok => ("可", Color.White), _ => ("不可", BandBadColor),
-        };
-        MenuDraw.Outlined(text, new(JudgeX - 90, LaneY + 2 - 8 * (float)Math.Min(1, age / 80), 180, 56), 44, color, Color.Black);
+        foreach (var (note, x, endX) in bandWords) DrawSeText(note, x, endX);
     }
 }

@@ -80,6 +80,16 @@ internal static class MatchBot
         var steps = new List<(double, MatchStats)>();
         var rolls = new List<double>();
         var hits = new List<(double, int)>();
+        // 叩いた所：左右を交互に。大きい音符は両手
+        var taps = new List<(double, int)>();
+        bool right = true;
+        void Tap(double time, bool don, bool both)
+        {
+            int left = don ? 1 : 0;
+            if (both || !right) taps.Add((time, MatchDetail.Tap(time, left)));
+            if (both || right) taps.Add((time, MatchDetail.Tap(time, 3 - left)));
+            right = !right;
+        }
         var numbers = course.Notes.Select((n, i) => (n, i)).ToDictionary(p => p.n, p => p.i);   // 音符の番号（どの PC でも同じ）
         int combo = 0, good = 0, ok = 0, bad = 0;
         void Step(double time) => steps.Add((time, new MatchStats(stats.Score, (int)Math.Floor(stats.Gauge), combo, good, ok, bad)));
@@ -100,6 +110,8 @@ internal static class MatchBot
                 stats.ApplyJudge(note, judge, path);
                 if (judge == PlayJudgement.Bad) { bad++; combo = 0; }
                 else { combo++; if (judge == PlayJudgement.Good) good++; else ok++; }
+                if (judge != PlayJudgement.Bad)
+                    Tap(note.TimeMs, note.Type is NoteType.Don or NoteType.BigDon, note.Type is NoteType.BigDon or NoteType.BigKa);
                 hits.Add((note.TimeMs, numbers[note] * 4 + judge switch
                 {
                     PlayJudgement.Good => MatchDetail.Good, PlayJudgement.Ok => MatchDetail.Ok, _ => MatchDetail.Bad,
@@ -118,6 +130,7 @@ internal static class MatchBot
                     stats.ApplyRollHit(note);
                     double at = note.TimeMs + (i + 1) * 1000.0 / rate;
                     rolls.Add(at);
+                    Tap(at, true, false);
                     Step(at);
                     if (note.IsBalloon && i + 1 == note.BalloonCount) hits.Add((at, numbers[note] * 4 + MatchDetail.Popped));
                 }
@@ -128,6 +141,7 @@ internal static class MatchBot
         return new BotTimeline(steps.ToArray(), end, firstBar)
         {
             RollTimes = rolls.ToArray(), Hits = hits.OrderBy(h => h.Item1).ToArray(), Branch = (int)path,
+            Taps = taps.OrderBy(t => t.Item1).ToArray(),
         };
     }
 

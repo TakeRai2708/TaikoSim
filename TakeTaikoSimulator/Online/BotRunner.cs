@@ -8,10 +8,18 @@ internal sealed record BotTimeline((double TimeMs, MatchStats Stats)[] Steps, do
     // 連打した時刻・1つずつの判定（時刻の順。MatchDetail の番号）・通る譜面分岐（12/22）
     public double[] RollTimes { get; init; } = [];
     public (double TimeMs, int Hit)[] Hits { get; init; } = [];
+    public (double TimeMs, int Tap)[] Taps { get; init; } = [];   // 叩いた所（MatchDetail.Taps の番号）
     public int Branch { get; init; }
 
-    public MatchDetail DetailAt(double chartMs) => new(RollTimes.Count(t => t <= chartMs), Branch,
-        Hits.TakeWhile(h => h.TimeMs <= chartMs).TakeLast(MatchDetail.Keep).Select(h => h.Hit).ToArray());
+    public MatchDetail DetailAt(double chartMs)
+    {
+        int taps = Taps.TakeWhile(t => t.TimeMs <= chartMs).Count();
+        return new(RollTimes.Count(t => t <= chartMs), Branch,
+            Hits.TakeWhile(h => h.TimeMs <= chartMs).TakeLast(MatchDetail.Keep).Select(h => h.Hit).ToArray())
+        {
+            TapCount = taps, Taps = Taps.Take(taps).TakeLast(MatchDetail.KeepTaps).Select(t => t.Tap).ToArray(),
+        };
+    }
 
     public MatchStats At(double chartMs)
     {

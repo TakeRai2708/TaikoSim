@@ -224,7 +224,8 @@ internal sealed partial class RoomPanel
     }
 
     // オンライン専用の背景：テーマの斜めグラデーション＋細かい点＋ゆっくり流れる線
-    static void DrawBackground(Rectangle screen)
+    // 3人で演奏するときの後ろにも使う（PlayScene.Band.cs）
+    internal static void DrawBackground(Rectangle screen)
     {
         UiTheme.FillBackground(screen);
         Color dot = Gui.WithAlpha(Gui.TextColor, 0.07f), wave = Gui.WithAlpha(Gui.AccentColor, 0.16f);
