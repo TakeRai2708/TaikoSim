@@ -133,6 +133,8 @@ internal sealed class RoomClient
     public Task Go(string match) => Text("go", Id, token, match);
     public Task<string> Report(string match, bool done, MatchStats stats, MatchDetail? detail = null) =>
         Text("report", Id, token, $"{match} {(done ? 1 : 0)} {stats} {detail ?? MatchDetail.Empty}");
+    // 読み込みが終わった。ms：読み込み画面の幕を開けられるまでの残り（12/23）
+    public Task Loaded(string match, long ms) => Text("loaded", Id, token, $"{match} {ms}");
     public Task Drop(string match) => Text("drop", Id, token, match);
     // ホスト：席に AUTO を入れる（答えは AUTO の番号）・外す（12/22）
     public async Task<int> AddAuto(int level, string name) =>

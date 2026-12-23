@@ -20,6 +20,7 @@ namespace TakeTaikoSimulator.Scenes
     //        ・曲名とサブタイトル …… 板が広がりきった瞬間に、いきなり出る
     //   ④ ここで曲を読み込む(読み込みが早く終わっても、幕が閉じてから 2秒は見せる)
     //      TaikøNauts は 3.83秒。12/21 たけらい「オフだったら３～５秒ぐらいで」：決めてから演奏まで全体で約4秒になるように 2秒にした
+    //      ルームのみんなで演奏では、全員の読み込みが終わるまで、幕を閉じたまま待つ（12/23 たけらい「ロード中にその処理してできたら幕開けていつも通り始める」）
     //   ⑤ 消える(0.29秒)
     //        ・曲名 …… 板がつぶれ始めると同時に消える
     //        ・曲名の板 …… 0.03秒後から 0.09秒で、上下につぶれて消える
@@ -68,6 +69,7 @@ namespace TakeTaikoSimulator.Scenes
         private static Scene? target;      // 演奏画面
         private static bool requested;     // 画面の切り替えを頼んだか
         private static string title = "", subtitle = "";
+        private static Online.IOnlineMatch? gate;   // 全員の読み込みを待つ演奏（ルームのみんなで演奏だけ）
         private static LoadingBoard? board;   // null なら、いつもの板（Plate.png）
 
         // 選曲画面を操作させない・演奏画面を止めておく間(幕が開き始めたら、演奏画面は動く)
@@ -82,6 +84,7 @@ namespace TakeTaikoSimulator.Scenes
             board = songBoard;
             waitSeconds = wait ?? WaitSeconds;
             target = scene;
+            gate = (scene as PlayScene)?.Match;
             title = songTitle;
             subtitle = songSubtitle;
             requested = false;
@@ -112,13 +115,16 @@ namespace TakeTaikoSimulator.Scenes
                     shownTime += dt;
                     if (SceneManager.Current != target) break; // まだ読み込んでいない
                     afterLoad += dt;
-                    if (shownTime >= ShowSeconds && afterLoad >= AfterLoadSeconds) Next(Phase.Out);
+                    float left = Math.Max(0f, Math.Max(ShowSeconds - shownTime, AfterLoadSeconds - afterLoad));
+                    // 自分が幕を開けられる時刻を先に伝えておく。待っている間に全員そろえば、1人のときと同じ長さで開く
+                    gate?.Loaded((int)((left + OutSeconds) * 1000f));
+                    if (left <= 0f && (gate?.OpensInMs ?? 0) <= OutSeconds * 1000f) Next(Phase.Out);
                     break;
                 case Phase.Out:
                     if (timer >= OutSeconds) Next(Phase.Open);
                     break;
                 case Phase.Open:
-                    if (timer >= CurtainSeconds) { phase = Phase.None; target = null; }
+                    if (timer >= CurtainSeconds) { phase = Phase.None; target = null; gate = null; }
                     break;
             }
         }
@@ -203,6 +209,13 @@ namespace TakeTaikoSimulator.Scenes
 
             DrawChara(tIn, tOut);
             DrawPlate(tIn, tOut);
+            // 自分は開けられるのに、ほかの人の読み込みが終わっていない
+            if (phase == Phase.Show && gate != null && shownTime >= ShowSeconds + 0.5f && double.IsPositiveInfinity(gate.OpensInMs))
+            {
+                const string wait = "ほかの人の読み込みを待っています";
+                Vector2 m = FontManager.MeasureSkinMain(wait, 40f);
+                FontManager.DrawSkinMainOutlined(wait, 960f - m.X / 2f, 580f, 40f, Color.White, Color.Black, Math.Min(4f, DynamicFont.MaxOutline(40f)));
+            }
         }
 
         // ドンとカツ(Chara.png の左半分と右半分を、左右反対向きに動かす)

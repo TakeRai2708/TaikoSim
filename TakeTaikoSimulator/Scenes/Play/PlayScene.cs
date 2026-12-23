@@ -822,6 +822,7 @@ namespace TakeTaikoSimulator.Scenes
             if (IsOnline && course != null)
             {
                 online ??= Match ?? new OnlineDuel(Room!, path, (int)course.Type);
+                online.Loaded(0);   // ふつうは読み込み画面が先に伝えている（SongLoading）
                 if (!online.Started) return;
                 online.Report(CurrentMatchStats(), CurrentMatchDetail());
             }

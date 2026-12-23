@@ -20,10 +20,16 @@ internal sealed class RoomMatch : IOnlineMatch
     volatile string status = "接続中";
     volatile MatchRival[] rivals = [];
     long start = long.MaxValue;
+    long openAt = long.MaxValue;   // 自分が幕を開けられる時刻（読み込みが終わるまでは MaxValue）
+    volatile bool aborted;
 
     public BatonLink? Baton { get; }
     // バトンタッチは、順番が届いてから始める
     public bool Started => Environment.TickCount64 >= Interlocked.Read(ref start) && (Baton == null || Baton.Rule != null);
+    public void Loaded(int ms) => Interlocked.CompareExchange(ref openAt, Environment.TickCount64 + ms, long.MaxValue);
+    // 通信が切れたときは、待たずに幕を開ける（演奏画面に理由が出て、Esc で戻れる）
+    public double OpensInMs => aborted ? 0
+        : Interlocked.Read(ref start) is var at && at == long.MaxValue ? double.PositiveInfinity : at - Environment.TickCount64;
     public string Status => status;
     public IReadOnlyList<MatchRival> Rivals => rivals;
     public void Report(MatchStats value) { lock (gate) stats = value; }
@@ -48,11 +54,13 @@ internal sealed class RoomMatch : IOnlineMatch
         // 開始前なら時計を止めたまま（Esc で戻る）。始まっていたら、手元の演奏はそのまま続けられる
         if (!Started) Interlocked.Exchange(ref start, long.MaxValue);
         status = reason;
+        aborted = true;
     }
 
     async Task Run()
     {
         long lastOk = Environment.TickCount64;
+        bool toldLoaded = false;
         // 途中でやめたときは、画面が先に閉じても（closed）、やめたことだけは必ず送る
         //   （送らないと、ルームが「演奏中」のまま8秒、AUTO がいると曲が終わるまで戻らなかった。12/22）
         while (!closed || leaving)
@@ -71,6 +79,11 @@ internal sealed class RoomMatch : IOnlineMatch
             long sent = Environment.TickCount64;
             try
             {
+                if (!toldLoaded && Interlocked.Read(ref openAt) is var open && open != long.MaxValue)
+                {
+                    await client.Loaded(id, Math.Max(0, open - Environment.TickCount64));
+                    toldLoaded = true;
+                }
                 if (Baton != null) await client.SyncBaton(id, Baton);
                 reply = await client.Report(id, done, mine, more);
                 lastOk = Environment.TickCount64;
@@ -105,7 +118,7 @@ internal sealed class RoomMatch : IOnlineMatch
                 }
                 return;
             }
-            await Task.Delay(200);
+            await Task.Delay(Started ? 200 : 100);   // 始まる前は、開ける時刻が早く届くように細かく聞く
         }
     }
 
@@ -133,14 +146,20 @@ internal sealed class RoomMatch : IOnlineMatch
         }
         rivals = list.ToArray();
         long now = Environment.TickCount64;
-        if (!Started && state != "gathering" && startIn >= 0 && Interlocked.Read(ref start) == long.MaxValue)
+        // 届くのが遅れて、もう開始時刻を過ぎていたら（マイナス）、すぐ始める
+        if (state == "playing" && Interlocked.Read(ref start) == long.MaxValue)
             Interlocked.Exchange(ref start, sent + (now - sent) / 2 + startIn);
+        if (state == "finished" && Interlocked.Read(ref start) == long.MaxValue)
+        {
+            Abort("演奏に参加できませんでした");
+            return true;
+        }
 
         int total = list.Count + 1;
         int rank = 1 + list.Count(r => !r.Dropped && r.Stats.Score > mine.Score);
         status = state switch
         {
-            "gathering" => "ほかの人を待っています",
+            "gathering" or "loading" => "ほかの人を待っています",
             "finished" when Baton != null => $"みんなでつないだ結果　{mine.Score:N0}点",
             "finished" => $"{rank}位（{total}人中）　{mine.Score:N0}点",
             _ when !Started => $"開始まで {Math.Max(1, (startIn + 999) / 1000)} 秒",

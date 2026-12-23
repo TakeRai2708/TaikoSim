@@ -94,8 +94,8 @@ internal sealed class BotRunner
                     string reply = await client.BotReport(match, key, finished, stats, started ? plan.DetailAt(chartMs + DetailAheadMs) : MatchDetail.Empty);
                     lastOk = Environment.TickCount64;
                     var head = reply.Split(' ');
-                    if (head.Length == 2 && long.TryParse(head[1], out long startIn) && head[0] != "gathering"
-                        && Interlocked.Read(ref start) == long.MaxValue && startIn >= 0)
+                    if (head.Length == 2 && long.TryParse(head[1], out long startIn) && head[0] == "playing"
+                        && Interlocked.Read(ref start) == long.MaxValue)
                         Interlocked.Exchange(ref start, now + startIn);
                     if (head[0] == "finished") return;
                     if (batons[i] is { } baton)

@@ -148,7 +148,15 @@ foreach (var (label, Client) in transports)
 
         var playHost = new RoomMatch(host, match, () => new OnlineScene());
         var playA = new RoomMatch(a, match, () => new OnlineScene());
-        Check(!playHost.Started);
+        // 全員の読み込みが終わるまでは始まらない（12/23）。最後の人が終わったら、その人の残りに合わせて、全員が同じ時刻に始まる
+        await Denied(b.Loaded(match, 0), HttpStatusCode.NotFound);
+        await Denied(a.Loaded(match, -1), HttpStatusCode.BadRequest);
+        playHost.Loaded(300);
+        await Task.Delay(1500);
+        Check(!playHost.Started && !playA.Started && double.IsPositiveInfinity(playHost.OpensInMs) && playHost.Status == "ほかの人を待っています");
+        playA.Loaded(1500);
+        await Until(() => !double.IsPositiveInfinity(playHost.OpensInMs) && !double.IsPositiveInfinity(playA.OpensInMs), "open time");
+        Check(Math.Abs(playHost.OpensInMs - playA.OpensInMs) < 100 && playA.OpensInMs is > 700 and <= 1550);
         await Until(() => playHost.Started && playA.Started, "start");
         playHost.Report(new MatchStats(1000, 50, 10, 9, 1, 0));
         playA.Report(new MatchStats(2000, 60, 20, 18, 2, 0), new MatchDetail(7, 5, [4, 9, 14]) { MaxCombo = 25, TapCount = 30, Taps = [401, 406] });
@@ -173,6 +181,8 @@ foreach (var (label, Client) in transports)
         await host.Go(second);
         var stay = new RoomMatch(host, second, () => new OnlineScene());
         var quit = new RoomMatch(a, second, () => new OnlineScene());
+        stay.Loaded(0);
+        quit.Loaded(0);
         await Until(() => stay.Started && quit.Started, "second start");
         quit.Leave();
         await Until(() => stay.Rivals.Count == 1 && stay.Rivals[0].Dropped, "dropped");
@@ -180,11 +190,28 @@ foreach (var (label, Client) in transports)
         await Until(() => stay.Status.StartsWith("1位（2人中）"), "finish after drop");
         stay.Close();
 
+        // 読み込みの途中で抜けた人は待たない
+        string early = await host.StartMatch(digest);
+        await host.Ready(early, 3, "ホスト");
+        await a.Ready(early, 3, "エー");
+        await host.Go(early);
+        var alone = new RoomMatch(host, early, () => new OnlineScene());
+        var gone = new RoomMatch(a, early, () => new OnlineScene());
+        alone.Loaded(0);
+        await Task.Delay(500);
+        Check(!alone.Started);
+        gone.Leave();
+        await Until(() => alone.Started, "start without the one who left");
+        alone.Finish(default);
+        await Until(() => alone.Status.StartsWith("1位"), "finish alone");
+        alone.Close();
+
         // ホストが解散したら、演奏中の人には「ルームが終わりました」と出る
         string third = await host.StartMatch(digest);
         await a.Ready(third, 3, "エー");
         await host.Go(third);
         var orphan = new RoomMatch(a, third, () => new OnlineScene());
+        orphan.Loaded(0);
         await Until(() => orphan.Started, "third start");
         await host.Leave();
         await Until(() => orphan.Status.Contains("ルームが終わりました"), "host left");
@@ -314,7 +341,8 @@ foreach (var (label, Client) in transports)
         await host.Go(match);
         runner.Start();
         var play = new RoomMatch(host, match, () => new OnlineScene());
-        await Until(() => play.Started, "auto start");
+        play.Loaded(0);   // もう1人（エー）は読み込みの連絡も報告もしないので、8秒で「切断」になってから始まる
+        await Until(() => play.Started, "auto start", 15);
         // 演奏画面の時計は開始の3秒後に譜面の 0 ms になる。そのあと AUTO の点数が届く
         await Until(() => play.Rivals.Any(r => r.Name == "AUTO（上級者）" && r.Stats.Score == 3000 && r.Done), "auto score", 15);
         var auto = play.Rivals.First(r => r.Name == "AUTO（上級者）");

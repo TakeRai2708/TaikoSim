@@ -11,6 +11,7 @@ namespace TakeTaikoSimulator.Online;
 // 要求は (op, arg, key, value) の4つの文字列。答えは状態コード（HTTP と同じ番号）と中身のバイト列。
 //   list / create / join / invite / status / download / leave：ルームと曲の配布（12/16 以前と同じ）
 //   match / ready / go / report / drop：みんなで演奏（12/16 A）
+//   loaded：読み込みが終わった（12/23）。全員そろったら、読み込み画面の幕を開ける時刻（＝演奏の時計が動き出す時刻）を決める
 //   cancel：準備をやめて、曲を選ぶ前に戻す（選曲担当かホスト。12/22）
 //   ok：準備OK・取り消し（12/17）。ルームの全員が準備OKになったら、go がなくても始まる
 //   plate：ルームの画面に出すネームプレート（12/22）／ chat：チャット（12/22）
@@ -26,8 +27,12 @@ internal sealed class RoomCore
     const long MemberTimeoutMs = 90000;
     // 演奏中に報告が来なくなったら切断あつかいにする時間（1対1対戦のサーバーと同じ8秒）
     const long PlayerTimeoutMs = 8000;
-    // スタートから演奏開始まで。読み込み画面（虹色の幕）の時間も入るので、1対1対戦（3秒）より長くする
-    const long CountdownMs = 6000;
+    // 12/23 たけらい「ロード中にその処理してできたら幕開けていつも通り始める」：
+    //   前はスタートから6秒後に決め打ちで、読み込みが早いと演奏画面で止まって待っていた。
+    //   今は全員の loaded がそろってから、少し先（全員に時刻が届くまでの余裕）を開始にする
+    const long OpenMarginMs = 800;
+    // 読み込みが終わらない人がいても、スタートからこれだけたったら始める
+    const long LoadLimitMs = 20000;
     // チャット：残しておく数と、1つの長さの上限（文字）
     const int ChatKeep = 40;
     public const int ChatLimit = 60;
@@ -136,7 +141,10 @@ internal sealed class RoomCore
     {
         public readonly string Id = Token(), Digest = digest;
         public string State = "gathering";   // gathering（難易度を選んで待つ）→ playing → finished
-        public long Start = long.MaxValue;
+        public long Start = long.MaxValue, Began;   // Start：全員の読み込みが終わるまでは MaxValue
+        // report・botreport の答えの状態。loading：演奏は決まったが、まだ読み込みを待っている
+        public string Phase => State == "playing" && Start == long.MaxValue ? "loading" : State;
+        public long StartIn(long now) => Start == long.MaxValue ? -1 : Start - now;
         public bool Rotated;   // 終わったあとの選曲担当の交代が済んだか
         public readonly Dictionary<string, Player> Players = new();
 
@@ -155,7 +163,7 @@ internal sealed class RoomCore
         public readonly string Name = name;
         public int Course = course;
         public int Received;   // バトンタッチ：この人から届いた判定の数
-        public long Seen = now;
+        public long Seen = now, OpenAt = long.MaxValue;   // OpenAt：幕を開けられる時刻（読み込みが終わるまでは MaxValue）
         public string Stats = "0 0 0 0 0 0", Detail = MatchDetail.Empty.ToString();
         public int No;         // ルームに入った順の番号（抜けても変わらない）。AUTO は席の番号（-1、-2…）
         public bool Done, Dropped, Ok;
@@ -169,7 +177,7 @@ internal sealed class RoomCore
     static void Begin(Match match, long now)
     {
         match.State = "playing";
-        match.Start = now + CountdownMs;
+        match.Began = now;
         match.Order = match.Players.Values.Select(p => p.No).OrderBy(no => no < 0).ThenBy(Math.Abs).ToArray();
         // 完全ランダム：同じ人が続くこともある。長い列を先に決めておいて、最後まで行ったら最初から
         if (match.OrderKind == 1) RandomNumberGenerator.Shuffle<int>(match.Order);
@@ -210,11 +218,18 @@ internal sealed class RoomCore
     {
         if (match.State != "playing") return;
         foreach (var player in match.Players.Values)
-            if (!player.Done && now >= match.Start && now - player.Seen > PlayerTimeoutMs)
+            if (!player.Done && (match.Start == long.MaxValue || now >= match.Start) && now - player.Seen > PlayerTimeoutMs)
                 player.Done = player.Dropped = true;
         // 人が全員、途中でやめたか切断なら、AUTO の演奏は待たない
         if (match.Players.Values.All(p => p.Done)
             || match.Players.All(p => p.Key.StartsWith(BotPrefix) || p.Value.Dropped)) match.State = "finished";
+        else if (match.Start == long.MaxValue)
+        {
+            // 読み込み待ち：抜けた人と AUTO は待たない
+            var humans = match.Players.Where(p => !p.Key.StartsWith(BotPrefix) && !p.Value.Done).Select(p => p.Value.OpenAt).ToArray();
+            if (humans.All(at => at != long.MaxValue)) match.Start = Math.Max(now + OpenMarginMs, humans.Max());
+            else if (now - match.Began > LoadLimitMs) match.Start = now + OpenMarginMs;
+        }
     }
 
     public Reply Handle(string op, string arg, string key, string value)
@@ -377,6 +392,18 @@ internal sealed class RoomCore
                     return Reply.BadRequest;
                 Begin(match, now);
                 return Reply.Ok;
+            case "loaded":
+            {
+                // 「ID 幕を開けられるまでの残り（ミリ秒）」
+                var parts = value.Split(' ');
+                if (parts.Length != 2 || !int.TryParse(parts[1], out int ms) || ms is < 0 or > 10000) return Reply.BadRequest;
+                if (room.Match is not { State: not "gathering" } loading || loading.Id != parts[0]
+                    || !loading.Players.TryGetValue(key, out var loader)) return Reply.NotFound;
+                loader.Seen = now;
+                loader.OpenAt = now + ms;
+                UpdateMatch(loading, now);
+                return Reply.Ok;
+            }
             case "report":
                 return Report(room, key, value, now);
             case "drop":
@@ -484,7 +511,7 @@ internal sealed class RoomCore
             bot.Done = parts[2] == "1";
         }
         UpdateMatch(match, now);
-        return Reply.Text($"{match.State} {(match.State == "gathering" ? -1 : match.Start - now)}");
+        return Reply.Text($"{match.Phase} {match.StartIn(now)}");
     }
 
     // 演奏中の報告：「ID 終わったか（0/1） 点数 ゲージ コンボ 良 可 不可 くわしい中身（MatchDetail）」
@@ -502,8 +529,7 @@ internal sealed class RoomCore
             me.Done = parts[1] == "1";
         }
         UpdateMatch(match, now);
-        long startIn = match.State == "gathering" ? -1 : match.Start - now;
-        var lines = new List<string> { $"{match.State} {startIn}" };
+        var lines = new List<string> { $"{match.Phase} {match.StartIn(now)}" };
         foreach (var (token, player) in match.Players)
             if (token != key)
                 lines.Add($"{player.Name}\t{player.Course}\t{player.Stats}\t{(player.Done ? 1 : 0)}\t{(player.Dropped ? 1 : 0)}\t{player.No}\t{player.Detail}");
