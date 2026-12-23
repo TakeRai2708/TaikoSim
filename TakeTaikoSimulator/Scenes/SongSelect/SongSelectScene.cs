@@ -1401,6 +1401,8 @@ namespace TakeTaikoSimulator.Scenes
             StartSelectedCourse(type, diffSong);
         }
 
+        private const float JumpWaitSeconds = 1.25f;   // どんちゃんのジャンプを見せてから、幕を閉じ始めるまで
+
         private void StartSelectedCourse(CourseType type, SongEntry song)
         {
             if (!SceneManager.SkipTransitions) MenuVoice.Play(DecideDifficultyVoice);
@@ -1413,13 +1415,15 @@ namespace TakeTaikoSimulator.Scenes
             if (RoomSong != null) { Sharing!.ChooseCourse(type); return; }
             if (Sharing != null) { Sharing.OfferSong(song, offerCategory, type); return; }
             // どんちゃんがジャンプする長さだけ待って幕（12/21 たけらい「オフだったら３～５秒ぐらいで」）
-            //   前は TaikøNauts の録画どおり 2.53秒止めていた。決めてから演奏まで全体で4秒くらいになるように、いちばん長くても 1秒にする
+            //   前は TaikøNauts の録画どおり 2.53秒止めていた。決めてから演奏まで全体で4秒くらいになるように、1.25秒にする
+            //   12/23 たけらい「難易度選んだ後のアニメがドパガキしようっぽくなってる」：スキンの songSelectSongStartTime（とび上がるまでの時間。約0.4秒）だけ待っていたので、
+            //   ジャンプが見えないうちに幕が閉じて、全体も 3.14秒（ログの3回とも）しかなかった
             //   どんちゃんがいないスキン（シンプルなど）は、今までどおり 0.4秒で幕。ドパガキの画面移行の省略が ON なら待たない
             float? wait = null;
             if (!SceneManager.SkipTransitions && chara.Config is CharaConfig cc && chara.HasAnim(CharaBaker.SongStartAnim))
             {
                 chara.PlayHold(CharaBaker.SongStartAnim, cc.SongSelectSongStartTime, cc.SongSelectSongStartJumpIndex);
-                wait = Math.Clamp(cc.SongSelectSongStartTime / 1000f, 0.4f, 1f);
+                wait = JumpWaitSeconds;
             }
             // 曲の読み込み画面(虹色の幕)をはさんで演奏へ。読み込みは幕が閉じてから
             Scene target = training ? new TrainingScene(song.TjaPath, type)
