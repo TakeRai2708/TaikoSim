@@ -156,7 +156,29 @@ namespace TakeTaikoSimulator.Input
 
         // まず英数字・ファンクションキーなど、確実に対応が分かるキーだけを照合する。
         // 日本語キーボードの記号キーなどは誤照合せず、VK番号のままCSVに保存する。
-        private static KeyboardKey? MapKey(uint vk, uint scan, bool extended)
+        // 記号のキー。日本語と英語のキーボードで vk が違うので、raylib（GLFW）と同じく、キーの場所の番号（scan）で決める（12/24）
+        private static KeyboardKey? MapSymbol(uint scan, bool extended) => (scan, extended) switch
+        {
+            (0x0C, false) => KeyboardKey.Minus,
+            (0x0D, false) => KeyboardKey.Equal,
+            (0x1A, false) => KeyboardKey.LeftBracket,
+            (0x1B, false) => KeyboardKey.RightBracket,
+            (0x27, false) => KeyboardKey.Semicolon,
+            (0x28, false) => KeyboardKey.Apostrophe,
+            (0x29, false) => KeyboardKey.Grave,
+            (0x2B, false) => KeyboardKey.Backslash,
+            (0x33, false) => KeyboardKey.Comma,
+            (0x34, false) => KeyboardKey.Period,
+            (0x35, false) => KeyboardKey.Slash,
+            (0x35, true) => KeyboardKey.KpDivide,
+            (0x37, false) => KeyboardKey.KpMultiply,
+            (0x4A, false) => KeyboardKey.KpSubtract,
+            (0x4E, false) => KeyboardKey.KpAdd,
+            (0x53, false) => KeyboardKey.KpDecimal,
+            _ => null,
+        };
+
+        internal static KeyboardKey? MapKey(uint vk, uint scan, bool extended)
         {
             if (vk is >= 0x30 and <= 0x39 or >= 0x41 and <= 0x5A)
                 return (KeyboardKey)(int)vk;
@@ -188,7 +210,7 @@ namespace TakeTaikoSimulator.Input
                 0xA4 => (KeyboardKey)342,   // 左Alt
                 0xA5 => (KeyboardKey)346,   // 右Alt
                 0x12 => (KeyboardKey)(extended ? 346 : 342),
-                _ => null
+                _ => MapSymbol(scan, extended)
             };
         }
 

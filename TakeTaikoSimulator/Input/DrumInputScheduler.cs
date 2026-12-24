@@ -77,7 +77,8 @@ namespace TakeTaikoSimulator.Input
                 if (gap + last.FrameMs < TickMs - 0.001) fits = false;       // いちばん離れていても、近すぎる
                 else if (gap - frameMs >= TickMs - 0.001) fits = true;       // いちばん近くても、離れている
                 else if (osMs is uint now && last.OsMs is uint before) fits = unchecked((int)(now - before)) >= 15;
-                else fits = gap >= TickMs - 2;
+                // Windows の時刻が無いキー：迷ったら残す。同じコマで取り出した2打は、コマが枠より長いときだけ離れていたことがありえる
+                else fits = gap >= 1 || last.FrameMs > TickMs + 1;
                 if (!fits) return false;
             }
             lastKept = (realMs, frameMs, osMs);
