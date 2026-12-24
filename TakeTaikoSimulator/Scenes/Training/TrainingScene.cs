@@ -254,7 +254,13 @@ public partial class PlayScene
         if (trainingOptions.IsOpen) trainingOptions.Close();
         else if (trainingFlowOpen) CloseTrainingFlow();
         else if (trainingMenuOpen) { trainingMenuOpen = false; MenuSounds.Ka(); }
-        else if (!trainingPaused) PauseTraining();
+        else
+        {
+            if (!trainingPaused) PauseTraining();
+            // ここから押し続けたら終わる。Esc を押したコマは、本体（Game.Update）が「戻る」に使って Update を呼ばないので、
+            //   UpdateTrainingExit では「押された」を見つけられない（12/24 たけらい「長押しで終わるができない」）
+            trainingExitHold = 0f;
+        }
     }
 
     private bool UpdateTrainingExit(float dt)
