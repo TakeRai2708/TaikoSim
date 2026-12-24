@@ -18,7 +18,6 @@ namespace TakeTaikoSimulator.Input
     public sealed class DrumInputScheduler
     {
         private const double TickMs = 1000.0 / 60.0;
-        private const double SlowFrameMs = 8;
         private readonly Queue<ScheduledDrumHit> pending = new();
         private (double RealMs, double FrameMs, uint? OsMs)? lastKept;   // 最後に残した打（60打/秒制限）
         private double lastScheduledMs = double.NegativeInfinity;
@@ -63,19 +62,22 @@ namespace TakeTaikoSimulator.Input
         }
 
         // 前に残した打から、枠1つ分（実時間で16.67ms）あいているか
-        //   コマが長いとき（125FPS より遅い・処理落ち）は、離れて叩いた2打も同じ時刻に取り出される。取り出した時刻だけで
-        //   決めると、正しい打まで捨ててしまう（12/24 Codex の指摘）→ Windows がメッセージに付けた時刻で決める。
-        //   その時刻は約15.6ms刻みなので、1刻み（15ms）あいていれば残す
+        //   キーはコマごとにまとめて取り出すので、取り出した時刻は、押した時刻より最大1コマ遅い。取り出した時刻の差だけで
+        //   決めると、離れて叩いた正しい打まで捨ててしまう（12/24 Codex の指摘。30FPS でも 144FPS でも起きる）
+        //   → 押した間隔の、ありえる範囲で考える。どちらともいえないときは、Windows がメッセージに付けた時刻で決める
+        //     （約15.6ms刻みなので、1刻み＝15ms あいていれば残す）
         private bool Fits(DrumInputEvent item, double frameMs)
         {
             double realMs = (item.NativeEvent?.CapturedAt ?? item.CollectedAt) * 1000.0 / Stopwatch.Frequency;
             uint? osMs = item.NativeEvent?.MessageTime;
             if (lastKept is { } last)
             {
-                bool slow = Math.Max(frameMs, last.FrameMs) > SlowFrameMs;
-                bool fits = slow && osMs is uint now && last.OsMs is uint before
-                    ? unchecked((int)(now - before)) >= 15
-                    : realMs - last.RealMs >= TickMs - (slow ? 2 : 0.001);   // 60FPS のコマの長さのゆれで捨てない
+                double gap = realMs - last.RealMs;
+                bool fits;
+                if (gap + last.FrameMs < TickMs - 0.001) fits = false;       // いちばん離れていても、近すぎる
+                else if (gap - frameMs >= TickMs - 0.001) fits = true;       // いちばん近くても、離れている
+                else if (osMs is uint now && last.OsMs is uint before) fits = unchecked((int)(now - before)) >= 15;
+                else fits = gap >= TickMs - 2;
                 if (!fits) return false;
             }
             lastKept = (realMs, frameMs, osMs);

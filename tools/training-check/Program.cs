@@ -85,14 +85,17 @@ static int Keep(IEnumerable<double> presses, double fps)
     }
     return kept;
 }
-foreach (double fps in new[] { 30.0, 60, 100, 165, 1000 })
+foreach (double fps in new[] { 30.0, 60, 100, 125, 144, 165, 240, 1000 })
 {
-    // 毎秒40打（25ms間隔）の1キーずつの連打は、どのFPSでも1打も捨てない
-    int single = Keep(Enumerable.Range(0, 200).Select(i => 3.3 + i * 25.0), fps);
-    Check(single == 200, $"60打制限：{fps}FPS で正しい打を捨てない（{single}/200）");
-    // 4キー一緒（9msの間に4つ・毎秒17）：だいたい1ストローク1打（刻みをまたいだときだけ2打）
+    // 1キーずつの連打（毎秒40・50・58打）は、どのFPS・どのずれ方でも1打も捨てない
+    int lost = 0;
+    foreach (double rate in new[] { 40.0, 50, 58 })
+        for (double from = 0.1; from < 40; from += 1.7)
+            lost += 200 - Keep(Enumerable.Range(0, 200).Select(i => from + i * 1000 / rate), fps);
+    // 4キー一緒（9msの間に4つ・毎秒17）：1ストローク1打。刻みをまたいだときだけ2打
     int mash = Keep(Enumerable.Range(0, 85).SelectMany(i => Enumerable.Range(0, 4).Select(k => 3.3 + i * 1000 / 17.0 + k * 3)), fps);
-    Console.WriteLine($"  {fps}FPS：1キーずつ {single}/200、4キー85ストローク {mash}打");
+    Console.WriteLine($"  {fps}FPS：1キーずつで捨てた数 {lost}、4キー85ストローク {mash}打");
+    Check(lost == 0, $"60打制限：{fps}FPS で正しい打を捨てない（{lost}打）");
     Check(mash is >= 85 and <= 150, $"60打制限：{fps}FPS の4キー連打");
 }
 // 0.5倍でも実時間の60Hz枠は16.67ms。通常1倍の動作も変わらないことを確かめる。
