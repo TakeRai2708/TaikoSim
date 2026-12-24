@@ -19,7 +19,7 @@ namespace TakeTaikoSimulator.Scenes
     //   満たした条件のバーは虹色。割った条件は灰色。
     //   ドン・Enter で演出を飛ばす／もう一度で段位選択へ（何もしなければ 25秒で戻る）
     //   スキンに Image/09.DanResult/ があれば、その画像で描く（DanResultAStyle。11/5 の六段の動画で測った）
-    public sealed class DanResultScene : Scene
+    public sealed partial class DanResultScene : Scene
     {
         public override Platform.DiscordPresence.Info? Presence => new("段位道場", "リザルト");
 
@@ -28,8 +28,8 @@ namespace TakeTaikoSimulator.Scenes
         internal Online.DanMode Mode { get; init; }
         public override bool IsOnline => Online != null;
 
-        private readonly DanPlay dan;
-        private readonly DanResultType result;
+        private DanPlay dan;             // いま見ている人の成績（ふつうは自分。DanResultMates.cs）
+        private DanResultType result;
         private float age;
 
         // ===== 時間（動画：内訳 約4秒 → まとめ。ゲージは約1秒で伸び、条件は 0.3秒ずつ） =====
@@ -80,6 +80,7 @@ namespace TakeTaikoSimulator.Scenes
         private bool bgmStarted;
 
         private readonly List<Texture2D> shodanTextures = new();
+        private DanResultType shodanFor;
         private Texture2D plate;
         private DanResultAStyle? aStyle;   // スキンに 09.DanResult の画像があるとき
 
@@ -116,6 +117,7 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Exit()
         {
+            UnloadMates();
             foreach (Texture2D t in shodanTextures) if (t.Id != 0) Raylib.UnloadTexture(t);
             shodanTextures.Clear();
             if (plate.Id != 0) { Raylib.UnloadTexture(plate); plate = default; }
@@ -169,6 +171,16 @@ namespace TakeTaikoSimulator.Scenes
         private void LoadImages()
         {
             plate = DanPlates.Load(dan.Course);   // スキンのプレート → 無ければ段位フォルダ
+            LoadShodan();
+        }
+
+        // 昇段演出のテキスト画像（合格の種類で変わる）
+        private void LoadShodan()
+        {
+            if (shodanFor == result) return;
+            shodanFor = result;
+            foreach (Texture2D t in shodanTextures) if (t.Id != 0) Raylib.UnloadTexture(t);
+            shodanTextures.Clear();
             if (result is DanResultType.Red or DanResultType.Gold)
             {
                 foreach (string rel in dan.Course.ShodanTextFor(result == DanResultType.Gold))
@@ -203,14 +215,17 @@ namespace TakeTaikoSimulator.Scenes
         public override void Update(float dt)
         {
             age += dt;
+            if (Switched) sinceSwitch += dt;
+            ApplyView();   // 切り替えたあと：まだ演奏中の人の数字を新しくする
             UpdateSounds();
-            if (age >= Math.Max(AutoBackSeconds, FullyShownAt + 10f)) { Back(); return; }
+            if (Switched ? sinceSwitch >= AutoBackSeconds : age >= Math.Max(AutoBackSeconds, FullyShownAt + 10f)) { Back(); return; }
+            if (UpdateSwitch()) return;
 
             bool pressed = InputManager.IsDonPressed()
                            || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
             if (!pressed) return;
 
-            if (age < FullyShownAt)
+            if (!Switched && age < FullyShownAt)
             {
                 SkipSounds();
                 age = FullyShownAt;
@@ -237,8 +252,8 @@ namespace TakeTaikoSimulator.Scenes
                 if (aStyle.HasStampAnime) aStyle.DrawStamp(age);
                 else DrawStamp(AStyleStampX, AStyleStampY);
                 DrawShodan();
-                PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "danResult", goGo: result != DanResultType.Failed);
-                NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 16, 950);
+                if (viewing == 0) PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "danResult", goGo: result != DanResultType.Failed);
+                NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 16, 950, preview: Viewed?.Plate);
                 DrawFooter();
                 DrawAutoNotice();
                 DrawMates();
@@ -258,36 +273,13 @@ namespace TakeTaikoSimulator.Scenes
             if (age < SummaryAt) DrawBreakdown();
             else DrawSummary();
 
-            PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "danResult", goGo: result != DanResultType.Failed);
-            NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 16, 950);
+            if (viewing == 0) PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "danResult", goGo: result != DanResultType.Failed);
+            NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 16, 950, preview: Viewed?.Plate);
             DrawStamp(StampX + StampSize / 2f, StampY + StampSize * 0.3f);
             DrawShodan();
             DrawFooter();
             DrawAutoNotice();
             DrawMates();
-        }
-
-        // 個別ゲージ：ほかの人の合否（右上から縦に）。スタンプが出てから見せる。まだ叩いている人は「演奏中」
-        private void DrawMates()
-        {
-            if (Online == null || Mode != TakeTaikoSimulator.Online.DanMode.Own || age < StampAt) return;
-            var rivals = Online.Rivals;
-            if (rivals.Count == 0) return;
-            Rectangle panel = new(1500, 16, 404, 56 + rivals.Count * 44);
-            UiTheme.FillPanel(panel, 20, 0.96f);
-            SmoothShapes.Border(panel, 20, 1.5f, Gui.AccentColor);
-            FontManager.Draw("みんなの合否", panel.X + 22, panel.Y + 12, 24, Gui.SakuraColor);
-            for (int i = 0; i < rivals.Count; i++)
-            {
-                var rival = rivals[i];
-                float y = panel.Y + 52 + i * 44, width = FontManager.Measure(rival.Name, 24).X;
-                FontManager.Draw(rival.Name, panel.X + 22, y, width > 220 ? 24 * 220 / width : 24, Gui.TextColor);
-                var verdict = (DanResultType)(rival.Detail.Branch % 4);
-                (string text, Color color) = rival.Dropped ? ("切断", Gui.MutedTextColor)
-                    : verdict == DanResultType.None ? ("演奏中", Gui.SubTextColor)
-                    : (Verdict(verdict), verdict switch { DanResultType.Gold => new Color(255, 205, 70, 255), DanResultType.Red => new Color(255, 120, 120, 255), _ => Gui.SubTextColor });
-                FontManager.Draw(text, panel.X + panel.Width - 22 - FontManager.Measure(text, 26).X, y - 1, 26, color);
-            }
         }
 
         // オートのときは段位の記録を残していないので、帯で知らせる（右下。段位の絵に重ならない所）
@@ -523,7 +515,7 @@ namespace TakeTaikoSimulator.Scenes
         // 左の段位プレートの上に「合格」のスタンプ
         private void DrawStamp(float cx, float cy)
         {
-            if (age < StampAt) return;
+            if (age < StampAt || result == DanResultType.None) return;
             float t = Math.Clamp((age - StampAt) / 0.25f, 0f, 1f);
             float scale = 1f + (1f - EaseOut(t)) * 0.8f;
             float size = StampSize * scale;

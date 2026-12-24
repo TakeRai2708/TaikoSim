@@ -64,6 +64,20 @@ internal sealed class DanTeam
     public static int[] Pack(DanPlay dan) =>
         [Hundredths(dan.Gauge), .. dan.Tallies.SelectMany(t => new[] { t.Great, t.Good, t.Miss, t.Roll, t.MaxCombo, (int)Math.Clamp(t.Score, 0, int.MaxValue) })];
 
+    // Pack の逆：1人分の成績に戻す（個別ゲージの結果で、友達のを見るときに使う）
+    public static DanPlay Unpack(DanCourse course, int[] numbers, bool done)
+    {
+        var play = new DanPlay(course) { Gauge = numbers.Length > 0 ? Math.Min(100, numbers[0] / 100.0) : 0 };
+        for (int song = 0; song < play.Tallies.Length; song++)
+        {
+            int Item(int item) => 1 + song * PerSong + item is var at && at < numbers.Length ? numbers[at] : 0;
+            DanSongTally tally = play.Tallies[song];
+            (tally.Great, tally.Good, tally.Miss, tally.Roll, tally.MaxCombo, tally.Score) = (Item(0), Item(1), Item(2), Item(3), Item(4), Item(5));
+            if (done || tally.Great + tally.Good + tally.Miss + tally.Roll > 0) play.SongIndex = song;
+        }
+        return play;
+    }
+
     static int Hundredths(double gauge) => (int)Math.Round(gauge * 100);
 
     // others：ほかの人（途中で抜けた人は入れない）の数字

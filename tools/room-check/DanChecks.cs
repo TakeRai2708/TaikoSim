@@ -99,6 +99,9 @@ internal static class DanChecks
         foreach (var t in big.Tallies) (t.Great, t.Good, t.Miss, t.Roll, t.MaxCombo, t.Score) = (2000, 1000, 1000, 2000, 9999, 12_345_678);
         string text = new MatchDetail(9999, 3, DanTeam.Pack(big)) { MaxCombo = 9999 }.ToString();
         Check(MatchDetail.IsValid(text) && MatchDetail.Parse(text).Hits.SequenceEqual(DanTeam.Pack(big)), "送れる長さ");
+        DanPlay back = DanTeam.Unpack(big.Course, DanTeam.Pack(big), true);
+        Check(DanTeam.Pack(back).SequenceEqual(DanTeam.Pack(big)) && back.IsLastSong && back.Overall() == big.Overall(), "友達の成績を元に戻す");
+        Check(DanTeam.Unpack(big.Course, [], false) is { SongIndex: 0, Gauge: 0 }, "まだ届いていない友達");
 
         var a = new DanTeam(dan, 100, 100);
         a.Update(mine, [DanTeam.Pack(other)]);

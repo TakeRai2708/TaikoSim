@@ -1039,9 +1039,7 @@ namespace TakeTaikoSimulator.Scenes
                 RollHits = totalRollHits,
                 MaxCombo = maxCombo,
                 // オンライン：リザルトで、ほかの人の結果も見られるように（カッで切り替え）
-                Rivals = Match == null || online == null || Baton != null ? null : online.Rivals.Select(r => new ResultRival(r.No,
-                    Plates != null && Plates.TryGetValue(r.No, out var plate) ? plate : new NamePlateConfig { Name = r.Name },
-                    chart?.Courses.Find(c => (int)c.Type == r.CourseNo))).ToList(),
+                Rivals = Match == null || online == null || Baton != null ? null : ResultRivals(),
             };
             // オンラインの演奏は記録しない（12/23 たけらい「オンラインは記録保存されないようにして」）
             if (!autoPlay && !isTraining && course != null && !IsOnline)
@@ -1198,6 +1196,11 @@ namespace TakeTaikoSimulator.Scenes
             return (title, song.Subtitle);
         }
 
+        // オンライン：結果画面で、ほかの人のを見るのに使う
+        private List<ResultRival> ResultRivals() => online!.Rivals.Select(r => new ResultRival(r.No,
+            Plates != null && Plates.TryGetValue(r.No, out var plate) ? plate : new NamePlateConfig { Name = r.Name },
+            chart?.Courses.Find(c => (int)c.Type == r.CourseNo))).ToList();
+
         // 段位道場の最後：記録を残して、段位リザルトへ
         private void FinishDanSong()
         {
@@ -1207,7 +1210,7 @@ namespace TakeTaikoSimulator.Scenes
             {
                 // みんなで段位は記録しない。結果を見たら、ルームの画面へ戻る
                 sentResult = true;
-                SceneManager.ChangeScene(new DanResultScene(DanView!) { Online = online, Mode = DanStyle.Dan });
+                SceneManager.ChangeScene(new DanResultScene(DanView!) { Online = online, Mode = DanStyle.Dan, Mates = online == null ? null : ResultRivals() });
                 return;
             }
             dan.SaveRecord();   // オート・途中でやめたときは、中で記録しない
