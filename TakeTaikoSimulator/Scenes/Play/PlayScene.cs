@@ -512,7 +512,7 @@ namespace TakeTaikoSimulator.Scenes
             PreloadPlayImages();
             chara.Load(IsDan);
             Restart();
-            if (isTraining && course != null) trainingTimeline = new TrainingTimeline(course);
+            if (isTraining && course != null) EnterTraining(course);
 
             // 段位：1曲目も、閉じた扉から始めて、開くと曲名を出す（本家・OpenTaiko と同じ）
             if (dan != null && SkinManager.CurrentPath is string skinPath)
@@ -577,6 +577,7 @@ namespace TakeTaikoSimulator.Scenes
             danShutter?.Unload();
             foreach (Aup2 anime in danBackground) anime.Unload();
             danBackground.Clear();
+            if (isTraining) ExitTraining();
             SkinManager.SystemSkin = false; // ほかの画面は、いつものスキンで
         }
 
@@ -719,7 +720,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             double first = (course != null && course.BarLines.Count > 0) ? course.BarLines[0].TimeMs : 0;
             nowMs = Math.Min(0, first) - 3000;
-            if (isTraining) trainingNoteStartMs = double.NegativeInfinity;
+            if (isTraining) { trainingNoteStartMs = double.NegativeInfinity; trainingNoteEndMs = double.PositiveInfinity; }
 
             // 曲は止めておいて、時間が0になったら鳴らし始める
             song?.Stop();
@@ -763,9 +764,9 @@ namespace TakeTaikoSimulator.Scenes
                 }
                 if (!preserveTrainingVisuals) hud.SetBestScore(best);
             }
-            branches.Fixed = Baton != null ? Online.BatonPlan.Path : null;   // バトンタッチは、いつも達人譜面
+            branches.Fixed = Baton != null ? Online.BatonPlan.Path : trainingBranch;   // バトンタッチは、いつも達人譜面。特訓は選んだ分岐（null＝自動）
             branches.Reset(course, () => stats.Score);
-            branchLane.Reset(course?.HasBranch ?? false);
+            branchLane.Reset(course?.HasBranch ?? false, branches.Current);
             if (!preserveTrainingVisuals) scoreboard.Set(0, 0, 0, 0);
             latencyAverageMs = 0;
             latencyMeasured = false;
@@ -1478,7 +1479,7 @@ namespace TakeTaikoSimulator.Scenes
 
                 var hit = autoHits.Dequeue();
                 Note note = course.Notes[hit.Index];
-                if (IsBeforeTrainingStart(note)) continue; // 助走中の小節はオートでも叩かない
+                if (IsOutsideTraining(note)) continue; // 助走中の小節はオートでも叩かない
                 if (!branches.IsActive(note)) continue; // ほかの分岐の音符は叩かない
                 if (IsHittable(note))
                 {
@@ -1685,7 +1686,7 @@ namespace TakeTaikoSimulator.Scenes
             foreach (int index in rolls)
             {
                 Note note = course!.Notes[index];
-                if (IsBeforeTrainingStart(note)) continue; // 前の小節から続く連打・風船を除外
+                if (IsOutsideTraining(note)) continue; // 前の小節から続く連打・風船を除外
                 if (!branches.IsActive(note)) continue; // ほかの分岐の連打・風船
                 if (BatonOther(index)) continue;        // バトンタッチ：ほかの人の番
                 if (IsRollNote(note))
@@ -1870,7 +1871,7 @@ namespace TakeTaikoSimulator.Scenes
         // 割れた風船も消す
         private bool IsHidden(int index)
         {
-            if (course != null && index < course.Notes.Count && IsBeforeTrainingStart(course.Notes[index])) return true;
+            if (course != null && index < course.Notes.Count && IsOutsideTraining(course.Notes[index])) return true;
             if (isTraining && trainingPaused && index < trainingHistory.Length && trainingHistory[index] != null) return false;
             if (course != null && index < course.Notes.Count && !branches.IsActive(course.Notes[index])) return true; // ほかの分岐
             if (isTraining && trainingPaused && IsHittable(course!.Notes[index])) return false;
@@ -1896,6 +1897,7 @@ namespace TakeTaikoSimulator.Scenes
         // Esc：ふつうの演奏・段位では、まず一時停止のメニューを開く（Scenes/Play/PlayPause.cs）
         public override void OnBack()
         {
+            if (isTraining && course != null) { TrainingBack(); return; }
             if (!IsOnline && HandlePauseBack()) return;
             // オンラインで始まったあとは、2秒以内にもう一度 Esc で退出（開始前はすぐ戻る）
             if (IsOnline && (online ?? Match) is { Started: true } && Environment.TickCount64 > escArmedUntil)
@@ -2199,7 +2201,7 @@ namespace TakeTaikoSimulator.Scenes
             foreach (int index in rolls)
             {
                 Note note = course!.Notes[index];
-                if (IsBeforeTrainingStart(note)) continue;
+                if (IsOutsideTraining(note)) continue;
                 if (!IsBalloonNote(note) || balloonPopped[index] || rollHits[index] == 0) continue;
                 if (gameMs >= note.TimeMs - BalloonEarlyMs && gameMs < note.EndTimeMs) return index;
             }

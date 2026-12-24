@@ -24,6 +24,8 @@ namespace TakeTaikoSimulator.Configs
         Search,        // 曲を検索(選曲画面)
         Favorite,      // お気に入りに入れる/外す(選曲画面)
         TrainingPause, TrainingPreviousBar, TrainingNextBar, TrainingFaster, TrainingSlower,
+        // 12/24 特訓モードの作り直しで足した分（保存した番号が変わらないように、必ず後ろに足す）
+        TrainingPreviousSection, TrainingNextSection, TrainingAuto, TrainingBranch, TrainingMenu,
     }
 
     // キー配置の設定
@@ -70,6 +72,11 @@ namespace TakeTaikoSimulator.Configs
             { SystemAction.TrainingNextBar, KeyboardKey.Right },
             { SystemAction.TrainingFaster, KeyboardKey.Up },
             { SystemAction.TrainingSlower, KeyboardKey.Down },
+            { SystemAction.TrainingPreviousSection, KeyboardKey.Q },
+            { SystemAction.TrainingNextSection, KeyboardKey.E },
+            { SystemAction.TrainingAuto, KeyboardKey.P },
+            { SystemAction.TrainingBranch, KeyboardKey.L },
+            { SystemAction.TrainingMenu, KeyboardKey.M },
         };
 
         // システムキーがかぶったときに、代わりに使う空きキーの候補
@@ -131,6 +138,11 @@ namespace TakeTaikoSimulator.Configs
             SystemAction.TrainingNextBar => "特訓：次の小節",
             SystemAction.TrainingFaster => "特訓：速度を上げる",
             SystemAction.TrainingSlower => "特訓：速度を下げる",
+            SystemAction.TrainingPreviousSection => "特訓：1区間もどる",
+            SystemAction.TrainingNextSection => "特訓：1区間すすむ",
+            SystemAction.TrainingAuto => "特訓：オート",
+            SystemAction.TrainingBranch => "特訓：譜面分岐",
+            SystemAction.TrainingMenu => "特訓：メニュー",
             _ => action.ToString(),
         };
 
@@ -169,7 +181,13 @@ namespace TakeTaikoSimulator.Configs
                 return false;
             }
 
-            string? owner = FindOwner(key);
+            // 特訓の文字キー（Q・E・P・L・M）は太鼓のキーにゆずる。ゆずった方は、下の Fix で空いているキーへ移る
+            //   （前の版では、この5つを太鼓に自由に入れられた。入れられなくなると困るので）
+            SystemAction? yielding = null;
+            foreach (var pair in SystemKeys)
+                if (pair.Value == key && pair.Key >= SystemAction.TrainingPreviousSection) yielding = pair.Key;
+
+            string? owner = yielding == null ? FindOwner(key) : null;
             if (owner != null)
             {
                 message = $"そのキーは{owner}で割り当てられています";
@@ -194,6 +212,11 @@ namespace TakeTaikoSimulator.Configs
 
             list.Add(key);
             message = $"{key} を{name}に追加しました";
+            if (yielding is SystemAction moved)
+            {
+                Fix();
+                message += $"（{GetSystemActionName(moved)}は {SystemKeys[moved]} に移しました）";
+            }
             return true;
         }
 

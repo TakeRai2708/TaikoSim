@@ -333,9 +333,9 @@ namespace TakeTaikoSimulator.Scenes
         private float elapsed = 999f;
         private bool showText;   // 分岐のある譜面のときだけ文字を出す
 
-        public void Reset(bool hasBranch = false)
+        public void Reset(bool hasBranch = false, BranchType start = BranchType.Normal)
         {
-            before = after = BranchType.Normal;
+            before = after = start;   // 分岐を固定しているとき（特訓・バトンタッチ）は、最初からその色
             elapsed = 999f;
             showText = hasBranch;
         }

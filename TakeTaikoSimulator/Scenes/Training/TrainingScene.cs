@@ -29,16 +29,45 @@ public partial class PlayScene
     // 再開時に選択した小節より前の音符を描画・判定しないための開始時刻。
     // 通常の特訓開始時や一時停止中の小節移動では制限しない。
     private double trainingNoteStartMs = double.NegativeInfinity;
-    private bool IsBeforeTrainingStart(Note note) => isTraining && note.TimeMs + 0.001 < trainingNoteStartMs;
+    // 区間演奏のとき、終わりの小節より後の音符も流さない・判定しない。
+    private double trainingNoteEndMs = double.PositiveInfinity;
+    private bool IsOutsideTraining(Note note) => isTraining
+        && (note.TimeMs + 0.001 < trainingNoteStartMs || note.TimeMs + 0.001 >= trainingNoteEndMs);
+
+    private TrainingSection trainingSection = new();
+    private BranchType? trainingBranch;          // null は「自動」（成績で決まる）
+    private readonly PlayOptionsPanel trainingOptions = new();
+    private bool trainingOptionsWasOpen;
+    private float trainingExitHold = -1f;        // Esc を押し続けている秒（-1 は押していない）
+    private const float TrainingExitSeconds = 0.8f;
+    private const float TrainingSectionTailMs = 300f;   // 区間の最後の音符を遅めに叩いても判定できるように、少し待つ
+
     private double PlaybackRate => isTraining ? trainingTimeline?.Rate ?? 1.0 : playSpeed;
 
     private static bool IsTrainingKey(KeyboardKey key) => ConfigManager.Key.SystemKeys
-        .Any(pair => pair.Key is SystemAction.TrainingPause or SystemAction.TrainingPreviousBar
-            or SystemAction.TrainingNextBar or SystemAction.TrainingFaster or SystemAction.TrainingSlower
-            && pair.Value == key);
+        .Any(pair => pair.Key >= SystemAction.TrainingPause && pair.Value == key);   // 特訓のキーは SystemAction の一番後ろに並んでいる
 
     private static string TrainingKey(SystemAction action) => ConfigManager.Key.SystemKeys
-        .GetValueOrDefault(action, KeyboardKey.Null).ToString();
+        .GetValueOrDefault(action, KeyboardKey.Null) switch
+    {
+        KeyboardKey.Left => "←", KeyboardKey.Right => "→", KeyboardKey.Up => "↑", KeyboardKey.Down => "↓",
+        KeyboardKey key => key.ToString(),
+    };
+
+    private void EnterTraining(Course loaded)
+    {
+        trainingTimeline = new TrainingTimeline(loaded);
+        trainingSection = new TrainingSection();
+        OptionBadges.AutoOverride = autoPlay;
+    }
+
+    private void ExitTraining()
+    {
+        trainingOptions.CloseNow();
+        OptionBadges.AutoOverride = null;
+    }
+
+    private int TrainingMeasure => trainingTimeline?.At(nowMs - AudioOffsetMs) ?? 0;
 
     // 一時停止中の入力を再開後の打鍵にしない。小節移動と速度変更でも時刻の基準を切り直す。
     private void ClearTrainingInput()
@@ -50,6 +79,7 @@ public partial class PlayScene
 
     private void PauseTraining()
     {
+        StopTrainingPreview();
         song?.Stop();
         songStarted = false;
         trainingPaused = true;
@@ -76,7 +106,15 @@ public partial class PlayScene
         }
 
         trainingScroll.Update(dt);
-        bool space = InputManager.IsSystemPressed(SystemAction.TrainingPause);
+        if (UpdateTrainingExit(dt)) return true;
+        // 演奏オプションの板・メニュー・譜面の流れが出ている間は、キーはそちらで使う
+        if (UpdateTrainingOptions(dt)) return true;
+        if (trainingFlowOpen) return UpdateTrainingFlow(dt);
+        if (trainingMenuOpen) { UpdateTrainingMenu(); ClearTrainingInput(); return true; }
+        if (InputManager.IsSystemPressed(SystemAction.TrainingMenu) || Gui.Clicked(TrainingButton(1))) { OpenTrainingMenu(); return true; }
+
+        bool space = InputManager.IsSystemPressed(SystemAction.TrainingPause) || Gui.Clicked(TrainingButton(0))
+            || trainingPaused && (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter));
         int direction = (TrainingHeld(SystemAction.TrainingNextBar) ? 1 : 0)
             - (TrainingHeld(SystemAction.TrainingPreviousBar) ? 1 : 0);
         int move = trainingPaused ? trainingScroll.Repeat(direction, dt) : 0;
@@ -104,42 +142,20 @@ public partial class PlayScene
 
         if (space)
         {
-            if (trainingPaused)
-            {
-                // 選択した小節の2小節前から助走。前の小節の音符は表示も判定もしない。
-                int measure = trainingTimeline.At(nowMs - AudioOffsetMs);
-                double targetMs = trainingTimeline[measure];
-                if (measure == 0) Restart(); // 先頭は従来の開始前の余白を使う
-                else
-                {
-                    // 判定・連打・オートは選択小節を開始点として準備し、時計だけ2小節前に戻す。
-                    SeekTraining(targetMs, keepReview: false);
-                    nowMs = trainingTimeline.LeadInStart(measure) + AudioOffsetMs;
-                }
-                trainingNoteStartMs = targetMs;
-                trainingScroll.Reset(nowMs);
-                trainingPaused = false;
-                trainingNotice = measure == 0 ? "曲の頭から再生しています"
-                    : $"{Math.Min(2, measure)}小節前から再生しています（選択小節より前の音符は流れません）";
-                ClearTrainingInput();
-            }
+            if (trainingPaused) StartTraining();
             else PauseTraining();
             return true;
         }
 
         if (trainingPaused)
         {
-            if (move != 0)
-            {
-                int current = trainingTimeline.At(nowMs - AudioOffsetMs);
-                int target = Math.Clamp(current + move, 0, trainingTimeline.Count - 1);
-                if (target != current)
-                {
-                    double shown = trainingScroll.Position;
-                    SeekTraining(trainingTimeline[target]);
-                    trainingScroll.MoveFrom(shown, nowMs);
-                }
-            }
+            if (move != 0) MoveTraining(TrainingMeasure + move);
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingPreviousSection))
+                MoveTraining(TrainingSection.MoveDivision(TrainingMeasure, trainingTimeline.Count, -1));
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingNextSection))
+                MoveTraining(TrainingSection.MoveDivision(TrainingMeasure, trainingTimeline.Count, +1));
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingAuto)) ToggleTrainingAuto();
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingBranch)) CycleTrainingBranch();
             ClearTrainingInput();
             return true;
         }
@@ -150,6 +166,135 @@ public partial class PlayScene
             return true;
         }
         return false;
+    }
+
+    // 止まっているときに、その小節へなめらかに動く
+    private void MoveTraining(int measure)
+    {
+        if (trainingTimeline == null) return;
+        measure = Math.Clamp(measure, 0, trainingTimeline.Count - 1);
+        double shown = trainingScroll.Position;
+        SeekTraining(trainingTimeline[measure]);
+        trainingScroll.MoveFrom(shown, nowMs);
+    }
+
+    // 選んでいる小節から演奏する。leadIn：2小節前から助走するか（譜面の流れの再生では、その小節からすぐ始める）
+    private void StartTraining(bool leadIn = true)
+    {
+        if (trainingTimeline == null) return;
+        int measure = trainingSection.StartFrom(TrainingMeasure);
+        double targetMs = trainingTimeline[measure];
+        if (measure == 0 && leadIn) Restart(); // 先頭は従来の開始前の余白を使う
+        else
+        {
+            // 判定・連打・オートは選択小節を開始点として準備し、時計だけ2小節前に戻す。
+            SeekTraining(targetMs, keepReview: false);
+            nowMs = (leadIn ? trainingTimeline.LeadInStart(measure) : targetMs) + AudioOffsetMs;
+        }
+        trainingNoteStartMs = targetMs;
+        if (trainingSection.Enabled) LimitTrainingEnd(trainingTimeline.EndOf(trainingSection.End!.Value));
+        trainingScroll.Reset(nowMs);
+        trainingPaused = false;
+        trainingNotice = trainingSection.Enabled ? $"区間演奏：{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節"
+            : measure == 0 ? "曲の頭から再生しています"
+            : $"{Math.Min(2, measure)}小節前から再生しています（選択小節より前の音符は流れません）";
+        ClearTrainingInput();
+    }
+
+    // 区間の終わりから後ろの音符は、採点の数に入れないで、済んだことにする（表示は IsOutsideTraining で消える）
+    private void LimitTrainingEnd(double endMs)
+    {
+        trainingNoteEndMs = endMs;
+        for (int i = 0; i < course!.Notes.Count; i++)
+        {
+            Note note = course.Notes[i];
+            if (note.TimeMs + 0.001 < endMs) continue;
+            if (IsHittable(note)) judges[i] = Judge.Bad;
+            if (note.IsRoll || note.IsBalloon) balloonPopped[i] = true;
+        }
+    }
+
+    private void ToggleTrainingAuto()
+    {
+        autoPlay = !autoPlay;   // この特訓の間だけ。設定の「オートプレイ」は変えない
+        OptionBadges.AutoOverride = autoPlay;
+        MenuSounds.Ka();
+        trainingNotice = autoPlay ? "オート：オン（次の再生から）" : "オート：オフ";
+    }
+
+    private static string TrainingBranchName(BranchType? branch) => branch switch
+    {
+        BranchType.Normal => "普通譜面", BranchType.Expert => "玄人譜面", BranchType.Master => "達人譜面", _ => "自動",
+    };
+
+    private void CycleTrainingBranch()
+    {
+        MenuSounds.Ka();
+        if (course?.HasBranch != true)
+        {
+            trainingNotice = "この譜面には分岐がありません";
+            return;
+        }
+        trainingBranch = trainingBranch switch
+        {
+            null => BranchType.Normal, BranchType.Normal => BranchType.Expert, BranchType.Expert => BranchType.Master, _ => null,
+        };
+        double shown = trainingScroll.Position;
+        SeekTraining(trainingTimeline![TrainingMeasure]);   // 見えている音符とレーンの色を、選んだ分岐にする
+        trainingScroll.MoveFrom(shown, nowMs);
+        trainingNotice = $"譜面分岐：{TrainingBranchName(trainingBranch)}";
+    }
+
+    // Esc：開いている板を閉じる → 演奏中なら止める。押し続けると選曲へ（UpdateTrainingExit）
+    private void TrainingBack()
+    {
+        if (trainingOptions.IsOpen) trainingOptions.Close();
+        else if (trainingFlowOpen) CloseTrainingFlow();
+        else if (trainingMenuOpen) { trainingMenuOpen = false; MenuSounds.Ka(); }
+        else if (!trainingPaused) PauseTraining();
+    }
+
+    private bool UpdateTrainingExit(float dt)
+    {
+        bool open = trainingOptions.IsOpen || trainingFlowOpen || trainingMenuOpen;
+        bool mouse = Gui.IsMouseOver(TrainingButton(2));   // ボタンをマウスで長押ししてもよい
+        bool down = Raylib.IsKeyDown(KeyConfig.BackKey) || mouse && Raylib.IsMouseButtonDown(MouseButton.Left);
+        if (open || !down) trainingExitHold = -1f;
+        else if (Raylib.IsKeyPressed(KeyConfig.BackKey) || mouse && Raylib.IsMouseButtonPressed(MouseButton.Left)) trainingExitHold = 0f;
+        else if (trainingExitHold >= 0f) trainingExitHold += dt;
+        if (trainingExitHold < TrainingExitSeconds) return false;
+        trainingExitHold = -1f;
+        QuitPlay();
+        return true;
+    }
+
+    // 演奏オプションの板。閉じたら、変えた設定で譜面を読み直す（あべこべ・ランダム・音色など）
+    private bool UpdateTrainingOptions(float dt)
+    {
+        if (trainingOptions.IsOpen)
+        {
+            trainingOptions.Update(dt);
+            trainingOptionsWasOpen = true;
+            if (trainingOptions.IsOpen) return true;
+        }
+        if (!trainingOptionsWasOpen) return false;
+        trainingOptionsWasOpen = false;
+        int measure = TrainingMeasure;
+        autoPlay = ConfigManager.Game.AutoPlay;
+        OptionBadges.AutoOverride = autoPlay;
+        autoRollPerSecond = ConfigManager.Game.AutoRollPerSecond;
+        hiSpeed = ConfigManager.Game.HiSpeed > 0f ? ConfigManager.Game.HiSpeed : 1f;
+        LoadChart();
+        if (course == null || trainingTimeline == null) return true;
+        donSound?.Dispose();
+        kaSound?.Dispose();
+        (donSound, kaSound) = HitSounds.LoadPair(ConfigManager.Game.HitSound);
+        PrepareJudge();
+        SeekTraining(trainingTimeline[measure], keepReview: false);
+        trainingScroll.Reset(nowMs);
+        trainingNotice = "演奏オプションを変えました";
+        ClearTrainingInput();
+        return true;
     }
 
     private void SeekTraining(double chartMs, bool keepReview = true)
@@ -206,77 +351,28 @@ public partial class PlayScene
 
     private void UpdateTrainingEnd()
     {
-        if (course == null) return;
-        double last = course.Notes.Count == 0 ? course.EndTimeMs
-            : Math.Max(course.EndTimeMs, course.Notes.Max(n => n.EndTimeMs));
-        if (nowMs - AudioOffsetMs < last + 1000) return;
-        PauseTraining();
-        trainingNotice = "曲の終わりです。←で戻って練習を続けられます";
-    }
-
-    private void DrawTraining()
-    {
-        // 特訓モードも他の設定画面と同じ桜色テーマに統一する。
-        Color bg = Gui.BackgroundColor, panel = Gui.BoxColor;
-        Color border = Gui.BorderColor, accent = Gui.AccentColor, sakura = Gui.SakuraColor;
-        double logicalTime = nowMs;
-        if (trainingPaused) nowMs = trainingScroll.Position;
-        try { DrawPlayScreen(); }
-        finally { nowMs = logicalTime; }
-        if (course == null || chart == null)
-        {
-            FontManager.Draw(error, 48, 120, 30, Color.Orange);
-            FontManager.Draw("Esc：選曲へ戻る", 48, 190, 28, Gui.TextColor);
-            return;
-        }
-
-        void Text(string text, float x, float y, float size, Color color, float maxWidth = 1800)
-        {
-            float width = FontManager.Measure(text, size).X;
-            if (width > maxWidth) size *= maxWidth / width;
-            FontManager.Draw(text, x, y, size, color);
-        }
-        // 上半分は通常演奏そのもの。特訓の情報だけ下半分に重ねる。
-        Raylib.DrawRectangle(0, 540, 1920, 540, bg);
-        Raylib.DrawLine(0, 540, 1920, 540, border);
+        if (course == null || trainingTimeline == null) return;
         double gameMs = nowMs - AudioOffsetMs;
-        Text("特訓モード", 48, 550, 28, sakura);
-        Text(trainingPaused ? "一時停止中" : "練習中", 1510, 570, 36,
-            trainingPaused ? accent : sakura, 360);
-        Text($"再生速度  {PlaybackRate:0.0}×", 1510, 630, 32, Gui.TextColor, 360);
-        int measure = (trainingTimeline?.At(gameMs) ?? 0) + 1;
-        Text($"小節  {measure} / {trainingTimeline?.Count ?? 1}", 690, 600, 42, Gui.TextColor);
-        Text($"曲の位置  {Math.Max(0, nowMs) / 1000:0.00} 秒", 690, 664, 28, Gui.SubTextColor);
-        Text("今回の判定", 48, 595, 28, Gui.SubTextColor);
-        string[] labels = { "良", "可", "不可", "連打数" };
-        int[] counts = { goodCount, okCount, badCount, totalRollHits };
-        Color[] colors = { new(255, 197, 78, 255), Gui.TextColor, Gui.SubTextColor, sakura };
-        for (int i = 0; i < labels.Length; i++)
+        bool section = trainingSection.Enabled && !double.IsPositiveInfinity(trainingNoteEndMs);
+        if (gameMs < (section ? trainingNoteEndMs + TrainingSectionTailMs : trainingTimeline.EndMs + 1000)) return;
+        bool preview = trainingFlowPlaying;
+        double shown = nowMs;
+        PauseTraining();
+        if (section)
         {
-            float y = 640 + 76 * i;
-            Rectangle row = new(48, y, 550, 66);
-            SmoothShapes.Rectangle(row, 8f, panel);
-            SmoothShapes.Border(row, 8f, 1f, border);
-            if (i == 1)
-            {
-                Text($"−可 {trainingEarlyOk}", 65, y + 16, 26, sakura, 155);
-                Text($"可 {okCount}", 245, y + 16, 26, Gui.TextColor, 155);
-                Text($"+可 {trainingLateOk}", 425, y + 16, 26, new Color(255, 168, 130, 255), 155);
-                continue;
-            }
-            Text(labels[i], 72, y + 12, 34, colors[i]);
-            string value = counts[i].ToString();
-            Text(value, 565 - FontManager.Measure(value, 46).X, y + 5, 46, Gui.TextColor);
+            // 区間の終わり：止めて、開始の小節へ戻る（12/24 たけらい「終わったら止めて最初のところに戻る」）。成績は見えたまま
+            SeekTraining(trainingTimeline[trainingSection.Start!.Value], keepReview: !preview);
+            trainingScroll.MoveFrom(shown, nowMs);
+            trainingNotice = $"区間の終わりです。{TrainingKey(SystemAction.TrainingPause)} でもう一度";
         }
-        Text($"早可 −可 {trainingEarlyOk}    遅可 +可 {trainingLateOk}", 690, 730, 32, sakura);
-        Text($"{TrainingKey(SystemAction.TrainingPause)}  一時停止／再開", 690, 970, 28, Gui.TextColor, 650);
-        Text($"{TrainingKey(SystemAction.TrainingPreviousBar)} / {TrainingKey(SystemAction.TrainingNextBar)}  小節移動（一時停止中）", 1200, 970, 22, Gui.SubTextColor, 660);
-        Text($"{TrainingKey(SystemAction.TrainingSlower)} / {TrainingKey(SystemAction.TrainingFaster)}  速度変更", 1200, 1006, 22, Gui.SubTextColor, 660);
-        Raylib.DrawLine(48, 950, 1872, 950, border);
-        Text("Esc  選曲へ戻る", 48, 978, 28, Gui.TextColor);
-        Text(trainingNotice.Length > 0 ? trainingNotice : "練習の成績は保存されません。低速再生では音程も下がります。", 48, 1035, 20, Gui.SubTextColor, 1800);
-        if (audioMessage.Length > 0) Text(audioMessage, 690, 918, 20, Color.Orange, 1160);
+        else
+        {
+            if (preview) SeekTraining(trainingTimeline[trainingTimeline.Count - 1], keepReview: false);   // オートの成績は残さない
+            trainingNotice = "曲の終わりです。もどって練習を続けられます";
+        }
+        if (preview) trainingFlowCursor = TrainingMeasure;   // 譜面の流れの枠も、止まった小節へ
     }
+
     private static bool TrainingHeld(SystemAction action) =>
         ConfigManager.Key.SystemKeys.TryGetValue(action, out KeyboardKey key) && Raylib.IsKeyDown(key);
 
@@ -308,7 +404,7 @@ public partial class PlayScene
         {
             if (trainingHistory[i] is not Judge judge) continue;
             Note note = course.Notes[i];
-            if (IsBeforeTrainingStart(note)) continue;
+            if (IsOutsideTraining(note)) continue;
             float x = GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
             if (x < LaneX + 30 || x > Screen.Width - 30) continue;
             string text = judge == Judge.Good ? "良" : judge == Judge.Bad ? "不可"
