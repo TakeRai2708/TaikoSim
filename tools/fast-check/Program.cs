@@ -47,6 +47,32 @@ static void Check(bool ok, string name)
     finally { Directory.Delete(root, true); }
 }
 
+// exe に入れてあるファイル（12/24：ランダム選曲の音・もちリーフが、1.1.1 までの ZIP に入っていなかった）
+{
+    string root = Directory.CreateTempSubdirectory("taketaiko-bundled").FullName;
+    try
+    {
+        string mine = Path.Combine(root, "Assets", "SkinSounds", "A-Style", "Sound", "SongSelect", "RandomStop.ogg");
+        File.WriteAllText(Directory.CreateDirectory(Path.GetDirectoryName(mine)!).FullName + "/RandomStop.ogg", "mine");
+        DataPaths.WriteBundled(root);
+        string source = Path.GetFullPath(Directory.Exists("../TakeTaikoSimulator") ? "../TakeTaikoSimulator" : "../../TakeTaikoSimulator");
+        string[] files = new[] { "Assets/SkinSounds", "Global/PuchiChara" }.SelectMany(f => Directory.GetFiles(Path.Combine(source, f), "*", SearchOption.AllDirectories)).ToArray();
+        Check(files.Length >= 5 && files.All(f => File.Exists(Path.Combine(root, Path.GetRelativePath(source, f)))), "exe の中のファイルを取り出す");
+        Check(File.ReadAllText(mine) == "mine" && files.Where(f => !f.EndsWith("RandomStop.ogg")).All(f =>
+            File.ReadAllBytes(f).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(root, Path.GetRelativePath(source, f))))), "取り出した中身は同じ。もうあるファイルは変えない");
+
+        // exe の横に置くだけのファイルは、自動更新が受け取れる物だけ（ほかの物は ZIP に入らない）
+        var allowed = (HashSet<string>)typeof(DataPaths).Assembly.GetType("TakeTaikoSimulator.Updates.UpdatePackage")!
+            .GetField("RuntimeFiles", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        string[] lost = System.Xml.Linq.XDocument.Load(Path.Combine(source, "TakeTaikoSimulator.csproj")).Descendants("None")
+            .Where(n => n.Attribute("CopyToOutputDirectory") != null || n.Element("CopyToOutputDirectory") != null)
+            .Select(n => (n.Attribute("Update") ?? n.Attribute("Include"))!.Value.Replace('\\', '/'))
+            .Where(f => !allowed.Contains(f) && !f.StartsWith("HitSounds/") && !f.StartsWith("Skins/TaikoSim-Simple/")).ToArray();
+        Check(lost.Length == 0, "配布の ZIP に入らないファイル：" + string.Join("、", lost));
+    }
+    finally { Directory.Delete(root, true); }
+}
+
 var hold = new EscapeHold();
 Check(hold.Update(false, true, true, true, 0) == EscapeAction.Back &&
       hold.Update(false, true, false, true, 5) == EscapeAction.None, "OFF は押した瞬間だけ戻る");

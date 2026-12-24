@@ -9,6 +9,33 @@ public static class DataPaths
     public static string Root => AppFolder;
     public static string Data(params string[] parts) => Path.Combine(new[] { Root }.Concat(parts).ToArray());
 
+    private const string BundledPrefix = "Bundled/";
+
+    // exe の中に入れてあるファイル（ランダム選曲の音・もちリーフ）を、無ければ exe の横へ取り出す。あるものは書きかえない
+    //   ZIP に入れると、前の版の自動更新が受け取れないため（csproj の EmbeddedResource。12/24）
+    public static void WriteBundled(string root)
+    {
+        var exe = typeof(DataPaths).Assembly;
+        foreach (string name in exe.GetManifestResourceNames().Where(n => n.StartsWith(BundledPrefix, StringComparison.Ordinal)))
+        {
+            // Windows でビルドすると、途中のフォルダの区切りが \ になる
+            string path = Path.Combine(root, Path.Combine(name[BundledPrefix.Length..].Split('/', '\\')));
+            if (File.Exists(path)) continue;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                string temp = path + ".tmp";   // 途中で止まっても、こわれたファイルを残さない
+                using (Stream from = exe.GetManifestResourceStream(name)!)
+                using (var to = File.Create(temp)) from.CopyTo(to);
+                File.Move(temp, path, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[データ] {Path.GetFileName(path)} を取り出せませんでした: {ex.Message}");
+            }
+        }
+    }
+
     // 設定で指定したフォルダの場所（曲・スキン）。空なら exe の横の name フォルダ
     //   "..\\Songs" のように書いたら exe のフォルダから見た場所。%USERPROFILE% なども使える。前後の " は取る（パスのコピーで付くため）
     public static string Folder(string? setting, string name)

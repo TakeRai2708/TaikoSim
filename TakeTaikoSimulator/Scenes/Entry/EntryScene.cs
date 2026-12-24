@@ -101,7 +101,7 @@ public sealed class EntryScene : Scene
     public override string? MenuBgmFile => MenuBgm.EntryFile;
     // 起動直後は、画面が明るくなりきるまで BGM を待つ（明るくなったら頭から流れる）
     public override bool MenuBgmMuted => SceneManager.IntroPlaying;
-    private const double StartVoicePeriod = 5.0;
+    private const double StartVoicePeriod = MenuVoice.GuidePeriod;
     private bool startVoicePending;   // 「太鼓をたたいてスタート」ボイスは、操作できるようになった最初のフレームで鳴らす
 
     public EntryScene(bool selectData = false) => this.selectData = selectData;

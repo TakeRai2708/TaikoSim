@@ -87,7 +87,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private static void LoopItemVoice()
         {
-            if (VoiceOf(Current) is string voice) MenuVoice.Loop(voice);
+            if (VoiceOf(Current) is string voice) MenuVoice.Loop(voice, MenuVoice.GuidePeriod);
             else MenuVoice.Stop();
         }
 
@@ -148,7 +148,7 @@ namespace TakeTaikoSimulator.Scenes
             MenuSkin.Preload(EntryBarFolder, new[] { "Bar/0.png", "Bar/1.png", "Title/0.png", "Title/1.png",
                 "Overlay.png", "Selected.png", "Pop/0.png", "1POnly.png" });
             choosingCategory = false;
-            if (VoiceOf(Current) is string itemVoice) MenuVoice.PlayThenLoop(SelectModeVoice, itemVoice);
+            if (VoiceOf(Current) is string itemVoice) MenuVoice.PlayThenLoop(SelectModeVoice, itemVoice, MenuVoice.GuidePeriod);
             else MenuVoice.Play(SelectModeVoice);
             itemVoicePending = false;
             // 段位のカテゴリを、決める前に読んでおく（裏で読むので止まらない）
