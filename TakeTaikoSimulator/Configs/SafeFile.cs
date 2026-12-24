@@ -44,6 +44,53 @@ public static class SafeFile
         { Console.WriteLine($"[控え] {Path.GetFileName(path)} の控えを作れませんでした: {ex.Message}"); }
     }
 
+    private static readonly HashSet<string> kept = new(StringComparer.OrdinalIgnoreCase);   // この起動で控えを作ったファイル
+
+    /// <summary>
+    /// JSON のファイルを読む。こわれていたら、控え（.good）から戻す（12/25：プレイヤーの名前・着せ替え・設定にも控えを付けた）。
+    /// 控えも無い・読めないときは、元の JsonException をそのまま投げる（中身は書きかえない）
+    /// </summary>
+    /// <param name="parse">中身がおかしいときは JsonException を投げること</param>
+    /// <param name="what">画面に出す名前（「データ1 の名前」など）</param>
+    public static T ReadJson<T>(string path, Func<string, T> parse, string what)
+    {
+        string text = Read(path);
+        try
+        {
+            T value = parse(text);
+            if (kept.Add(path)) KeepGood(path, text);
+            return value;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            string goodText;
+            T good;
+            try
+            {
+                if (!File.Exists(GoodPath(path))) throw;
+                goodText = Read(GoodPath(path));
+                good = parse(goodText);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[控え] {Path.GetFileName(path)} の控えを読めませんでした: {ex.Message}");
+                throw new System.Text.Json.JsonException($"{what}が壊れていて、控えも読めませんでした", ex);
+            }
+            File.Copy(path, BrokenPath(path), overwrite: true);
+            Write(path, goodText, flush: true);
+            Tell($"{what}が壊れていたので、前に起動したときの控えから戻しました");
+            return good;
+        }
+    }
+
+    /// <summary>控えごと消す（初期化したデータが、控えから戻ってこないように）</summary>
+    public static void Delete(string path)
+    {
+        if (File.Exists(path)) File.Delete(path);
+        if (File.Exists(GoodPath(path))) File.Delete(GoodPath(path));
+        kept.Remove(path);
+    }
+
     /// <summary>画面の右上に出すお知らせ（Game が取り出す）</summary>
     public static void Tell(string text)
     {

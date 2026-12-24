@@ -35,7 +35,7 @@ public static class PlayerDataStore
         if (!plates.TryGetValue(slot, out var data))
         {
             data = IsGuest(slot) ? new() { Name = GuestName }
-                : Read(NamePath(slot), AppJsonContext.Default.NamePlateConfig) ?? new() { Name = $"プレイヤー{slot}" };
+                : Read(NamePath(slot), AppJsonContext.Default.NamePlateConfig, $"データ{slot} の名前") ?? new() { Name = $"プレイヤー{slot}" };
             data.Fix(slot); plates[slot] = data;
         }
         return data;
@@ -44,7 +44,7 @@ public static class PlayerDataStore
     {
         if (!appearances.TryGetValue(slot, out var data))
             appearances[slot] = data = IsGuest(slot) ? new()
-                : Read(AppearancePath(slot), AppJsonContext.Default.PlayerAppearanceConfig) ?? new();
+                : Read(AppearancePath(slot), AppJsonContext.Default.PlayerAppearanceConfig, $"データ{slot} の着せ替え") ?? new();
         return data;
     }
     public static string DisplayName(int slot)
@@ -95,15 +95,10 @@ public static class PlayerDataStore
         if (!IsGuest(slot)) Write(AppearancePath(slot), copy, AppJsonContext.Default.PlayerAppearanceConfig);
         appearances[slot] = copy; Generation++;
     }
-    private static T? Read<T>(string path, JsonTypeInfo<T> info) where T : class => !File.Exists(path) ? null
-        : JsonSerializer.Deserialize(File.ReadAllText(path), info) ?? throw new JsonException("設定が空です：" + path);
-    private static void Write<T>(string path, T data, JsonTypeInfo<T> info)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(data, info));
-        File.Move(temporary, path, overwrite: true);
-    }
+    private static T? Read<T>(string path, JsonTypeInfo<T> info, string what) where T : class => !File.Exists(path) ? null
+        : SafeFile.ReadJson(path, text => JsonSerializer.Deserialize(text, info) ?? throw new JsonException("設定が空です：" + path), what);
+    private static void Write<T>(string path, T data, JsonTypeInfo<T> info) =>
+        SafeFile.Write(path, JsonSerializer.Serialize(data, info), flush: true);
 
     private static readonly string[] Ranks = { "五級", "四級", "三級", "二級", "一級", "初段", "二段", "三段", "四段", "五段", "六段", "七段", "八段", "九段", "十段", "玄人", "名人", "超人", "達人" };
     public static string RankName(int index) => index >= 0 && index < Ranks.Length ? Ranks[index] : "";

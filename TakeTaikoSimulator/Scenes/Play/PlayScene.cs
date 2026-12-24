@@ -2550,7 +2550,7 @@ namespace TakeTaikoSimulator.Scenes
             NotesRoot + "0/", NotesRoot + "1/", NotesRoot + "2/",
             "Image/04.EnsoGame/Popup/", "Image/04.EnsoGame/Effects/", "Image/04.EnsoGame/Lane/",
             "Image/04.EnsoGame/Gauge/", "Image/04.EnsoGame/MiniTaiko/", "Image/04.EnsoGame/Genre/",
-            "Image/04.EnsoGame/Scoreboard/", "Image/04.EnsoGame/End/",
+            "Image/04.EnsoGame/Scoreboard/", "Image/04.EnsoGame/End/", "Image/04.EnsoGame/Pause/",
         };
         private static void PreloadPlayImages()
         {

@@ -45,9 +45,24 @@ namespace TakeTaikoSimulator.Charts
         }
         private static string FilePath => ProfilePath(ActiveProfile);
 
+        // ゲストの記録（遊んでいる間だけ）。2人プレイのあと、データを選び直しても消えないように、ここで持つ（12/25）
+        private static SongHistoryFile? guest;
+
+        /// <summary>エントリーに戻ったとき：ゲストの記録を忘れる（PlayerSettings.Deactivate から）</summary>
+        public static void ForgetGuest()
+        {
+            guest = null;
+            profileViews.Remove(PlayerDataStore.GuestSlot);
+            InvalidateGroups(PlayerDataStore.GuestSlot);
+            if (!IsGuest) return;
+            data = null;
+            summary = null;
+            courseSummaries.Clear();
+        }
+
         private static SongHistoryFile ReadProfile(int slot)
         {
-            if (PlayerDataStore.IsGuest(slot)) return new SongHistoryFile();   // ゲスト：いつも空
+            if (PlayerDataStore.IsGuest(slot)) return guest ??= new SongHistoryFile();   // ゲスト：ファイルは無い。遊んでいる間だけ覚える
             string path = ProfilePath(slot);
             if (!File.Exists(path)) return new SongHistoryFile();
             string text = SafeFile.Read(path);
