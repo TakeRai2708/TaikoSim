@@ -1,4 +1,5 @@
-﻿using Raylib_cs;
+﻿using System.Diagnostics;
+using Raylib_cs;
 using TakeTaikoSimulator.Configs;
 
 namespace TakeTaikoSimulator.Input
@@ -17,8 +18,9 @@ namespace TakeTaikoSimulator.Input
     public sealed class DrumInputScheduler
     {
         private const double TickMs = 1000.0 / 60.0;
+        private const double SlowFrameMs = 8;
         private readonly Queue<ScheduledDrumHit> pending = new();
-        private double nextLimitedMs = double.NegativeInfinity;
+        private (double RealMs, double FrameMs, uint? OsMs)? lastKept;   // 最後に残した打（60打/秒制限）
         private double lastScheduledMs = double.NegativeInfinity;
 
         public int PendingCount => pending.Count;
@@ -37,12 +39,13 @@ namespace TakeTaikoSimulator.Input
         public void Reset()
         {
             pending.Clear();
-            nextLimitedMs = double.NegativeInfinity;
+            lastKept = null;
             lastScheduledMs = double.NegativeInfinity;
         }
 
         // false：60打/秒の枠に入りきらず、捨てた（音も判定もなし）
-        public bool Enqueue(DrumInputEvent item, InputTimingMode mode, bool limitTo60, double clockRate = 1.0)
+        //   frameMs：前のコマからの時間。キーはコマごとにまとめて取り出すので、取り出した時刻はこれだけ遅れていることがある
+        public bool Enqueue(DrumInputEvent item, InputTimingMode mode, bool limitTo60, double clockRate = 1.0, double frameMs = 0)
         {
             // 低速再生でも、実時間での60Hz・60打/秒は変えない。
             double tick = TickMs * Math.Clamp(clockRate, 0.5, 1.0);
@@ -51,16 +54,31 @@ namespace TakeTaikoSimulator.Input
                 ? Math.Ceiling(item.EventGameMs / tick) * tick
                 : item.EventGameMs;
 
-            if (limitTo60)
-            {
-                // 4つのキーで共有する枠。0.001 は、60Hz互換で計算の誤差のせいで捨てないため
-                if (judgeMs < nextLimitedMs - 0.001) return false;
-                nextLimitedMs = judgeMs + tick;
-            }
+            if (limitTo60 && !Fits(item, frameMs)) return false;
             // 切替直前の入力が待機している場合も、キューの順番は逆転させない。
             judgeMs = Math.Max(judgeMs, lastScheduledMs);
             lastScheduledMs = judgeMs;
             pending.Enqueue(new ScheduledDrumHit(item, judgeMs, ModeName(mode), limitTo60));
+            return true;
+        }
+
+        // 前に残した打から、枠1つ分（実時間で16.67ms）あいているか
+        //   コマが長いとき（125FPS より遅い・処理落ち）は、離れて叩いた2打も同じ時刻に取り出される。取り出した時刻だけで
+        //   決めると、正しい打まで捨ててしまう（12/24 Codex の指摘）→ Windows がメッセージに付けた時刻で決める。
+        //   その時刻は約15.6ms刻みなので、1刻み（15ms）あいていれば残す
+        private bool Fits(DrumInputEvent item, double frameMs)
+        {
+            double realMs = (item.NativeEvent?.CapturedAt ?? item.CollectedAt) * 1000.0 / Stopwatch.Frequency;
+            uint? osMs = item.NativeEvent?.MessageTime;
+            if (lastKept is { } last)
+            {
+                bool slow = Math.Max(frameMs, last.FrameMs) > SlowFrameMs;
+                bool fits = slow && osMs is uint now && last.OsMs is uint before
+                    ? unchecked((int)(now - before)) >= 15
+                    : realMs - last.RealMs >= TickMs - (slow ? 2 : 0.001);   // 60FPS のコマの長さのゆれで捨てない
+                if (!fits) return false;
+            }
+            lastKept = (realMs, frameMs, osMs);
             return true;
         }
 

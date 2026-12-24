@@ -1362,7 +1362,7 @@ namespace TakeTaikoSimulator.Scenes
                         double eventGameMs = gameMs - Math.Max(0, elapsedMs) * PlaybackRate;
                         if (!inputScheduler.Enqueue(new DrumInputEvent(part, pressed, eventGameMs,
                                 collectedAt, native), InputTimingMode.HighPrecision,
-                                DrumInputScheduler.LimitTo60PerSecond, PlaybackRate)
+                                DrumInputScheduler.LimitTo60PerSecond, PlaybackRate, dt * 1000)
                             && !BatonIdle(KeyConfig.IsDon(part), eventGameMs)) effects.OnDrumLight(part);
                     }
                 }
