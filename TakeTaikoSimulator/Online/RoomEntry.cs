@@ -117,7 +117,7 @@ internal sealed partial class RoomPanel
         FontManager.Draw("公開ルーム", 780, 204, 36, Gui.TextColor);
         FontManager.Draw("※ オンラインでは記録されません", 984, 216, 22, Gui.SubTextColor);   // 12/23 たけらい「ルーム一覧のどっかに。文字だけでいい」
 
-        FontManager.Draw($"表示名：{PlayerName()}", 64, 1034, 22, Gui.MutedTextColor);
+        FitText($"表示名：{PlayerName()}", 64, 1034, 340, 22, Gui.MutedTextColor);
         if (EosLogin.Status.Length > 0) FitText(EosLogin.Status, 420, 1034, 760, 22, Gui.MutedTextColor);
         FontManager.Draw("Esc：もどる", 1700, 1034, 22, Gui.MutedTextColor);
         if (Gui.Button(new(1220, 1016, 150, 50), "設定", 22)) Game.OpenSettingsPanel();

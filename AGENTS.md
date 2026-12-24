@@ -72,6 +72,24 @@ This file (AGENTS.md) is where we record **values we actually measured** from vi
 
 ---
 
+## Code Review Rules
+
+Write review comments in Japanese (たけらい reads them).
+
+### Native AOT and native callbacks
+
+- The released exe is Native AOT. Flag new uses of reflection, `Marshal.PtrToStructure(ptr, typeof(T))`, or EOS SDK calls that return structs through pointers when the type is not listed in `tools/eos/AotMarshalling.cs`. They compile fine and then crash the game (1.1.0 did).
+- An exception that escapes a callback called from native code (EOS, BASS, raylib) kills the process. Such callbacks must catch and log.
+
+### Online
+
+- All clients must agree on the message format in `Online/RoomCore.cs`. Flag format changes, unchecked sizes or counts from other players, and file paths built from received text.
+- Online play must never write song or dan records.
+
+### Never in the repository
+
+- Signing keys, EOS secrets (`eos.txt`), the EOS SDK, and A-Style / R-Style / TaikøNauts assets.
+
 ## 4. Building
 
 - Runs on たけらい's PC (Windows, Visual Studio). **The AI side usually cannot run the game and look at the screen**,
