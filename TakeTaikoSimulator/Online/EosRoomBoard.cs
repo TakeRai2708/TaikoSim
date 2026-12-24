@@ -152,9 +152,18 @@ internal sealed class EosRoomBoard : IRoomBoard
         made.Find(ref find, null!, (ref LobbySearchFindCallbackInfo info) =>
         {
             if (closed || !ReferenceEquals(search, made)) return;   // もう時間切れで片付けた
-            // 1つも無いときは NotFound が返る
-            if (info.ResultCode is Result.Success or Result.NotFound) EndFind(info.ResultCode == Result.Success ? Collect(made) : [], "");
-            else EndFind(null, info.ResultCode.ToString());
+            // ここは EOS から呼ばれるので、例外を外へ出すとゲームごと落ちる（12/24 の 1.1.0）。一覧が出ないだけにする
+            try
+            {
+                // 1つも無いときは NotFound が返る
+                if (info.ResultCode is Result.Success or Result.NotFound) EndFind(info.ResultCode == Result.Success ? Collect(made) : [], "");
+                else EndFind(null, info.ResultCode.ToString());
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[EOS] 公開ルームの一覧を読めませんでした: {e}");
+                EndFind(null, e.GetType().Name);
+            }
         });
     }
 

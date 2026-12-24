@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(EnableEosSdk)' == 'true'">
     <Compile Include="$(EosRoot)/Source/**/*.cs" />
+    <Compile Include="AotMarshalling.cs" />
     <Content Include="$(EosRoot)/Bin/EOSSDK-Win64-Shipping.dll;$(EosRoot)/Bin/x64/xaudio2_9redist.dll"
              Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

@@ -41,6 +41,7 @@ internal static class EosLogin
                 return false;
             }
 
+        AotMarshalling.Keep();   // 配布版（AOT）で、受け取るデータを読めるように（tools/eos/AotMarshalling.cs。12/24）
         if (!initialized)
         {
             var init = new InitializeOptions { ProductName = "TakeTaiko", ProductVersion = "1.0" };
