@@ -22,6 +22,9 @@ internal sealed class RoomMatch : IOnlineMatch
     long start = long.MaxValue;
     long openAt = long.MaxValue;   // 自分が幕を開けられる時刻（読み込みが終わるまでは MaxValue）
     volatile bool aborted;
+    readonly DanMode dan;
+    // 通信の往復の時間（新しい5回）。いちばん遅かった回を、開始までの余裕を決めるのに送る
+    readonly Queue<long> trips = new();
 
     public BatonLink? Baton { get; }
     // バトンタッチは、順番が届いてから始める
@@ -30,6 +33,7 @@ internal sealed class RoomMatch : IOnlineMatch
     // 通信が切れたときは、待たずに幕を開ける（演奏画面に理由が出て、Esc で戻れる）
     public double OpensInMs => aborted ? 0
         : Interlocked.Read(ref start) is var at && at == long.MaxValue ? double.PositiveInfinity : at - Environment.TickCount64;
+    public double LateMs => Interlocked.Read(ref start) is var at && at == long.MaxValue ? 0 : Environment.TickCount64 - at;
     public string Status => status;
     public IReadOnlyList<MatchRival> Rivals => rivals;
     public void Report(MatchStats value) { lock (gate) stats = value; }
@@ -40,8 +44,9 @@ internal sealed class RoomMatch : IOnlineMatch
     // ルームの画面に戻ったら、通信をやめる
     public void Close() => closed = true;
 
-    public RoomMatch(RoomClient client, string id, Func<Scene> back, bool baton = false)
+    public RoomMatch(RoomClient client, string id, Func<Scene> back, bool baton = false, DanMode dan = DanMode.None)
     {
+        this.dan = dan;
         if (baton) Baton = new BatonLink();
         this.client = client;
         this.id = id;
@@ -81,11 +86,14 @@ internal sealed class RoomMatch : IOnlineMatch
             {
                 if (!toldLoaded && Interlocked.Read(ref openAt) is var open && open != long.MaxValue)
                 {
-                    await client.Loaded(id, Math.Max(0, open - Environment.TickCount64));
+                    await client.Loaded(id, Math.Max(0, open - Environment.TickCount64), trips.DefaultIfEmpty(0).Max());
                     toldLoaded = true;
                 }
                 if (Baton != null) await client.SyncBaton(id, Baton);
+                sent = Environment.TickCount64;   // ここまでの通信を入れると、開始の時刻の計算がずれる
                 reply = await client.Report(id, done, mine, more);
+                trips.Enqueue(Environment.TickCount64 - sent);
+                if (trips.Count > 5) trips.Dequeue();
                 lastOk = Environment.TickCount64;
             }
             catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized)
@@ -160,10 +168,12 @@ internal sealed class RoomMatch : IOnlineMatch
         status = state switch
         {
             "gathering" or "loading" => "ほかの人を待っています",
+            "finished" when dan != DanMode.None => "みんなの結果がそろいました",
             "finished" when Baton != null => $"みんなでつないだ結果　{mine.Score:N0}点",
             "finished" => $"{rank}位（{total}人中）　{mine.Score:N0}点",
             _ when !Started => $"開始まで {Math.Max(1, (startIn + 999) / 1000)} 秒",
             _ when done => "集計中（ほかの人が終わるのを待っています）",
+            _ when dan != DanMode.None => "今 段位に挑戦中",
             _ when Baton != null => "今 バトンタッチ演奏中",
             _ => $"今 {rank}位（{total}人中）",
         };

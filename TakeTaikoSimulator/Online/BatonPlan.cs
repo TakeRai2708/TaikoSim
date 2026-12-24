@@ -23,7 +23,8 @@ internal sealed class BatonPlan
     public static double ChartMs(Course course, double sinceStart) =>
         sinceStart - 3000 + Math.Min(0, course.BarLines.Count > 0 ? course.BarLines[0].TimeMs : 0);
 
-    public BatonPlan(Course course, BatonRule rule)
+    // みんなで段位（12/24）：turnOffset は、前の課題曲までに回った番の数（順番を続きから回す）。clock は「開始からのミリ秒 → この曲の譜面の時刻」
+    public BatonPlan(Course course, BatonRule rule, int turnOffset = 0, Func<double, double>? clock = null)
     {
         Rule = rule;
         double last = course.Notes.Where(n => n.Branch is null or Path).Select(n => n.TimeMs).DefaultIfEmpty(0).Max();
@@ -33,11 +34,11 @@ internal sealed class BatonPlan
         Starts = lines.Where((b, i) => i % rule.Bars == 0 && (i == 0 || b.TimeMs <= last + EdgeMs)).ToArray();
         if (Starts.Length == 0) Starts = [new BarLine()];
 
-        var gone = rule.Drops.ToDictionary(d => d.No, d => ChartMs(course, d.Ms) + TakeOverMs);
+        var gone = rule.Drops.ToDictionary(d => d.No, d => (clock?.Invoke(d.Ms) ?? ChartMs(course, d.Ms)) + TakeOverMs);
         owners = new int[Starts.Length];
         for (int i = 0; i < owners.Length; i++)
         {
-            int start = i % rule.Order.Length;
+            int start = (i + turnOffset) % rule.Order.Length;
             owners[i] = rule.Order[start];
             for (int step = 0; step < rule.Order.Length; step++)
             {
@@ -75,11 +76,14 @@ internal sealed class BatonPlan
 internal readonly record struct BatonScore(long Score, double Gauge, int Combo, int MaxCombo, int Good, int Ok, int Bad)
 {
     // judged：音符の番号 → 判定（MatchDetail の 1〜3）。無ければ、まだ決まっていない
-    public static BatonScore Compute(Course course, Func<int, int?> judged, int rollHits)
+    // danNotes・from：みんなで段位のとき、課題曲ぜんぶの音符の数と、前の曲までの成績（点数・ゲージ・コンボを引き継ぐ。良可不可はこの曲だけ）
+    public static BatonScore Compute(Course course, Func<int, int?> judged, int rollHits, int[]? danNotes = null, BatonScore from = default)
     {
         var stats = new PlayStats();
-        stats.Reset(course);
-        int combo = 0, max = 0, good = 0, ok = 0, bad = 0;
+        stats.Reset(course, danNotes);
+        stats.SetScore(from.Score);
+        stats.SetGauge(from.Gauge);
+        int combo = from.Combo, max = from.MaxCombo, good = 0, ok = 0, bad = 0;
         foreach (int index in Enumerable.Range(0, course.Notes.Count).Where(i => IsHit(course.Notes[i])).OrderBy(i => course.Notes[i].TimeMs))
         {
             if (judged(index) is not int result) continue;

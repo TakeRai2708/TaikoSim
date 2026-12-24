@@ -23,6 +23,11 @@ namespace TakeTaikoSimulator.Scenes
     {
         public override Platform.DiscordPresence.Info? Presence => new("段位道場", "リザルト");
 
+        // みんなで段位（12/24）：終わったらルームへ戻る。個別ゲージなら、みんなの合否も出す
+        internal Online.IOnlineMatch? Online { get; init; }
+        internal Online.DanMode Mode { get; init; }
+        public override bool IsOnline => Online != null;
+
         private readonly DanPlay dan;
         private readonly DanResultType result;
         private float age;
@@ -186,7 +191,7 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         public override void OnBack() => Back();
-        private static void Back() => SceneManager.Simple(new DanSelectScene());
+        private void Back() => SceneManager.Simple(Online?.ReturnScene() ?? new DanSelectScene());
 
         // ===== 時間の区切り =====
         private float SummaryAt => BreakdownSeconds;
@@ -236,6 +241,7 @@ namespace TakeTaikoSimulator.Scenes
                 NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 16, 950);
                 DrawFooter();
                 DrawAutoNotice();
+                DrawMates();
                 return;
             }
             Raylib.DrawRectangleGradientV(0, 0, Screen.Width, Screen.Height, new Color(40, 70, 130, 255), new Color(20, 36, 80, 255));
@@ -258,6 +264,30 @@ namespace TakeTaikoSimulator.Scenes
             DrawShodan();
             DrawFooter();
             DrawAutoNotice();
+            DrawMates();
+        }
+
+        // 個別ゲージ：ほかの人の合否（右上から縦に）。スタンプが出てから見せる。まだ叩いている人は「演奏中」
+        private void DrawMates()
+        {
+            if (Online == null || Mode != TakeTaikoSimulator.Online.DanMode.Own || age < StampAt) return;
+            var rivals = Online.Rivals;
+            if (rivals.Count == 0) return;
+            Rectangle panel = new(1500, 16, 404, 56 + rivals.Count * 44);
+            UiTheme.FillPanel(panel, 20, 0.96f);
+            SmoothShapes.Border(panel, 20, 1.5f, Gui.AccentColor);
+            FontManager.Draw("みんなの合否", panel.X + 22, panel.Y + 12, 24, Gui.SakuraColor);
+            for (int i = 0; i < rivals.Count; i++)
+            {
+                var rival = rivals[i];
+                float y = panel.Y + 52 + i * 44, width = FontManager.Measure(rival.Name, 24).X;
+                FontManager.Draw(rival.Name, panel.X + 22, y, width > 220 ? 24 * 220 / width : 24, Gui.TextColor);
+                var verdict = (DanResultType)(rival.Detail.Branch % 4);
+                (string text, Color color) = rival.Dropped ? ("切断", Gui.MutedTextColor)
+                    : verdict == DanResultType.None ? ("演奏中", Gui.SubTextColor)
+                    : (Verdict(verdict), verdict switch { DanResultType.Gold => new Color(255, 205, 70, 255), DanResultType.Red => new Color(255, 120, 120, 255), _ => Gui.SubTextColor });
+                FontManager.Draw(text, panel.X + panel.Width - 22 - FontManager.Measure(text, 26).X, y - 1, 26, color);
+            }
         }
 
         // オートのときは段位の記録を残していないので、帯で知らせる（右下。段位の絵に重ならない所）
@@ -533,7 +563,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private void DrawFooter()
         {
-            string hint = age < FullyShownAt ? "ドン・Enter：演出を飛ばす" : "ドン・Enter・Esc：段位選択へ";
+            string hint = age < FullyShownAt ? "ドン・Enter：演出を飛ばす" : Online != null ? "ドン・Enter・Esc：ルームへ戻る" : "ドン・Enter・Esc：段位選択へ";
             var measured = Measure(hint, 24);
             SmoothShapes.Rounded(new Rectangle(28, 1030, measured.X + 32, measured.Y + 14), 0.5f, 8, new Color(0, 0, 0, 150));
             Text(hint, 44, 1037, 24, new Color(220, 224, 236, 255));

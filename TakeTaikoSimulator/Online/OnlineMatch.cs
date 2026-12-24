@@ -12,6 +12,8 @@ internal interface IOnlineMatch
     void Loaded(int ms) { }
     // 幕を開けるまでの残り（ミリ秒）。まだ決まっていなければ無限大、待たなくてよければ 0
     double OpensInMs => 0;
+    // 開始の時刻から、もうどれだけたったか（ミリ秒）。知らせが届くのが遅れて出おくれた分を、演奏画面が取りもどすのに使う（12/24）
+    double LateMs => 0;
     // 上の帯に出す文（相手を待っています・開始まで3秒・勝利 など）
     string Status { get; }
     // 相手の様子（順位表・相手のゲージ表示に使う）

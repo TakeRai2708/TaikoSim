@@ -19,6 +19,7 @@ internal sealed partial class RoomPanel
     bool secret;
     static readonly string[] Modes = ["public", "password", "invite"];
     static readonly string[] Labels = ["公開", "合言葉", "招待制"];
+    bool createDan;   // 段位道場のルームを作るか
     int mode, offset, createMax = RoomCore.MaxMembers;
     string[] offer = [];
     PublicRoom[] rooms = [];
@@ -103,7 +104,7 @@ internal sealed partial class RoomPanel
     // ホストが難易度を選んだあとに AUTO を足し引きしたら、演奏に参加する AUTO も合わせる。まだなら何もしない
     Func<RoomClient, Task<Action>> BotsAfterChange()
     {
-        if (matchState != "gathering" || readyCourse < 0 || songPath is not { } path)
+        if (matchState != "gathering" || readyCourse < 0 || DanOffer || songPath is not { } path)   // 段位に AUTO は参加しない
             return _ => Task.FromResult<Action>(() => { next = 0; message = ""; });
         var (id, course, baton) = (matchId, readyCourse, style.Baton);
         return room => PlaceBots(room, id, path, course, baton);
@@ -150,7 +151,12 @@ internal sealed partial class RoomPanel
     // 演奏を始める（OnlineScene が受け取って演奏画面へ）
     //   Song は、曲の一覧にあるその曲（まだ一覧に無ければ null。そのときは Title を使う）
     public (string Path, int Course, string Match, string Title, SongEntry? Song, SongCategory Category)? Launch { get; private set; }
-    public void ClearLaunch() => Launch = null;
+    public void ClearLaunch() { Launch = null; LaunchDan = null; }
+    // みんなで段位（12/24）：受け取った段位の dan.json
+    public (string Json, string Match)? LaunchDan { get; private set; }
+    // 配布中のものが段位か（遊び方を変えた直後は、前に配った曲と合わないことがある）
+    bool DanOffer => SharedDan.IsOffer(offer);
+    const int DanCourseNo = 3;   // 段位では難易度を選ばない（課題曲ごとに決まっている）ので、準備の印に使うだけ
 
     static string[] Library() => SongList.Categories.SelectMany(c => c.Songs).Select(s => s.TjaPath).ToArray();
 
@@ -177,6 +183,11 @@ internal sealed partial class RoomPanel
         if (!leaving && matchState == "playing" && matchMe && launched != matchId && songPath != null && readyCourse >= 0)
         {
             launched = matchId;
+            if (DanOffer)
+            {
+                LaunchDan = (songPath, matchId);
+                return;
+            }
             if (botsFor == matchId) bots?.Start();
             var (genre, title) = OfferName();
             SongCategory category = Box(genre);   // boxSong もここで決まる
@@ -187,6 +198,14 @@ internal sealed partial class RoomPanel
     // バトンタッチ：選曲担当が決めた難易度に、自動でそろえる（12/22 たけらい「選曲担当以外が難易度選ぶのはありえない」）
     void FollowCourse()
     {
+        // 段位：受け取ったら、難易度なしですぐ「準備OK」を待つ
+        if (DanOffer)
+        {
+            if (matchState != "gathering" || songPath == null || leaving || readyCourse >= 0) return;
+            openDifficulty = false;
+            ChooseCourse(DanCourseNo);
+            return;
+        }
         if (!style.Baton || CanPick || matchState != "gathering" || songPath == null || leaving) return;
         int course = members.FirstOrDefault(m => m.Picker)?.Course ?? -1;
         if (course < 0 || course == readyCourse) return;
@@ -194,7 +213,7 @@ internal sealed partial class RoomPanel
         ChooseCourse(course);
     }
     // 難易度を自分で選べるか
-    bool CanChooseCourse => !style.Baton || CanPick;
+    bool CanChooseCourse => !DanOffer && (!style.Baton || CanPick);
     public PlayStyle Style => style;
     // 自分の番号（ルームに入った順）
     public int MyNo => members.FirstOrDefault(m => m.Me)?.No ?? 0;
@@ -235,7 +254,7 @@ internal sealed partial class RoomPanel
         Run(async () =>
         {
             var list = (await connector!.ForList().List()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.Split(' ', 5)).Where(p => p.Length == 5 && p[0].Length == 32 && p.Skip(1).Take(3).All(n => int.TryParse(n, out _)))
+                .Select(line => line.Split(' ', 5)).Where(p => p.Length == 5 && (p[0].Length == 32 || p[0].Contains('.')) && p[0].Length <= MaxCode && p.Skip(1).Take(3).All(n => int.TryParse(n, out _)))
                 .Select(p => new PublicRoom(p[0], int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), p[4])).ToArray();
             return () => { rooms = list; offset = 0; };
         });
@@ -261,11 +280,30 @@ internal sealed partial class RoomPanel
         Run(() => SendSong(path, genre, course));
     }
 
-    async Task<Action> SendSong(string path, string genre, int course)
+    // 選曲担当が選んだ段位を、課題曲ごと配る。自分も、配ったものと同じファイルで遊ぶ
+    public void OfferDan(DanCourse dan)
     {
         offering = true;
+        Run(async () =>
+        {
+            byte[] pack;
+            try { pack = SharedDan.Pack(dan); }
+            catch (SharedDan.TooLargeException)
+            {
+                return () => message = $"この段位は大きすぎて配れません（全曲で合計34MB・{SharedDan.MaxSongs}曲まで）";
+            }
+            return await Send(pack, SharedDan.Describe(pack), hash => SharedDan.Save(pack, hash), DanCourseNo);
+        });
+    }
+
+    async Task<Action> SendSong(string path, string genre, int course)
+    {
         byte[] song = SharedSong.Pack(path, genre);
-        string[] info = SharedSong.Describe(song);
+        return await Send(song, SharedSong.Describe(song), _ => path, course);
+    }
+
+    async Task<Action> Send(byte[] song, string[] info, Func<string, string> place, int course)
+    {
         await client!.Upload(song);
         string hash, id;
         try { id = await client.StartMatch(hash = Digest(await client.Status())); }
@@ -273,6 +311,7 @@ internal sealed partial class RoomPanel
         {
             return () => message = "ほかの人がまだ演奏中です。終わってから、もう一度曲を選んでください";
         }
+        string path = place(hash);
         // 次に様子を見るのを待たずに、新しい曲の準備に切り替える
         //   （前の曲の準備が残っている間にドンを押すと、前の曲の難易度の画面が開いて、難易度を2回選ばされていた。12/22）
         return () =>
@@ -318,6 +357,13 @@ internal sealed partial class RoomPanel
     // 持っていない曲を受け取って保存する。曲の一覧の読み込み中でも見つかるように、Songs を直接探す
     static async Task<string?> Receive(RoomClient room, string hash, string[] info, string root, string[] library)
     {
+        if (SharedDan.IsOffer(info))
+        {
+            if (SharedDan.Find(info) is string have) return have;
+            byte[] pack = await room.Download(hash);
+            if (!SharedDan.Describe(pack).SequenceEqual(info)) throw new InvalidDataException();
+            return SharedDan.Save(pack, hash);
+        }
         string? Local() => Directory.Exists(root)
             ? SharedSong.Find(Directory.EnumerateFiles(root, "*.tja", new EnumerationOptions { RecurseSubdirectories = true }), info)
             : null;
@@ -545,7 +591,7 @@ internal sealed partial class RoomPanel
                 string newDigest = state.Length >= 2 ? state[1] : "";
                 string[] match = state.Length >= 4 && state[3].Length > 0 ? state[3].Split(' ') : [];
                 bool look = library != null && info.Length == 4 && (newDigest != known || missing);
-                string? path = look ? SharedSong.Find(library!, info) : null;
+                string? path = !look ? null : SharedDan.IsOffer(info) ? SharedDan.Find(info) : SharedSong.Find(library!, info);
                 return () =>
                 {
                     count = state[0]; digest = newDigest; offer = info;
@@ -601,6 +647,7 @@ internal sealed partial class RoomPanel
                 client = entering;
                 Form(Page.Inside);
                 count = ""; digest = ""; next = 0; ResetRoom();
+                if (create && createDan) SetStyle(style.WithDan(DanMode.Shared));
                 message = create ? "ルーム作成完了" : "ルームに参加しました";
             };
         });

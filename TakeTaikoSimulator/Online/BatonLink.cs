@@ -1,15 +1,39 @@
 namespace TakeTaikoSimulator.Online;
 
 // ルームの遊び方（RoomCore の style）。Order：0 入った順・1 ランダム（最初に決めた順をくり返す）・2 完全ランダム（毎回ちがう人）
+// みんなで段位の遊び方（12/24）：交代で叩いて成績は1つ・全員が叩いてゲージは1つ・ひとりずつ挑戦
+internal enum DanMode { None, Baton, Shared, Own }
+
 internal readonly record struct PlayStyle(bool Baton, int Bars, int Order, bool HideNext)
 {
+    // 段位道場なら、その遊び方（DanMode.Baton のときは、上の Baton も true）
+    public DanMode Dan { get; init; }
+    public bool IsDan => Dan != DanMode.None;
+    // ゲージ共有の難しさ（％）。Need：良などの「以上」の数、Allow：可・不可の「未満」の数
+    public int Need { get => need == 0 ? 100 : need; init => need = value; }
+    public int Allow { get => allow == 0 ? 100 : allow; init => allow = value; }
+    readonly int need, allow;
+    public const int MinRate = 10, MaxRate = 1000;
+    // 12/24 たけらい「①A」
+    public static readonly (string Name, int Need, int Allow)[] Levels = [("ノーマル", 100, 100), ("ハード", 110, 75), ("ベリーハード", 120, 50)];
+    public string LevelName { get { foreach (var l in Levels) if (l.Need == Need && l.Allow == Allow) return l.Name; return "カスタム"; } }
+
+    static readonly string[] Kinds = ["", "danbaton", "danshare", "danown"];
+    public PlayStyle WithDan(DanMode mode) => this with { Dan = mode, Baton = mode == DanMode.Baton };
     public const int MaxBars = 64;
     public static readonly PlayStyle Default = new(false, 8, 1, false);
     public static readonly string[] OrderNames = ["入った順", "ランダム", "完全ランダム"];
 
-    public override string ToString() => $"{(Baton ? "baton" : "band")} {Bars} {Order} {(HideNext ? 1 : 0)}";
-    public static PlayStyle Parse(string text) => text.Split(' ') is { Length: 4 } p && int.TryParse(p[1], out int bars) && int.TryParse(p[2], out int order)
-        ? new(p[0] == "baton", Math.Clamp(bars, 1, MaxBars), Math.Clamp(order, 0, 2), p[3] == "1") : Default;
+    public override string ToString() => $"{(IsDan ? Kinds[(int)Dan] : Baton ? "baton" : "band")} {Bars} {Order} {(HideNext ? 1 : 0)}" + (IsDan ? $" {Need} {Allow}" : "");
+    public static PlayStyle Parse(string text)
+    {
+        var p = text.Split(' ');
+        if (p.Length is not (4 or 6) || !int.TryParse(p[1], out int bars) || !int.TryParse(p[2], out int order)) return Default;
+        var style = new PlayStyle(p[0] == "baton", Math.Clamp(bars, 1, MaxBars), Math.Clamp(order, 0, 2), p[3] == "1");
+        int dan = Array.IndexOf(Kinds, p[0]);
+        if (dan <= 0 || p.Length != 6 || !int.TryParse(p[4], out int need) || !int.TryParse(p[5], out int allow)) return style;
+        return style.WithDan((DanMode)dan) with { Need = Math.Clamp(need, MinRate, MaxRate), Allow = Math.Clamp(allow, MinRate, MaxRate) };
+    }
 }
 
 // バトンタッチ演奏の決まり（RoomCore が開始のときに決めて、全員に同じものを配る）

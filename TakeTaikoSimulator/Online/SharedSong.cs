@@ -7,10 +7,10 @@ namespace TakeTaikoSimulator.Online;
 // Only two files are permitted. No remote folder names or archives are extracted.
 internal static class SharedSong
 {
-    const int ChartLimit = 1024 * 1024, AudioLimit = 32 * ChartLimit;
+    internal const int ChartLimit = 1024 * 1024, AudioLimit = 32 * ChartLimit;
     public static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
 
-    static string Wave(byte[] chart)
+    internal static string Wave(byte[] chart)
     {
         var names = ChartText.Decode(chart).Split('\n')
             .Select(l => l.Split("//", 2)[0].Split(':', 2))
@@ -25,7 +25,7 @@ internal static class SharedSong
         return name;
     }
 
-    static byte[] Read(string path, int limit)
+    internal static byte[] Read(string path, int limit)
     {
         var file = new FileInfo(path);
         if (file.Attributes.HasFlag(FileAttributes.ReparsePoint) || file.Length <= 0 || file.Length > limit)

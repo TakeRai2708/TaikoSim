@@ -47,7 +47,7 @@ internal static class OnlineSettings
         var settings = Read(false, out bool bundled);
 #if TAKE_EOS
         if (UsesEos(settings, bundled))
-            return new PacketRoomConnector(EosPacketChannel.Instance ?? throw new EosNotReadyException());
+            return new PacketRoomConnector(EosPacketChannel.Instance ?? throw new EosNotReadyException(), EosRoomBoard.Instance);
 #endif
         return new HttpRoomConnector(Relay());
     }

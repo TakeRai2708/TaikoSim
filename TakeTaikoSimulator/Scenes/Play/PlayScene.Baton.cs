@@ -38,21 +38,30 @@ public partial class PlayScene
         && batonPlan.OwnerAt(gameMs - BadRangeMs) != MyNo && batonPlan.OwnerAt(gameMs + BadRangeMs) != MyNo
         && FindActiveRoll(don, gameMs) < 0;
 
-    private void SendBatonHit(int index, int result) { if (!batonRemote && BatonMine(index)) Baton?.AddHit(index * 4 + result); }
+    // みんなで段位では、音符の番号は課題曲ぜんぶの通し番号（batonBase ＋ この曲の番号）で送る
+    private void SendBatonHit(int index, int result) { if (!batonRemote && BatonMine(index)) Baton?.AddHit((batonBase + index) * 4 + result); }
 
     // 判定・入力の前に、毎フレーム呼ぶ
     private void UpdateBaton(float dt, double gameMs)
     {
         if (Baton is not { Rule: { } rule } link || course == null) return;
-        if (!ReferenceEquals(batonPlan?.Rule, rule)) batonPlan = new BatonPlan(course, rule);   // だれかが抜けると、決まりが変わる
+        if (!ReferenceEquals(batonPlan?.Rule, rule)) batonPlan = NewBatonPlan(rule);   // だれかが抜けると、決まりが変わる
         BatonPlan plan = batonPlan!;
 
         int turn = plan.TurnAt(gameMs);
         batonTurnAge = turn == batonTurn ? batonTurnAge + dt : batonTurn < 0 ? 99f : 0f;
         batonTurn = turn;
 
-        while (link.TryTake(out int hit))
-            if (hit / 4 < course.Notes.Count && !BatonMine(hit / 4)) batonWaiting[hit / 4] = hit % 4;
+        bool late = false;
+        while (link.TryTake(out int hit)) batonArrived.Add(hit);
+        batonArrived.RemoveAll(hit =>
+        {
+            int index = hit / 4 - batonBase;
+            if (index >= course.Notes.Count && dan is { IsLastSong: false }) return false;   // 次の課題曲の分は、その曲になるまで取っておく
+            if (index < 0) late |= FileLateHit(hit);
+            else if (index < course.Notes.Count && !BatonMine(index)) batonWaiting[index] = hit % 4;
+            return true;
+        });
 
         // 通りすぎた音符：不可と分かっているもの・抜けた人の分は流す。ほかは叩けたことにして、魂へ飛ばす
         for (; batonNext < hittable.Length && course.Notes[hittable[batonNext]].TimeMs <= gameMs; batonNext++)
@@ -65,7 +74,7 @@ public partial class PlayScene
             if (gameMs - note.TimeMs < 300) StartFlyingNote(IsDonNote(note), note.IsBig, note.TimeMs);
         }
 
-        bool changed = false;
+        bool changed = late;
         batonRemote = true;
         foreach (int index in batonWaiting.Keys.ToArray())
         {
@@ -95,8 +104,10 @@ public partial class PlayScene
         }
         batonRemote = false;
 
-        foreach (var (index, count) in link.Rolls)
+        foreach (var (number, count) in link.Rolls)
         {
+            int index = number - batonBase;
+            if (index < 0) { changed |= FileLateRoll(number, count); continue; }
             if (index >= rollHits.Length || BatonMine(index) || count <= rollHits[index] || course.Notes[index].TimeMs > gameMs) continue;
             if (rollShowTimer <= 0f || shownRoll != index) rollOpenElapsed = 0f;
             (shownRoll, rollShowTimer, rollBumpElapsed) = (index, RollShowSeconds, 0f);
@@ -141,7 +152,7 @@ public partial class PlayScene
         BatonScore total = BatonScore.Compute(course, i => judges[i] switch
         {
             Judge.Good => MatchDetail.Good, Judge.Ok => MatchDetail.Ok, Judge.Bad => MatchDetail.Bad, _ => null,
-        }, totalRollHits);
+        }, totalRollHits, dan?.TotalNotes(), SettleBatonBefore());
         stats.SetScore(total.Score);
         stats.SetGauge(total.Gauge);
         (combo, maxCombo, goodCount, okCount, badCount) = (total.Combo, total.MaxCombo, total.Good, total.Ok, total.Bad);
@@ -151,7 +162,7 @@ public partial class PlayScene
     // 演奏の終わり：ほかの人の最後の判定が届くまで、少し待つ（2.5秒たっても来なければ、不可にする）
     private bool WaitBatonEnd(double gameMs)
     {
-        if (Baton == null) return false;
+        if (Baton == null || dan != null) return false;   // 段位は WaitDanOnline
         int[] missing = hittable.Where(i => judges[i] == null && branches.IsActive(course!.Notes[i])).ToArray();
         if (missing.Length > 0 && gameMs < GetChartEndMs() + 2500) return true;
         foreach (int index in missing) judges[index] = Judge.Bad;
@@ -164,6 +175,7 @@ public partial class PlayScene
         batonWaiting.Clear();
         batonGone.Clear();
         batonPlayers.Clear();
+        if (dan == null) (batonBase, batonTurnsBefore, batonShift) = (0, 0, 0);
         batonPlan = null;
         (batonNext, batonTurn, batonTurnAge) = (0, -1, 99f);
     }
@@ -184,6 +196,15 @@ public partial class PlayScene
     private void DrawBatonBoard(double gameMs)
     {
         if (Baton == null || batonPlan is not { } plan || end.Started) return;
+        // 段位では「魂ゲージ ○%以上」の札に重ならないように、板ごと少し上げる（12/24）
+        Rlgl.PushMatrix();
+        Rlgl.Translatef(0, dan != null ? -34 : 0, 0);
+        DrawBatonBoardAt(plan, gameMs);
+        Rlgl.PopMatrix();
+    }
+
+    private void DrawBatonBoardAt(BatonPlan plan, double gameMs)
+    {
         int turn = plan.TurnAt(gameMs), left = plan.BarsLeft(gameMs), now = plan.Owner(turn);
         bool last = plan.IsLast(turn), mine = now == MyNo, nextMine = !last && plan.Owner(turn + 1) == MyNo;
         bool secret = HideNext && left > 1;

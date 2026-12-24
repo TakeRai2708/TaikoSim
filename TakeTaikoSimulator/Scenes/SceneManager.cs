@@ -56,7 +56,7 @@ namespace TakeTaikoSimulator.Scenes
         // 段位選択 → 段位の演奏：道場の絵の読み込み画面をはさむ（DanLoading）
         public static void ToDanPlay(Scene scene, Charts.DanCourse course)
         {
-            if (SkipTransitions) ChangeScene(scene);
+            if (!scene.IsOnline && SkipTransitions) ChangeScene(scene);
             else DanLoading.Start(scene, course);
         }
 

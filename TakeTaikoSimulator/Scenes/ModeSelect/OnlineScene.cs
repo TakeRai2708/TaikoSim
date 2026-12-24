@@ -48,6 +48,18 @@ internal sealed class OnlineScene : Scene
                 board: new LoadingBoard(category, (CourseType)course, song?.Courses.Find(c => (int)c.Type == course).Level ?? 0));
             return;
         }
+        // みんなで段位が始まった：道場の読み込み画面をはさんで、1曲目へ
+        if (panel.LaunchDan is var (json, danMatch) && panel.Client is { } danClient)
+        {
+            panel.ClearLaunch();
+            if (RoomPanel.LoadDan(json) is not { } dan) return;   // 読めない段位は、準備のところで受け取れない
+            PlayStyle style = panel.Style;
+            active = new RoomMatch(danClient, danMatch, () => this, style.Baton, style.Dan);
+            away = true;
+            MenuSounds.Don();
+            SceneManager.ToDanPlay(new PlayScene(dan) { Match = active, Plates = panel.Plates(), MyNo = panel.MyNo, HideNext = style.HideNext, DanStyle = style }, dan);
+            return;
+        }
         // 曲の準備ができた：いつもの難易度の画面へ
         if (panel.Choosing is { } choosing)
         {
@@ -62,7 +74,8 @@ internal sealed class OnlineScene : Scene
         else if (panel.Member)
         {
             away = true;
-            SceneManager.ToSongSelectFromMode(new SongSelectScene(fromMode: true) { Sharing = this });
+            if (panel.Style.IsDan) SceneManager.ToDanSelectFromMode(new DanSelectScene { Sharing = this });
+            else SceneManager.ToSongSelectFromMode(new SongSelectScene(fromMode: true) { Sharing = this });
         }
         else SceneManager.Simple(new ModeSelectScene());
     }
@@ -72,7 +85,7 @@ internal sealed class OnlineScene : Scene
     public override void UpdateBehindSettings()
     {
         panel.Update(keys: false);
-        if (panel.Launch != null) Game.ForceCloseSettings();   // 演奏が始まる：設定を閉じて、次の Update で演奏画面へ
+        if (panel.Launch != null || panel.LaunchDan != null) Game.ForceCloseSettings();   // 演奏が始まる：設定を閉じて、次の Update で演奏画面へ
     }
 
     // Keep the room alive while the picker browses the song library.
@@ -96,6 +109,13 @@ internal sealed class OnlineScene : Scene
     {
         string genre = string.IsNullOrWhiteSpace(category?.Genre) ? category?.Title ?? "その他" : category.Genre;
         panel.Offer(song.TjaPath, genre, (int)type);
+        SceneManager.Simple(this);
+    }
+
+    // 選曲担当が段位を決めた
+    internal void OfferDan(DanCourse dan)
+    {
+        panel.OfferDan(dan);
         SceneManager.Simple(this);
     }
 

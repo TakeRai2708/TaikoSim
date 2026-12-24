@@ -585,4 +585,5 @@ foreach (var (label, make) in transports)
     await host.Leave();
     Console.WriteLine($"PASS: {label} baton: style, same course, same hits for everyone, resend, drop, order");
 }
+await DanChecks.Run(transports);
 packetHost.Stop();

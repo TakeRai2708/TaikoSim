@@ -90,7 +90,7 @@ namespace TakeTaikoSimulator.Scenes
                 int index = courses.FindIndex(c => c.DanIndex == slot);
                 if (index == cursor) continue;
                 DanCourse? course = index >= 0 ? courses[index] : null;
-                bool usable = course != null && course.Playable && DanUnlock.IsUnlocked(course, out _);
+                bool usable = course != null && course.Playable && (SceneManager.IsOnline || DanUnlock.IsUnlocked(course, out _));
                 DrawTile(slot, SlotNames[slot], TileTop, usable, false, clock);
                 if (course != null) DrawStamp(course, slot, TileTop);
             }
@@ -98,7 +98,7 @@ namespace TakeTaikoSimulator.Scenes
             if (cursor >= 0 && cursor < courses.Count && courses[cursor].DanIndex is >= 0 and < SlotCount)
             {
                 DanCourse course = courses[cursor];
-                bool usable = course.Playable && DanUnlock.IsUnlocked(course, out _);
+                bool usable = course.Playable && (SceneManager.IsOnline || DanUnlock.IsUnlocked(course, out _));
                 DrawTile(course.DanIndex, SlotNames[course.DanIndex], TileTop + SelectedDrop, usable, true, clock);
                 DrawStamp(course, course.DanIndex, TileTop + SelectedDrop);
                 DrawArrows(course.DanIndex, clock);

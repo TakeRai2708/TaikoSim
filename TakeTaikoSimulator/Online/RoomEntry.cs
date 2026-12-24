@@ -172,8 +172,8 @@ internal sealed partial class RoomPanel
         SmoothShapes.Rectangle(area, 26, Gui.BoxColor);
         SmoothShapes.Border(area, 26, 1.5f, Gui.IsMouseOver(area) ? Gui.AccentColor : Gui.BorderColor);
         FitText(room.Name, area.X + 32, area.Y + 22, 600, 32, Gui.TextColor);
-        float x = Pill(room.State >= 3 ? "バトンタッチ" : "仲良く演奏", area.X + 32, area.Y + 76, 34, true);
-        FontManager.Draw((room.State % 3) switch { 1 => "準備中", 2 => "演奏中", _ => "曲を選んでいます" }, x + 6, area.Y + 79, 22, Gui.SubTextColor);
+        float x = Pill(room.State >= 6 ? "段位道場" : room.State >= 3 ? "バトンタッチ" : "仲良く演奏", area.X + 32, area.Y + 76, 34, true);
+        FontManager.Draw((room.State % 3) switch { 1 => "準備中", 2 => "演奏中", _ => room.State >= 6 ? "段位を選んでいます" : "曲を選んでいます" }, x + 6, area.Y + 79, 22, Gui.SubTextColor);
         for (int i = 0; i < room.Max; i++)
         {
             System.Numerics.Vector2 at = new(area.X + 690 + i * 26, area.Y + 42);
@@ -197,9 +197,9 @@ internal sealed partial class RoomPanel
         FontManager.Draw("ルームを作る", 470, 148, 46, Gui.TextColor);
         DrawMessage(800, 168, 650);
 
-        FontManager.Draw("遊ぶもの（あとから変えられません）", 470, 230, 24, Gui.SubTextColor);
-        PlayKind(new(470, 266, 480, 150), "通常演奏", "曲を選んで、みんなで同じ曲を叩く", true);
-        if (PlayKind(new(970, 266, 480, 150), "段位道場（準備中）", "みんなで段位に挑戦する", false)) message = "段位道場は、まだ作っている途中です";
+        FontManager.Draw("遊ぶもの（ルームの中でも変えられます）", 470, 230, 24, Gui.SubTextColor);
+        if (PlayKind(new(470, 266, 480, 150), "通常演奏", "曲を選んで、みんなで同じ曲を叩く", !createDan)) createDan = false;
+        if (PlayKind(new(970, 266, 480, 150), "段位道場", "みんなで段位に挑戦する", createDan)) createDan = true;
 
         FontManager.Draw("ルーム名（24文字まで）", 470, 446, 24, Gui.SubTextColor);
         Field(false);
