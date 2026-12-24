@@ -105,6 +105,9 @@ public partial class PlayScene
             return true;
         }
 
+        // クリックを受け取る準備。これが無くて、特訓のボタン・メニュー・小節のクリックが全部効かなかった（12/24 たけらい）
+        Gui.BeginFrame();
+        Gui.ResetClip();
         trainingScroll.Update(dt);
         if (UpdateTrainingExit(dt)) return true;
         // 演奏オプションの板・メニュー・譜面の流れが出ている間は、キーはそちらで使う

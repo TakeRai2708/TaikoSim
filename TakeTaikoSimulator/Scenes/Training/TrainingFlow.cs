@@ -25,6 +25,8 @@ public partial class PlayScene
     private float FlowVisibleRows => (FlowBottom - FlowTop) / FlowRowHeight;
     private static readonly string[] FlowButtons = { "縮小 Z", "拡大 X", "再生", "とじる Esc" };
     private static Rectangle FlowButton(int i) => new(1130 + i * 178, 40, 166, 56);
+    // 選ぶモードに切り替えるボタン（12/24 たけらい「ジャンプポイントもクリックして指定したい」）
+    private static readonly Rectangle FlowPickButton = new(884, 40, 234, 56);
 
     private void OpenTrainingFlow(bool pick)
     {
@@ -97,6 +99,14 @@ public partial class PlayScene
         int zoom = (Raylib.IsKeyPressed(KeyboardKey.Z) || Gui.Clicked(FlowButton(0)) ? 1 : 0)
             - (Raylib.IsKeyPressed(KeyboardKey.X) || Gui.Clicked(FlowButton(1)) ? 1 : 0);
         if (Gui.Clicked(FlowButton(3))) { CloseTrainingFlow(); return true; }
+        if (Gui.Clicked(FlowPickButton))
+        {
+            if (trainingFlowPlaying) ToggleFlowPlay();   // 再生中は小節を選べないので、止めてから
+            trainingFlowPick = !trainingFlowPick;
+            MenuSounds.Ka();
+            ClearTrainingInput();
+            return true;
+        }
         if (zoom != 0 && trainingFlowZoom + zoom is >= 0 and < 3)
         {
             trainingFlowZoom += zoom;
@@ -117,9 +127,18 @@ public partial class PlayScene
         if (Raylib.IsKeyPressed(KeyboardKey.Delete) || Raylib.IsKeyPressed(KeyboardKey.Backspace)) { trainingSection.Clear(); MenuSounds.Ka(); }
 
         bool decide = Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+        bool right = Raylib.IsMouseButtonPressed(MouseButton.Right);
         for (int m = FirstFlowMeasure; m < count && FlowCell(m).Y < FlowBottom; m++)
         {
-            if (!Gui.Clicked(FlowCell(m)) || FlowCell(m).Y < FlowTop - 1) continue;
+            if (FlowCell(m).Y < FlowTop - 1) continue;
+            // 右クリック：いつでもジャンプポイント（1回目が開始、2回目が終わり）
+            if (right && Gui.IsMouseOver(FlowCell(m)))
+            {
+                trainingFlowPick = decide = true;
+                trainingFlowCursor = m;
+                break;
+            }
+            if (!Gui.Clicked(FlowCell(m))) continue;
             // 移動のときは、1回目のクリックで選んで、同じ小節をもう1回で決定。ジャンプポイントは1回で決める
             decide = trainingFlowPick || trainingFlowCursor == m;
             if (!decide) MenuSounds.Ka();
@@ -225,6 +244,8 @@ public partial class PlayScene
             DrawFlowNote(note, first, last);
         }
 
+        for (int m = first; m < last && !trainingFlowPlaying; m++)   // マウスが乗っている小節
+            if (FlowCell(m).Y >= FlowTop - 1 && Gui.IsMouseOver(FlowCell(m))) SmoothShapes.Border(FlowCell(m), 6, 3, Gui.SakuraColor);
         Rectangle selected = FlowCell(trainingFlowCursor);
         SmoothShapes.Border(selected, 6, 5, new Color(255, 214, 60, 255));
         if (trainingFlowPlaying)
@@ -241,7 +262,11 @@ public partial class PlayScene
             ? trainingSection.PickingEnd ? $"開始：{trainingSection.Start + 1} 小節　→　終わりの小節を選んでね" : "開始の小節を選んでね"
             : trainingSection.Ready ? $"ジャンプポイント：{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節" : "ジャンプポイント：なし";
         if (course.HasBranch) sub += $"　　分岐：{TrainingBranchName(trainingBranch)}{(trainingBranch == null ? "（達人譜面を表示）" : "")}";
-        FontManager.Draw(sub, FlowLeft, 84, 26, Gui.SakuraColor);
+        float subWidth = FontManager.Measure(sub, 26).X, subRoom = FlowPickButton.X - FlowLeft - 16;
+        FontManager.Draw(sub, FlowLeft, 84, subWidth > subRoom ? 26 * subRoom / subWidth : 26, Gui.SakuraColor);
+        SmoothShapes.Rectangle(FlowPickButton, 14, trainingFlowPick ? Gui.SakuraColor : Gui.IsMouseOver(FlowPickButton) ? Gui.BoxHoverColor : Gui.BoxColor);
+        SmoothShapes.Border(FlowPickButton, 14, 2, trainingFlowPick ? Gui.AccentColor : Gui.BorderColor);
+        Gui.DrawCentered(trainingFlowPick ? "選ぶのをやめる" : "ジャンプポイント", FlowPickButton, 26, trainingFlowPick ? Gui.BackgroundColor : Gui.TextColor);
         for (int i = 0; i < FlowButtons.Length; i++)
         {
             Rectangle area = FlowButton(i);
@@ -251,7 +276,7 @@ public partial class PlayScene
             Gui.DrawCentered(i != 2 ? FlowButtons[i] : trainingFlowPlaying ? "停止" : "再生", area, 26, i == 2 ? Gui.OnAccentColor : Gui.TextColor);
         }
         Raylib.DrawRectangleRec(new Rectangle(FlowLeft, FlowBottom + 8, FlowWidth, 2), Gui.BorderColor);
-        string help = $"← → ↑ ↓：小節を選ぶ　Enter：{(trainingFlowPick ? "決める" : "この小節へ")}　{TrainingKey(SystemAction.TrainingPause)}：再生／停止　Delete：ジャンプポイントを消す"
+        string help = $"← → ↑ ↓：小節を選ぶ　Enter：{(trainingFlowPick ? "決める" : "この小節へ")}　{TrainingKey(SystemAction.TrainingPause)}：再生／停止　右クリック：ジャンプポイントを決める　Delete：消す"
             + (course.HasBranch ? $"　{TrainingKey(SystemAction.TrainingBranch)}：分岐" : "");
         Gui.DrawCentered(help, new Rectangle(FlowLeft, FlowBottom + 18, FlowWidth, 60), 26, Gui.SubTextColor);
     }
