@@ -36,6 +36,7 @@ internal sealed partial class RoomPanel
     bool chatting;                                       // チャットを打っているか
     bool showId;                                         // ルーム ID を見せているか（ふだんは配信などに映らないように隠す）
     int roomMax = RoomCore.MaxMembers;                   // このルームに入れる人数
+    PlayStyle style = PlayStyle.Default;                 // 遊び方（仲良く演奏・バトンタッチ）
     bool rotate;                                         // 選曲担当を1曲ごとに交代するか
     bool offering;                                       // 自分（選曲担当）が曲を配っている途中か
     readonly RoomLeaveHold leaveHold = new();
@@ -57,6 +58,8 @@ internal sealed partial class RoomPanel
         chatting = showId = rotate = offering = leaving = false;
         leaveHold.Cancel();
         roomMax = RoomCore.MaxMembers;
+        style = PlayStyle.Default;
+        danCustom = false;
     }
 
     // status の行から、ルームにいる人とチャットを読む（RoomCore の MemberLines・ChatLines）
@@ -68,6 +71,8 @@ internal sealed partial class RoomPanel
             rotate = rule[1] == "1";
             roomMax = int.TryParse(rule[2], out int max) ? Math.Clamp(max, 2, RoomCore.MaxMembers) : RoomCore.MaxMembers;
         }
+        // 自分が変えている途中なら、古い様子で戻さない
+        if (!Busy && lines.FirstOrDefault(p => p.Length == 2 && p[0] == "S") is { } play) style = PlayStyle.Parse(play[1]);
         members = lines.Where(p => p.Length == 11 && p[0] == "M").Select(p =>
         {
             var plate = new NamePlateConfig
@@ -341,7 +346,9 @@ internal sealed partial class RoomPanel
         if (Gui.Button(new(1146, 46, 124, 60), "設定", 23)) Game.OpenSettingsPanel();
         float x = Pill(Labels[Math.Max(0, Array.IndexOf(Modes, room.Mode))], 64, 110, 36, true);
         x = Pill($"{count} / {roomMax} 人", x, 110, 36, false);
-        FitText(message, x + 10, 114, 1260 - x, 24, Gui.SakuraColor);
+        // 公開ルームなのに一覧に載せられていないときは、理由を出す（ID を教えれば入れる）
+        string notice = message.Length == 0 && room.Host && room.Mode == "public" ? connector!.ListProblem : message;
+        FitText(notice, x + 10, 114, 1260 - x, 24, Gui.SakuraColor);
 
         Rectangle id = new(1290, 46, 310, 60);
         if (room.Mode == "invite")
@@ -428,21 +435,24 @@ internal sealed partial class RoomPanel
         Rectangle card = new(64, 176, 1186, 424);
         const float middle = 657f;
         Panel(card, 36);
-        bool again = matchState == "finished" && offer.Length == 4;
-        FontManager.Draw(again ? "さっきの曲" : "つぎの曲", 104, 206, 26, Gui.SubTextColor);
-        DrawPlayStyle(new(834, 196, 392, 48));
+        bool again = matchState == "finished" && offer.Length == 4 && DanOffer == style.IsDan;   // 遊び方を変えたら、選び直し
+        string thing = style.IsDan ? "段位" : "曲";
+        FontManager.Draw(again ? "さっきの" + thing : "つぎの" + thing, 104, 206, 26, Gui.SubTextColor);
+        DrawBatonRule();
+        DrawPlayStyle(new(778, 196, 448, 48));
         string picker = members.FirstOrDefault(m => m.Picker)?.Plate.Name ?? "ホスト";
 
-        if (offering) Loading("曲を配っています…", middle, 350);
+        if (danCustom) { DrawDanCustom(); DrawPlayers(); return; }
+        if (offering) Loading(style.IsDan ? "課題曲を配っています…" : "曲を配っています…", middle, 350);
         else if (again)
         {
             DrawSongBoard(new(104, 262, 1106, 124), -1);
-            DrawCourses(middle, 402);
+            if (!style.IsDan) DrawCourses(middle, 402);
             if (CanPick)
             {
-                if (Gui.PrimaryButton(new(337, 506, 310, 72), "曲を選ぶ", 30)) { Open = false; return; }
+                if (Gui.PrimaryButton(new(337, 506, 310, 72), thing + "を選ぶ", 30)) { Open = false; return; }
                 // 配布中の曲で、もう一度準備を始める
-                if (Gui.Button(new(667, 506, 310, 72), "同じ曲でもう一度", 28) && !Busy)
+                if (Gui.Button(new(667, 506, 310, 72), $"同じ{thing}でもう一度", 28) && !Busy)
                     Run(async () =>
                     {
                         await room.StartMatch(digest);
@@ -451,10 +461,10 @@ internal sealed partial class RoomPanel
             }
             else if (room.Host)
             {
-                Gui.DrawCentered($"{picker} が次の曲を選んでいます", new(104, 510, 660, 60), 28, Gui.SakuraColor);
+                Gui.DrawCentered($"{picker} が次の{thing}を選んでいます", new(104, 510, 660, 60), 28, Gui.SakuraColor);
                 TakeBack(new(790, 510, 400, 60));
             }
-            else Gui.DrawCentered($"{picker} が次の曲を選んでいます", new(104, 510, 1106, 60), 28, Gui.SakuraColor);
+            else Gui.DrawCentered($"{picker} が次の{thing}を選んでいます", new(104, 510, 1106, 60), 28, Gui.SakuraColor);
         }
         else
         {
@@ -464,16 +474,22 @@ internal sealed partial class RoomPanel
             {
                 Rectangle button = new(457, 440, 400, 90);
                 Gui.Glow(button, 14, Gui.AccentColor, 0.5f + 0.4f * MathF.Sin((float)Raylib.GetTime() * 3f));
-                if (Gui.PrimaryButton(button, "曲を選ぶ", 38)) { Open = false; return; }
+                if (Gui.PrimaryButton(button, thing + "を選ぶ", 38)) { Open = false; return; }
                 Gui.DrawCentered("持っていない人には自動で配ります。配ってよい曲だけを使ってください", new(104, 548, 1106, 34), 20, Gui.MutedTextColor);
             }
             else
             {
-                Gui.DrawCentered("曲が決まるまで、チャットで待っていてください", new(104, 440, 1106, 44), 24, Gui.SubTextColor);
+                Gui.DrawCentered($"{thing}が決まるまで、チャットで待っていてください", new(104, 440, 1106, 44), 24, Gui.SubTextColor);
                 if (room.Host) TakeBack(new(457, 506, 400, 64));
             }
         }
 
+        DrawPlayers();
+    }
+
+    void DrawPlayers()
+    {
+        RoomClient room = client!;
         FontManager.Draw("プレイヤー", 64, 628, 28, Gui.SubTextColor);
         if (room.Host)
         {
@@ -512,20 +528,124 @@ internal sealed partial class RoomPanel
         if (Gui.Button(area, "選曲担当を自分に戻す", 26) && members.FirstOrDefault(m => m.Me) is { } me) SetPicker(me.No);
     }
 
-    // 遊び方の切り替え（バトンタッチ演奏は、まだ無いので選べない）
+    // 遊び方の切り替え（選曲担当かホスト）
     //   決まり（12/22 たけらい）：曲を選べるのは、どの遊び方でも選曲担当だけ。
     //   難易度は、仲良く演奏ならひとりずつ選べる。バトンタッチ演奏と段位道場は、選曲担当が決めたものに全員そろえる
     void DrawPlayStyle(Rectangle area)
     {
-        Rectangle left = new(area.X + 4, area.Y + 4, area.Width / 2 - 4, area.Height - 8);
-        Rectangle right = new(area.X + area.Width / 2, area.Y + 4, area.Width / 2 - 4, area.Height - 8);
         SmoothShapes.Rectangle(area, area.Height / 2, Gui.BoxColor);
         SmoothShapes.Border(area, area.Height / 2, 1.5f, Gui.BorderColor);
-        SmoothShapes.Rectangle(left, left.Height / 2, Gui.AccentColor);
-        Gui.DrawCentered("仲良く演奏", left, 24, Gui.OnAccentColor);
-        Gui.DrawCentered("バトンタッチ（準備中）", right, 18, Gui.MutedTextColor);
-        if (Gui.Clicked(right)) message = "バトンタッチ演奏は、まだ作っている途中です";
+        string[] kinds = ["仲良く演奏", "バトンタッチ", "段位道場"];
+        int now = style.IsDan ? 2 : style.Baton ? 1 : 0;
+        float width = (area.Width - 8) / kinds.Length;
+        for (int i = 0; i < kinds.Length; i++)
+        {
+            Rectangle box = new(area.X + 4 + i * width, area.Y + 4, width, area.Height - 8);
+            string text = kinds[i];
+            bool on = i == now;
+            if (on) SmoothShapes.Rectangle(box, box.Height / 2, Gui.AccentColor);
+            Gui.DrawCentered(text, box, 21, on ? Gui.OnAccentColor : Gui.IsMouseOver(box) && CanStyle ? Gui.TextColor : Gui.SubTextColor);
+            if (on || !Gui.Clicked(box)) continue;
+            if (CanStyle)
+            {
+                danCustom = false;
+                SetStyle(i == 2 ? style.WithDan(DanMode.Shared) : style.WithDan(DanMode.None) with { Baton = i == 1 });
+            }
+            else message = "遊び方を変えられるのは、選曲担当とホストだけです";
+        }
     }
+
+    bool CanStyle => CanPick || client!.Host;
+
+    void SetStyle(PlayStyle value)
+    {
+        if (value == style || offering) return;
+        style = value;
+        var room = client!;
+        Run(async () => { await room.Style(value); return () => { next = 0; message = ""; }; });
+    }
+
+    // バトンタッチの決まり：何小節ごとに交代するか・順番・次の人を隠すか（曲の板の上の1行）
+    void DrawBatonRule()
+    {
+        if (!style.Baton && !style.IsDan) return;
+        if (!CanStyle)
+        {
+            FitText(StyleText(style), 226, 208, 536, 23, Gui.SakuraColor);
+            return;
+        }
+        float x = 222;
+        if (style.IsDan)
+        {
+            // 段位の遊び方：押すたびに バトンタッチ → ゲージ共有 → 個別ゲージ
+            if (Gui.Button(new(x, 197, 150, 46), DanModeNames[(int)style.Dan], 21)) SetStyle(style.WithDan((DanMode)((int)style.Dan % 3 + 1)));
+            x += 158;
+            if (style.Dan == DanMode.Shared)
+            {
+                if (Gui.Button(new(x, 197, 190, 46), $"難しさ：{style.LevelName}", 20)) NextLevel();
+                if (Gui.Button(new(x + 198, 197, 180, 46), "倍率を自分で決める", 18)) danCustom = !danCustom;
+            }
+            if (!style.Baton) return;
+        }
+        // 段位のときは、左に遊び方のボタンがある分だけつめる
+        float bars = style.IsDan ? 62 : 80, order = style.IsDan ? 116 : 150;
+        if (Gui.Button(new(x, 197, 38, 46), "−", 26)) SetStyle(style with { Bars = Math.Max(1, style.Bars - 1) });
+        Gui.DrawCentered($"{style.Bars}小節", new(x + 38, 197, bars, 46), style.IsDan ? 19 : 22, Gui.TextColor);
+        if (Gui.Button(new(x + 38 + bars, 197, 38, 46), "＋", 26)) SetStyle(style with { Bars = Math.Min(PlayStyle.MaxBars, style.Bars + 1) });
+        x += 84 + bars;
+        if (Gui.Button(new(x, 197, order, 46), PlayStyle.OrderNames[style.Order], style.IsDan ? 17 : 21)) SetStyle(style with { Order = (style.Order + 1) % PlayStyle.OrderNames.Length });
+        x += order + 8;
+        if (style.IsDan)   // 場所がせまいので、押して切り替えるボタン
+        {
+            if (Gui.Button(new(x, 197, 770 - x, 46), style.HideNext ? "次：隠す" : "次：見せる", 17)) SetStyle(style with { HideNext = !style.HideNext });
+            return;
+        }
+        bool hide = Gui.Checkbox(new(x, 197, 772 - x, 46), "次の人を隠す", style.HideNext);
+        if (hide != style.HideNext) SetStyle(style with { HideNext = hide });
+    }
+
+    static readonly string[] DanModeNames = ["", "バトンタッチ", "ゲージ共有", "個別ゲージ"];
+    bool danCustom;   // ゲージ共有の倍率を決める板を出しているか
+
+    // ノーマル → ハード → ベリーハード → ノーマル（自分で決めた数字のときは、ノーマルへ）
+    void NextLevel()
+    {
+        var level = PlayStyle.Levels[(Array.FindIndex(PlayStyle.Levels, l => l.Name == style.LevelName) + 1) % PlayStyle.Levels.Length];
+        SetStyle(style with { Need = level.Need, Allow = level.Allow });
+    }
+
+    // ゲージ共有の倍率を自分で決める（0.10〜10.00倍）
+    void DrawDanCustom()
+    {
+        if (!style.IsDan || style.Dan != DanMode.Shared || !CanStyle) { danCustom = false; return; }
+        void Row(string title, string note, float y, int value, Func<int, PlayStyle> set)
+        {
+            FontManager.Draw(title, 124, y, 26, Gui.TextColor);
+            FontManager.Draw(note, 124, y + 36, 20, Gui.MutedTextColor);
+            (string Text, int Step)[] steps = [("−0.50", -50), ("−0.05", -5), ("＋0.05", 5), ("＋0.50", 50)];
+            for (int i = 0; i < steps.Length; i++)
+                if (Gui.Button(new(620 + i * 118 + (i >= 2 ? 118 : 0), y + 4, 110, 54), steps[i].Text, 22))
+                    SetStyle(set(Math.Clamp(value + steps[i].Step, PlayStyle.MinRate, PlayStyle.MaxRate)));
+            Gui.DrawCentered($"×{value / 100.0:0.00}", new(856, y + 4, 110, 54), 30, Gui.SakuraColor);
+        }
+        Row("必要な数（良・連打・スコアなど）", "大きいほど難しい", 274, style.Need, v => style with { Need = v });
+        Row("許される数（可・不可）", "小さいほど難しい", 374, style.Allow, v => style with { Allow = v });
+        Gui.DrawCentered("元の条件 × 人数 に、この倍率を掛けます。良・叩けた数は、音符の数で止まります", new(104, 462, 1106, 34), 20, Gui.MutedTextColor);
+        if (Gui.PrimaryButton(new(517, 512, 280, 64), "これで決める", 28)) danCustom = false;
+    }
+
+    static string DanText(PlayStyle style) => style.Dan switch
+    {
+        DanMode.Baton => "段位・" + BatonText(style),
+        DanMode.Shared => $"段位・ゲージ共有　{style.LevelName}"
+            + (style.LevelName == "カスタム" ? $"（必要な数 ×{style.Need / 100.0:0.00}・許される数 ×{style.Allow / 100.0:0.00}）" : ""),
+        _ => "段位・個別ゲージ　ひとりずつ合否が出ます",
+    };
+
+    static string StyleText(PlayStyle style) => style.IsDan ? DanText(style) : BatonText(style);
+
+    static string BatonText(PlayStyle style) =>
+        $"バトンタッチ　{style.Bars}小節ごと・{PlayStyle.OrderNames[style.Order]}{(style.HideNext ? "・次の人は直前まで秘密" : "")}";
 
     // 人が入ってきたときの動き：下から上がってきて、少し行きすぎて戻る（0 → 1）
     float JoinMotion(int no)
@@ -624,6 +744,11 @@ internal sealed partial class RoomPanel
         float stateY = roles ? area.Y + 32 : area.Y, stateHeight = roles ? 48 : area.Height;
         bool removable = auto != 0 && client!.Host && !readyOk;
         if (removable && Gui.Button(new(area.X + 536, area.Y + 19, 90, 44), "外す", 21)) RemoveAuto(auto);
+        if (auto != 0 && DanOffer)
+        {
+            Gui.DrawCentered("段位には参加しません", new(area.X + 306, area.Y, 226, area.Height), 21, Gui.MutedTextColor);
+            return;
+        }
         if (course < 0 && auto != 0)
         {
             Gui.DrawCentered("ホストと同じ難易度", new(area.X + 306, area.Y, 220, area.Height), 21, Gui.MutedTextColor);
@@ -631,10 +756,11 @@ internal sealed partial class RoomPanel
         }
         if (course < 0)
         {
-            Gui.DrawCentered("曲・難易度を選んでいます…", new(area.X + 316, stateY, 362, stateHeight), 23, Gui.MutedTextColor);
+            Gui.DrawCentered(DanOffer ? "課題曲を受け取っています…" : "曲・難易度を選んでいます…", new(area.X + 316, stateY, 362, stateHeight), 23, Gui.MutedTextColor);
             return;
         }
-        if (boxSong != null) SongSelectScene.DrawChip((CourseType)course, LevelOf(course), new(area.X + 330, area.Y + 7, 139, 68), 1f);
+        if (DanOffer) { }   // 段位は難易度を選ばない
+        else if (boxSong != null) SongSelectScene.DrawChip((CourseType)course, LevelOf(course), new(area.X + 330, area.Y + 7, 139, 68), 1f);
         else Gui.DrawCentered(Chart.GetCourseName((CourseType)course), new(area.X + 330, area.Y, 139, area.Height), 24, SongSelectScene.CourseColor((CourseType)course));
         if (removable) return;
         Gui.DrawCentered(ok ? "準備OK！" : "準備中…", new(area.X + 484, stateY, 194, stateHeight), 28, ok ? UiTheme.P.Success : Gui.SubTextColor);
@@ -649,17 +775,23 @@ internal sealed partial class RoomPanel
         string tag = playing ? "演奏中" : "準備中";
         Pill(tag, 960 - (FontManager.Measure(tag, 46 * 0.62f).X + 46) / 2, 161, 46, true);
         FontManager.Draw(OfferName().Genre, 266, 208, 22, Gui.SakuraColor);
+        if (style.Baton || style.IsDan)
+        {
+            string rule = StyleText(style);
+            FontManager.Draw(rule, 1654 - FontManager.Measure(rule, 22).X, 208, 22, Gui.SakuraColor);
+        }
         DrawSongBoard(new(260, 238, 1400, 120), readyCourse);
         if (playing)
         {
-            DrawCourses(960, 400);
+            if (DanOffer) DrawDanSongs(960, 404); else DrawCourses(960, 400);
             Gui.DrawCentered(matchMe && returned != matchId ? "まもなく始まります！" : "演奏中です。終わるまで待ってください", new(260, 580, 1400, 70), 42, Gui.TextColor);
             DrawChatBar(new(460, 972, 1000, 60));
             return;
         }
 
         // 曲名の下の段：選ぶ前は、この曲の難易度。選んだあとは、ホストだけ AUTO を入れるボタン
-        if (readyCourse < 0) DrawCourses(960, 372);
+        if (DanOffer) DrawDanSongs(960, 376);
+        else if (readyCourse < 0) DrawCourses(960, 372);
         else if (room.Host && !readyOk && members.Length + autos.Length < roomMax) DrawAddBot();
 
         int index = 0;
@@ -676,7 +808,9 @@ internal sealed partial class RoomPanel
                 if (Gui.PrimaryButton(prompt, "もう一度受け取る", 32)) { receiveFor = ""; message = ""; }
             }
             else if (songPath == null || openDifficulty || SongList.ScanRequested || SongList.IsScanning)
-                Loading(songPath == null ? "曲を受け取っています…" : "曲を準備しています…", 960, 848);
+                Loading(songPath != null ? "曲を準備しています…" : DanOffer ? "課題曲を受け取っています…" : "曲を受け取っています…", 960, 848);
+            else if (DanOffer) Loading("段位を準備しています…", 960, 848);
+            else if (!CanChooseCourse) Loading("選曲担当が難易度を選んでいます…", 960, 848);
             else if (GlowButton(prompt, "ドンで難易度を選ぶ")) openDifficulty = true;
         }
         else if (readyOk) Gui.DrawCentered("準備OK！　ほかの人を待っています", prompt, 32, Gui.TextColor);
@@ -691,11 +825,11 @@ internal sealed partial class RoomPanel
             return clicked;
         }
         // 準備OKのまま選曲に行くと、選んでいる間に始まってしまうので、取り消すまで出さない
-        if (CanPick && !readyOk && Small("曲を変える")) { Open = false; return; }
+        if (CanPick && !readyOk && Small(style.IsDan ? "段位を変える" : "曲を変える")) { Open = false; return; }
         if (room.Host && !CanPick && !readyOk && Small("選曲を自分に戻す") && members.FirstOrDefault(m => m.Me) is { } mine) SetPicker(mine.No);
         // 準備をやめて、曲を選ぶ前の画面へ（12/22 たけらい「この状態から戻れない」）
         if ((CanPick || room.Host) && !readyOk && Small("準備をやめる")) CancelMatch();
-        if (readyCourse >= 0 && Small("難易度を変える")) { Reselect(); return; }
+        if (readyCourse >= 0 && CanChooseCourse && Small("難易度を変える")) { Reselect(); return; }
         // 受け取れない人などがいても始められるように（ホストだけ）
         if (room.Host && readyOk && members.Any(m => !m.Ok) && Small("待たずに始める"))
         {
@@ -703,6 +837,32 @@ internal sealed partial class RoomPanel
             Run(async () => { await room.Go(id); return () => next = 0; });
         }
         DrawChatBar(new(x, 972, 1700 - x, 60));
+    }
+
+    // 段位の課題曲（隠してある曲は ？？？）と、合格ゲージ
+    DanCourse? danShown;
+    string danShownFor = "";
+    void DrawDanSongs(float centerX, float y)
+    {
+        if (songPath == null) return;
+        if (danShownFor != songPath)
+        {
+            danShownFor = songPath;
+            danShown = LoadDan(songPath);
+        }
+        if (danShown == null) return;
+        string songs = string.Join("　", danShown.Songs.Select((s, i) => $"{i + 1}. {(s.IsHidden ? "？？？" : s.Title)}"));
+        float size = 28 * Math.Min(1f, 1360 / Math.Max(1f, FontManager.Measure(songs, 28).X));
+        Gui.DrawCentered(songs, new(centerX - 700, y, 1400, 40), size, Gui.TextColor);
+        if (danShown.Gauge.Red > 0) Gui.DrawCentered($"合格ゲージ {danShown.Gauge.Red}% 以上", new(centerX - 700, y + 44, 1400, 32), 22, Gui.SubTextColor);
+    }
+
+    // 受け取った段位を読む（曲名・★・音符の数も入れる）。遊べなければ null
+    internal static DanCourse? LoadDan(string json)
+    {
+        DanCourse dan = DanJson.ReadCourse(json);
+        DanList.FillSongInfo(dan);
+        return dan.Playable ? dan : null;
     }
 
     static bool GlowButton(Rectangle area, string text)

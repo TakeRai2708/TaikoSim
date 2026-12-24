@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="TakeTaiko">
+      <HintPath>../../TaikoSim/bin/Release/net10.0-windows/TakeTaiko.dll</HintPath>
+    </Reference>
+    <Reference Include="Raylib-cs"><HintPath>../../TaikoSim/bin/Release/net10.0-windows/Raylib-cs.dll</HintPath></Reference>
+    <None Include="../../TakeTaikoSimulator/Global/PuchiChara/もちリーフ/Chara.png" Link="Global/PuchiChara/もちリーフ/Chara.png" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../ui-aa-check/Egl.cs" Link="Egl.cs" />
+  </ItemGroup>
+</Project>

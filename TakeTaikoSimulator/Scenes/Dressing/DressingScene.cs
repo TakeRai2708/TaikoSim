@@ -90,7 +90,7 @@ public sealed class DressingScene : Scene
         if (!drafts.ContainsKey(Slot)) return;
         var a = Current.Appearance;
         cursor = category == 0 ? Array.IndexOf(characters, CosmeticCatalog.Choose(characters, a.DonchanId, a.DonchanType))
-            : category == 1 ? !a.IsUsePuchiChara ? 0 : Math.Max(0, Array.FindIndex(puchi, p => Path.GetFileName(p) == a.PuchiCharaId)) + 1
+            : category == 1 ? !a.IsUsePuchiChara ? 0 : Array.FindIndex(puchi, p => Path.GetFileName(p) == a.PuchiCharaId) + 1
             : category == 2 ? Current.Plate.NamePlateId.Length == 0 ? 0 : Array.IndexOf(plates, Current.Plate.NamePlateId) + 1
             : Math.Max(0, Array.FindIndex(rankChoices[Slot], c => c.Name == Current.Plate.Rank && c.Gold == Current.Plate.IsRankGold && c.Type == Current.Plate.RankType)) + NameRows;
         cursor = Math.Clamp(cursor, 0, Math.Max(0, Count - 1));
@@ -274,19 +274,26 @@ public sealed class DressingScene : Scene
             string title = $"{side + 1}P  {Current.Plate.Name}";
             FontManager.Draw(title, Layout.PreviewTitle.X, Layout.PreviewTitle.Y, 36 * Math.Min(1, 910 / Math.Max(1, FontManager.Measure(title, 36).X)), Gui.TextColor);
             NamePlate.Draw(Slot, side, Layout.PlatePosition.X, Layout.PlatePosition.Y, preview: Current.Plate);
-            string? rel = category == 0 && characters.Length > 0 ? "Image/99.Common/Chara/" + characters[cursor] + "/songselect_loop/0.png" : null;
+            // ぷちキャラのタブでは、今選んでいるどんちゃんと並べる。「なし」のときは、どんちゃんだけをまん中に
+            string? chara = characters.Length == 0 || category > 1 ? null : category == 0 ? characters[cursor]
+                : CosmeticCatalog.Choose(characters, Current.Appearance.DonchanId, Current.Appearance.DonchanType);
+            bool pair = category == 1 && Current.Appearance.IsUsePuchiChara && puchi.Length > 0;
+            var puchiPlace = (CenterX: Layout.CharacterCenterX, Size: 184f);   // どんちゃんの素材が無いスキンでは、ぷちキャラだけをまん中に
+            string? rel = chara == null ? null : "Image/99.Common/Chara/" + chara + "/songselect_loop/0.png";
             if (rel != null && SkinManager.GetTexture(rel) is Texture2D tex)
             {
                 // 見えている部分だけを、ネームプレートの真上に（LayoutAdjustments.Dressing）
                 Rectangle src = VisibleArea(rel, tex);
-                float scale = Math.Min(Layout.CharacterMaxScale, Math.Min(Layout.CharacterMaxSize.X / src.Width, Layout.CharacterMaxSize.Y / src.Height));
+                Vector2 max = pair ? Layout.PairMaxSize : Layout.CharacterMaxSize;
+                float scale = Math.Min(Layout.CharacterMaxScale, Math.Min(max.X / src.Width, max.Y / src.Height));
                 float w = src.Width * scale, h = src.Height * scale;
                 Raylib.DrawTexturePro(tex, src, new Rectangle(Layout.CharacterCenterX - w / 2, Layout.CharacterBottom - h, w, h), Vector2.Zero, 0, Color.White);
+                puchiPlace = (Layout.CharacterCenterX - h * Layout.PairPuchiLeft, h * Layout.PairPuchiSize);
             }
             if (category == 1)
             {
-                PuchiChara.Draw(Slot, side, "entry");
-                FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選べます" : "選択したぷちキャラは適用後に反映されます", 890, 570, 28, Gui.SubTextColor);
+                PuchiChara.DrawAppearance(Current.Appearance, side, "preview", preview: puchiPlace);
+                FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選べます" : "上下で試着　ドン・Enterで適用", 890, 570, 28, Gui.SubTextColor);
             }
             if (category == 3)
             {

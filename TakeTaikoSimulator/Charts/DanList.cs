@@ -130,7 +130,8 @@ namespace TakeTaikoSimulator.Charts
         }
 
         // 課題曲の曲名・サブタイトル・★を、譜面ファイルから読んで入れる
-        private static void FillSongInfo(DanCourse course)
+        // オンラインで受け取った段位（Online/SharedDan.cs）にも使う
+        internal static void FillSongInfo(DanCourse course)
         {
             List<string> missing = new();
             foreach (DanSong song in course.Songs)

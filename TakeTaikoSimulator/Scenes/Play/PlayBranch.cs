@@ -55,6 +55,9 @@ namespace TakeTaikoSimulator.Scenes
         // 分岐を1回でも決めたか(分岐の文字を出すかどうかに使う予定)
         public bool Started { get; private set; }
 
+        // いつもこの分岐を通る（バトンタッチ演奏）。null なら、いつもどおり条件で決める。Reset の前に入れる
+        public BranchType? Fixed { get; set; }
+
         // 分岐が変わったとき(前、後)。レーンの色の切り替えに使う
         public event Action<BranchType, BranchType>? Changed;
 
@@ -81,7 +84,7 @@ namespace TakeTaikoSimulator.Scenes
             nextEvent = 0;
             all.Reset();
             big.Reset();
-            Current = Playing = BranchType.Normal;
+            Current = Playing = Fixed ?? BranchType.Normal;
             LevelHold = false;
             Started = false;
             decided = new BranchType?[course?.BranchPoints.Count ?? 0];
@@ -147,6 +150,7 @@ namespace TakeTaikoSimulator.Scenes
                 target = Evaluate(point.Condition);
             }
 
+            target = Fixed ?? target;
             decided[index] = target;
             Current = target;
             Started = true;
@@ -329,9 +333,9 @@ namespace TakeTaikoSimulator.Scenes
         private float elapsed = 999f;
         private bool showText;   // 分岐のある譜面のときだけ文字を出す
 
-        public void Reset(bool hasBranch = false)
+        public void Reset(bool hasBranch = false, BranchType start = BranchType.Normal)
         {
-            before = after = BranchType.Normal;
+            before = after = start;   // 分岐を固定しているとき（特訓・バトンタッチ）は、最初からその色
             elapsed = 999f;
             showText = hasBranch;
         }

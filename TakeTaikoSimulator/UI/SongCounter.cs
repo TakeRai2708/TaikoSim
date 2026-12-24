@@ -11,10 +11,10 @@ namespace TakeTaikoSimulator.UI
     //   11/13 たけらい「演奏画面の曲数のカウント、ジャンル表示を実装してほしい。リザルトは曲数のカウントだけ。選曲も曲数のカウントだけ」
     //   TaikøNauts の録画（2026-11-11 23-42-45.mp4・23-46-22.mp4）で測った：
     //     ・選曲・リザルト：99.Common/SongCountSystem/Plate.png（284×77。「曲目」「曲」の字が入っている）
-    //         左上 選曲 (1612,232)・リザルト (1631,2)。大きい数字 Number_Large.png（36×37 が10個）は 札の左上から (+48,+19)、
+    //         左上 選曲 (1609,232。12/23 に本家の録画と重ねて 3px 左へ)・リザルト (1631,2)。大きい数字 Number_Large.png（36×37 が10個）は 札の左上から (+48,+19)、
     //         小さい数字 Number_Small.png（26×27 が10個）は (+188,+29)。2けた以上は右はしをそろえて左へのばす
     //     ・演奏画面：曲名の下 (1584,99) に 04.EnsoGame/Genre/Song.png（「1曲目 | 3曲」）と Genre/Bar.png（ジャンル名）を
-    //         約2秒ずつ交互に出す（曲数が先）。字は 曲数 = 黒に白いふち、ジャンル = 白に黒いふち
+    //         約2秒ずつ交互に出す（曲数が先）。字は 曲数・ジャンルとも 白に黒いふち
     //   「何曲目」は、エントリーしてから始めた曲の数（LocalSession.SongsPlayed）。1プレイは TaikøNauts と同じ 3曲 として、
     //   4曲目からはまた「1曲目」から数える（TakeTaikoSimulator はフリープレイなので、終わりにはしない）
     public static class SongCounter
@@ -23,8 +23,8 @@ namespace TakeTaikoSimulator.UI
         private const string CountFolder = "Image/99.Common/SongCountSystem/";
         private const string GenreFolder = "Image/04.EnsoGame/Genre/";
         private const float PillSeconds = 2f, PillFade = 0.2f;
-        public const float SongSelectX = 1612f, SongSelectY = 232f, ResultX = 1631f, ResultY = 2f;
-        public const float PlayX = 1584f, PlayY = 99f;
+        public const float SongSelectX = 1609f, SongSelectY = 232f, ResultX = 1631f, ResultY = 2f;
+        public const float PlayX = 1586f, PlayY = 100f;   // 12/23 本家の録画（05-01-24）と並べると、札が 2px 左・1px 上だった
 
         /// <summary>今の「何曲目」（1〜3）。started = すでに始めた曲の数（選曲では次の曲 = +1 したもの）</summary>
         public static int Number(int started) => ((Math.Max(1, started) - 1) % SongsPerPlay) + 1;
@@ -46,8 +46,8 @@ namespace TakeTaikoSimulator.UI
             SmoothShapes.Rounded(new Rectangle(all.X, all.Y + 3f, all.Width, all.Height), 1f, 16, Fade(new Color(0, 0, 0, 60), alpha));
             SmoothShapes.Rounded(all, 1f, 16, Fade(new Color(186, 190, 226, 255), alpha));
             SmoothShapes.Rounded(new Rectangle(all.X, all.Y, all.Width * 0.6f, all.Height), 1f, 16, white);
-            Outlined($"{number}曲目", new Rectangle(all.X, all.Y, all.Width * 0.6f, all.Height), 30f, Fade(Color.Black, alpha), white);
-            Outlined($"{SongsPerPlay}曲", new Rectangle(all.X + all.Width * 0.6f, all.Y, all.Width * 0.4f, all.Height), 24f, Fade(Color.Black, alpha), white);
+            Outlined($"{number}曲目", new Rectangle(all.X, all.Y, all.Width * 0.6f, all.Height), 30f, white, Fade(Color.Black, alpha));
+            Outlined($"{SongsPerPlay}曲", new Rectangle(all.X + all.Width * 0.6f, all.Y, all.Width * 0.4f, all.Height), 24f, white, Fade(Color.Black, alpha));
         }
 
         // 数字を、右はし right にそろえて描く
@@ -85,12 +85,32 @@ namespace TakeTaikoSimulator.UI
                     SmoothShapes.Rounded(area, 1f, 12, Fade(new Color(200, 228, 246, 255), countAlpha));
                     SmoothShapes.Rounded(new Rectangle(area.X, area.Y, 160f, area.Height), 1f, 12, a);
                 }
-                // 録画：「1曲目」は x 1643〜1704、「3曲」は x 1789〜1838、高さ y 107〜131（ふち込み）
-                // 細かい字のフォントが無いスキン（シンプル）は、ふつうのフォントで小さく見えるので大きめ（11/15 たけらい「演奏画面の曲数の文字小さい」）
-                // 11/19 たけらい「地味に輪郭ある」：TaikøNauts の曲数の字は縁なし（黒い字だけ）
-                float thick = 0f, size = FontManager.HasSkinDetail ? 22f : 28f;
-                OutlinedDetail($"{number}曲目", new Rectangle(1623.5f, PlayY, 100f, 40f), size, Fade(Color.Black, countAlpha), a, thick);
-                OutlinedDetail($"{total}曲", new Rectangle(1763.5f, PlayY, 100f, 40f), size, Fade(Color.Black, countAlpha), a, thick);
+                // 12/23 たけらい「曲数は黒ふちに白文字だったよ」：本家の録画（05-01-24）で確認。白い字・黒いふち 3px
+                //   ふち込みの場所：「4」1637〜1658・「曲目」1665〜1709 ／「4」1787〜1808・「曲」1815〜1839、高さ 107〜132
+                //   （前は TaikøNauts に合わせて、黒い字・ふちなしだった）
+                Color ink = Fade(Color.Black, countAlpha);
+                void Word(string text, float center, float size) =>
+                    OutlinedDetail(text, new Rectangle(center - 60f, PlayY, 120f, 40f), size, a, ink, 3f);
+                if (PlateHasText())
+                {
+                    PlateText($"{number}", 1647.5f, a, ink);
+                    PlateText($"{total}", 1797.5f, a, ink);
+                }
+                else if (FontManager.HasSkinDetail)
+                {
+                    Word($"{number}", 1647.5f, 22f);
+                    Word("曲目", 1687.5f, 22f);
+                    Word($"{total}", 1797.5f, 22f);
+                    Word("曲", 1827f, 22f);
+                }
+                else
+                {
+                    // 細かい字のフォントが無いとき：ふつうの字に白・黒ふちだと細くて読みにくいので、曲名の太い字で書く
+                    PlateText($"{number}", 1647.5f, a, ink);
+                    PlateText("曲目", 1687.5f, a, ink);
+                    PlateText($"{total}", 1797.5f, a, ink);
+                    PlateText("曲", 1827f, a, ink);
+                }
             }
             if (genre.Length > 0 && countAlpha < 1f)
             {
@@ -100,6 +120,45 @@ namespace TakeTaikoSimulator.UI
                 // 11/14 TaikøNauts のスクショ：ジャンル名は白い字の高さ 17px・縁 4px（ナムコオリジナルの札はべたぬり (254,112,39)）
                 OutlinedDetail(genre, new Rectangle(area.X + 10f, area.Y, area.Width - 20f, area.Height), FontManager.HasSkinDetail ? 21f : 27f, Fade(Color.White, g), Fade(Color.Black, g), 4f);
             }
+        }
+
+        // 札の絵 Song.png に「曲目」「曲」の字が入っているか
+        //   12/23 たけらい「右上の曲数がおかしいことになってる」：A-Style には、字が入っている版（白い字・黒いふち。x 79〜123 と 229〜252）と、
+        //   無地の版がある。字が入っている版に「曲目」を重ねて描いて、二重になっていた
+        private static bool plateHasText;
+        private static int plateGeneration = -1;
+
+        private static bool PlateHasText()
+        {
+            if (plateGeneration == SkinManager.Generation) return plateHasText;
+            plateGeneration = SkinManager.Generation;
+            plateHasText = false;
+            string file = Path.Combine(SkinManager.CurrentPath ?? "", GenreFolder, "Song.png");
+            if (SkinManager.CurrentPath == null || !File.Exists(file)) return false;
+            Image image = Raylib.LoadImage(file);
+            // 「曲目」のあたりの真ん中の行に、濃い点（字のふち）があるか
+            for (int x = image.Width / 4; x < image.Width * 45 / 100 && !plateHasText; x++)
+            {
+                Color c = Raylib.GetImageColor(image, x, image.Height / 2);
+                plateHasText = c.A > 128 && c.R < 80 && c.G < 80 && c.B < 80;
+            }
+            if (image.Width > 0) Raylib.UnloadImage(image);
+            return plateHasText;
+        }
+
+        // 札の字を1つずつ、真ん中をそろえて書く。本家の「4」と同じ、ふち込みの高さ 25px（107〜132）・白い字・黒いふち 3px
+        //   細かい字のフォントが無いときは、ふつうの字だと細すぎるので、曲名の太い字で書く
+        private static void PlateText(string text, float center, Color fill, Color ink)
+        {
+            const float Height = 19f, Outline = 3f;
+            bool detail = FontManager.HasSkinDetail;
+            Rectangle Ink(string s, float size) => detail ? FontManager.MeasureDetailInk(s, size) : FontManager.MeasureSkinMainInk(s, size);
+            float fontSize = 24f * Height / Math.Max(1f, Ink("4", 24f).Height);
+            Rectangle box = Ink(text, fontSize);
+            float x = center - box.X - box.Width / 2f, y = PlayY + 19.5f - box.Y - box.Height / 2f;
+            float thick = Math.Min(Outline, DynamicFont.MaxOutline(fontSize));
+            if (detail) FontManager.DrawDetailOutlined(text, x, y, fontSize, fill, ink, thick);
+            else FontManager.DrawSkinMainOutlined(text, x, y, fontSize, fill, ink, thick);
         }
 
         /// <summary>譜面のファイルから、ジャンル名（カテゴリの Genre、無ければカテゴリの名前）を探す</summary>

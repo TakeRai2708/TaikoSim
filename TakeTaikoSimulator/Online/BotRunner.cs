@@ -8,6 +8,7 @@ internal sealed record BotTimeline((double TimeMs, MatchStats Stats)[] Steps, do
     // 連打した時刻・1つずつの判定（時刻の順。MatchDetail の番号）・通る譜面分岐（12/22）
     public double[] RollTimes { get; init; } = [];
     public (double TimeMs, int Hit)[] Hits { get; init; } = [];
+    public (double NoteMs, double TimeMs, int Note)[] RollHits { get; init; } = [];   // 連打・風船の1打ずつ（バトンタッチ用）
     public (double TimeMs, int Tap)[] Taps { get; init; } = [];   // 叩いた所（MatchDetail.Taps の番号）
     public int Branch { get; init; }
 
@@ -47,11 +48,14 @@ internal sealed class BotRunner
     readonly RoomClient client;
     readonly string match;
     readonly List<(string Key, BotTimeline Plan)> bots = new();
+    // バトンタッチ：その時刻の担当（番号）を答える関数。仲良く演奏なら null
+    readonly Func<BatonRule, double, int>? owner;
     volatile bool stopped;
     long start = long.MaxValue;
 
-    public BotRunner(RoomClient client, string match)
+    public BotRunner(RoomClient client, string match, Func<BatonRule, double, int>? owner = null)
     {
+        this.owner = owner;
         this.client = client;
         this.match = match;
     }
@@ -71,6 +75,7 @@ internal sealed class BotRunner
     async Task Run((string Key, BotTimeline Plan)[] list)
     {
         var done = new bool[list.Length];
+        var batons = list.Select(b => owner == null ? null : new BotBaton(b.Key, b.Plan, owner)).ToArray();
         long lastOk = Environment.TickCount64;
         while (!stopped && done.Any(d => !d))
         {
@@ -89,10 +94,17 @@ internal sealed class BotRunner
                     string reply = await client.BotReport(match, key, finished, stats, started ? plan.DetailAt(chartMs + DetailAheadMs) : MatchDetail.Empty);
                     lastOk = Environment.TickCount64;
                     var head = reply.Split(' ');
-                    if (head.Length == 2 && long.TryParse(head[1], out long startIn) && head[0] != "gathering"
-                        && Interlocked.Read(ref start) == long.MaxValue && startIn >= 0)
+                    if (head.Length == 2 && long.TryParse(head[1], out long startIn) && head[0] == "playing"
+                        && Interlocked.Read(ref start) == long.MaxValue)
                         Interlocked.Exchange(ref start, now + startIn);
                     if (head[0] == "finished") return;
+                    if (batons[i] is { } baton)
+                    {
+                        if (started) baton.Play(chartMs + DetailAheadMs);
+                        await client.SyncBaton(match, baton.Link);
+                        // 最後の判定が届く前に終わると、みんなの結果に入らない
+                        finished &= chartMs > plan.EndMs + 1000 && baton.Link.Settled;
+                    }
                     if (finished) done[i] = true;
                 }
                 catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized)
@@ -105,6 +117,33 @@ internal sealed class BotRunner
                 }
             }
             await Task.Delay(250);
+        }
+    }
+}
+
+// バトンタッチの AUTO：自分の番の音符だけを、時刻の順に送る
+internal sealed class BotBaton(string key, BotTimeline plan, Func<BatonRule, double, int> owner)
+{
+    readonly int no = int.Parse(key["bot".Length..]);
+    readonly Dictionary<int, int> rolls = new();
+    int nextHit, nextRoll;
+    public BatonLink Link { get; } = new(key, receive: false);
+
+    public void Play(double untilMs)
+    {
+        if (Link.Rule is not { } rule) return;
+        for (; nextHit < plan.Hits.Length && plan.Hits[nextHit].TimeMs <= untilMs; nextHit++)
+        {
+            var (time, hit) = plan.Hits[nextHit];
+            // 風船が割れた時刻は、番が変わったあとのことがある。担当は、風船の始まりで決まる
+            double at = hit % 4 == MatchDetail.Popped ? plan.RollHits.First(r => r.Note == hit / 4).NoteMs : time;
+            if (owner(rule, at) == no) Link.AddHit(hit);
+        }
+        for (; nextRoll < plan.RollHits.Length && plan.RollHits[nextRoll].TimeMs <= untilMs; nextRoll++)
+        {
+            var (start, _, note) = plan.RollHits[nextRoll];
+            if (owner(rule, start) != no) continue;
+            Link.SetRoll(note, rolls[note] = rolls.GetValueOrDefault(note) + 1);
         }
     }
 }

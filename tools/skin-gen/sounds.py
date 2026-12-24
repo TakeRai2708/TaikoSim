@@ -159,6 +159,111 @@ def ura_flip():
     """難易度選択で、おに ⇔ 裏おにを切り替えたときの音(キラッと上がる和音。0.7秒)"""
     return mix(0.8, [(0, don() * 0.6)] + [(0.03 + i * 0.05, bell(mtof(m), 0.7, 0.22)) for i, m in enumerate([72, 79, 84, 91])])
 
+# 「ランダムにえらぶ」の時間割。SongSelectRandom.cs の RollFirst・RollStep・RollCount と同じにする
+ROLL_FIRST, ROLL_STEP, ROLL_COUNT = 0.07, 1 / 15, 24
+
+def random_roll():
+    """「ランダムにえらぶ」で、回り始めてから曲が決まるまで続く音(約1.67秒)。
+       曲が変わるたびに、木琴みたいな音がコロコロ鳴って、3つの山でだんだん高くなる。決まった瞬間のドンは本体が鳴らす"""
+    scale = [0, 2, 4, 7, 9]                       # ドレミソラ(どこで止めても変に聞こえない)
+    def degree(i): return 72 + 12 * (i // 5) + scale[i % 5]
+    end = ROLL_FIRST + ROLL_COUNT * ROLL_STEP
+    parts = []
+    for i in range(ROLL_COUNT):
+        run, k = divmod(i, 8)
+        m = degree(run * 2 + [0, 2, 1, 3, 2, 4, 3, 5][k])
+        x = t(0.22)
+        f = mtof(m)
+        y = np.sin(2 * np.pi * f * x) * np.exp(-x / 0.055) + 0.35 * np.sin(2 * np.pi * f * 3.93 * x) * np.exp(-x / 0.012)
+        y *= np.minimum(1, x / 0.0015)
+        parts.append((ROLL_FIRST + i * ROLL_STEP, y * (0.45 + 0.55 * i / (ROLL_COUNT - 1))))
+    # 後ろで、だんだん大きくなる「シャラーッ」
+    x = t(end)
+    n = np.random.default_rng(1224).normal(0, 1, len(x))
+    n = n - np.convolve(n, np.ones(5) / 5, 'same')
+    parts.append((0, n * (x / end) ** 2 * 0.07))
+    y = mix(end + 0.06, parts)
+    fade = int(SR * 0.06)                         # ドンの頭にかぶらないように、決まった所で消える
+    y[-fade:] *= np.linspace(1, 0, fade)
+    return y
+
+def random_stop():
+    """シンプル用の、曲が決まった瞬間の音(本体のドンに重ねる)。木琴とベルの和音"""
+    return mix(1.0, [(i * 0.012, bell(mtof(m), 0.95, 0.2)) for i, m in enumerate([72, 79, 84, 88])])
+
+def roll_parts(make):
+    """曲が変わるたびに make(何曲目, 0→1) の音を鳴らす"""
+    return [(ROLL_FIRST + i * ROLL_STEP, make(i, i / (ROLL_COUNT - 1))) for i in range(ROLL_COUNT)]
+
+def finish_roll(parts):
+    end = ROLL_FIRST + ROLL_COUNT * ROLL_STEP
+    y = mix(end + 0.06, parts)
+    fade = int(SR * 0.06)
+    y[-fade:] *= np.linspace(1, 0, fade)
+    return y
+
+def random_roll_matsuri():
+    """A-Style 用(お祭り)：高い木・低い木が交互に「カラコロ」鳴って、後ろで太鼓の「ドロドロドロ…」と鈴がだんだん大きくなる"""
+    end = ROLL_FIRST + ROLL_COUNT * ROLL_STEP
+    parts = roll_parts(lambda i, p: woodblock([880, 660, 990, 740][i % 4] * (1 + 0.18 * p)) * (0.5 + 0.35 * p))
+    r = np.random.default_rng(311)
+    at, k = 0.0, 0
+    while at < end - 0.02:                         # 太鼓のロール(だんだん細かく)
+        p = at / end
+        x = t(0.12)
+        f = (95 + 25 * (k % 2)) + 50 * np.exp(-x / 0.012)
+        parts.append((at, np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-x / 0.045) * (0.12 + 0.6 * p ** 1.5)))
+        at += 0.075 - 0.035 * p; k += 1
+    x = t(end)                                     # 鈴の「シャンシャン」
+    suzu = sum(np.sin(2 * np.pi * f * x + r.uniform(0, 6)) for f in (5230, 6170, 7040, 8210)) / 4
+    suzu *= (0.5 + 0.5 * np.cos(2 * np.pi * (x - ROLL_FIRST) / (ROLL_STEP * 2))) ** 3
+    parts.append((0, suzu * (x / end) ** 1.5 * 0.16))
+    return finish_roll(parts)
+
+def random_stop_matsuri():
+    """A-Style 用の、決まった瞬間：拍子木の「カン！」と、和風の音階(レ・ソ・ラ・レ)の鐘"""
+    x = t(0.3)
+    ki = (np.sin(2 * np.pi * 1480 * x) + 0.6 * np.sin(2 * np.pi * 2310 * x) + 0.3 * np.sin(2 * np.pi * 3890 * x)) * np.exp(-x / 0.035)
+    return mix(1.1, [(0, ki * 0.4)] + [(0.01 + i * 0.018, bell(mtof(m), 1.05, 0.17)) for i, m in enumerate([74, 79, 81, 86])])
+
+def random_roll_neon():
+    """R-Style 用(きらきらした電子音)：2オクターブを上がったり下がったりしながら、だんだん明るくなる"""
+    end = ROLL_FIRST + ROLL_COUNT * ROLL_STEP
+    chord = [57, 64, 69, 71, 73, 76]               # ラ・ミ・ラ・シ・ド♯・ミ
+    shape = [0, 2, 4, 5, 3, 1]
+    def make(i, p):
+        f = mtof(chord[shape[i % 6]] + 12 * (i // 12) + 12)
+        x = t(0.2)
+        y = sum(np.sin(2 * np.pi * f * h * x) / h * (0.25 + 0.75 * p) ** (h - 1) for h in range(1, 7) if f * h < 16000)
+        y *= np.minimum(1, x / 0.002) * np.exp(-x / 0.06)
+        return (y + 0.35 * np.concatenate([np.zeros(int(SR * 0.033)), y])[:len(y)]) * (0.4 + 0.45 * p)
+    x = t(end)                                     # 後ろで音が上がっていく
+    f = 220 * 4 ** (x / end)
+    rise = np.sin(2 * np.pi * np.cumsum(f) / SR) + 0.5 * np.sin(2 * np.pi * np.cumsum(f * 1.006) / SR)
+    return finish_roll(roll_parts(make) + [(0, rise * (x / end) ** 2 * 0.16)])
+
+def random_stop_neon():
+    """R-Style 用の、決まった瞬間：明るい和音が一気に開いて、きらきらが残る"""
+    parts = [(0, note(mtof(m), 0.9, 'saw', d=0.28, amp=0.13)) for m in [57, 69, 73, 76, 81]]
+    parts += [(0.03 + i * 0.045, bell(mtof(m), 0.7, 0.09)) for i, m in enumerate([93, 97, 100, 105])]
+    return mix(1.1, parts)
+
+# A-Style・R-Style に足りない音(ゲーム本体の Assets/SkinSounds/<スキンの名前>/。元のスキンの音は使っていない)
+SKIN_SOUNDS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'TakeTaikoSimulator', 'Assets', 'SkinSounds'))
+
+def random_sounds():
+    global OUT
+    save('Sound/SongSelect/RandomRoll.ogg', random_roll(), peak=0.6)
+    save('Sound/SongSelect/RandomStop.ogg', random_stop(), peak=0.45)
+    old = OUT
+    try:
+        for name, roll, stop in (('A-Style', random_roll_matsuri(), random_stop_matsuri()), ('R-Style', random_roll_neon(), random_stop_neon())):
+            OUT = os.path.join(SKIN_SOUNDS, name)
+            save('Sound/SongSelect/RandomRoll.ogg', roll, peak=0.6)
+            save('Sound/SongSelect/RandomStop.ogg', stop, peak=0.45)
+    finally:
+        OUT = old
+
 # ===== 音色(exe の横の HitSounds/。スキンとは別。TakeTaikoSimulator/HitSounds/ に作る) =====
 HITSOUNDS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'TakeTaikoSimulator', 'HitSounds'))
 
@@ -231,6 +336,7 @@ def run():
     save('Sound/Result/Crown_DondaFullCombo.ogg', mix(2.2, [(i * 0.06, bell(mtof(m), 1.6, 0.2)) for i, m in enumerate([72, 76, 79, 84, 88, 91])]))
     save('Sound/SongSelect/Skip.ogg', skip())
     save('Sound/SongSelect/UraFlip.ogg', ura_flip())
+    random_sounds()
     hitsounds()
     # 吹き出しの音とリザルトの BGM は無し
 

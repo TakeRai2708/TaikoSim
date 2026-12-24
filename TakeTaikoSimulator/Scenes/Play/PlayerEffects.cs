@@ -117,8 +117,9 @@ namespace TakeTaikoSimulator.Scenes
         // ミニ太鼓が光る時間（叩いてからの秒 → 濃さ）。11/26 TaikøNauts の録画（30fps）を1コマずつ見た：
         //   3コマ（0.1秒）まっ白 → 4コマ目 約0.5 → 5コマ目 約0.15 → 6コマ目で消える。コマとコマの間は直線でつないだ（30fps なので細かい形は推測）
         //   前は OpenTaiko と同じ「20ms × 8段（不透明度 = 段 × 73）」で、0.1秒から 0.06秒で消えていた（4・5コマ目が少し暗かった）
-        private static readonly (float Time, float Alpha)[] MiniTaikoCurve = { (0f, 1f), (0.100f, 1f), (0.133f, 0.5f), (0.167f, 0.15f), (0.200f, 0f) };
-        private const float MiniTaikoSeconds = 0.200f;
+        //   12/23 本家（アーケード）の 60fps の録画で測り直した：6コマ（〜0.083秒）そのまま → 0.75・0.5・0.25 とまっすぐ薄くなって、0.15秒で消える。ドンもカッも同じ
+        private static readonly (float Time, float Alpha)[] MiniTaikoCurve = { (0f, 1f), (0.083f, 1f), (0.150f, 0f) };
+        private const float MiniTaikoSeconds = 0.150f;
         private const float ComboBumpStep = 0.012f;     // コンボの数字が伸び縮みする1段(12ms)
         private const float GoGoStepSeconds = 0.018f;   // ゴーゴーが始まってからの動き1段(18ms × 18段)
         // ゴーゴーの炎(TaikøNauts の「愛をこめて花束を」の動画を測った値)
@@ -733,6 +734,8 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // ----- ミニ太鼓(縦に5コマ：太鼓・右面・左面・右縁・左縁) -----
+        private static readonly int[] MiniTaikoKaTop = { (int)DrumPart.LeftDon, (int)DrumPart.RightDon, (int)DrumPart.LeftKa, (int)DrumPart.RightKa };   // カッが上
+        private static readonly int[] MiniTaikoDonTop = { (int)DrumPart.LeftKa, (int)DrumPart.RightKa, (int)DrumPart.LeftDon, (int)DrumPart.RightDon };
         private void DrawMiniTaiko()
         {
             if (SkinManager.GetTexture(MiniTaikoImage) is not Texture2D texture) return;
@@ -742,12 +745,14 @@ namespace TakeTaikoSimulator.Scenes
 
             // DrumPart(左縁・左面・右面・右縁) → コマの番号
             int[] frameOf = { 4, 2, 1, 3 };
-            for (int part = 0; part < 4; part++)
+            // 左右で同じ順に描く（どちらを上にするかは設定。初めはドンが上）。前は 左縁・左面・右面・右縁 の順だったので、4つ同時に叩くと、
+            //   左は面が上・右は縁が上になって、左右で見た目がちがった（12/23 たけらい「4つ同時に押した時を見て」）
+            foreach (int part in ConfigManager.Game.MiniTaikoKaOnTop ? MiniTaikoKaTop : MiniTaikoDonTop)
             {
                 if (drumLight[part] <= 0f) continue;
                 float alpha = MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]) * MiniTaikoLightMax;
                 if (alpha <= 0f) continue;
-                DrawMiniTaikoFrame(texture, frameOf[part], frameHeight, alpha);
+                DrawMiniTaikoFrame(texture, frameOf[part], frameHeight, alpha, part < 2 ? -1 : 1);
             }
         }
 
@@ -769,10 +774,13 @@ namespace TakeTaikoSimulator.Scenes
             return 0f;
         }
 
-        private static void DrawMiniTaikoFrame(Texture2D texture, int frame, float frameHeight, float alpha)
+        // half：-1 なら左半分だけ、1 なら右半分だけ、0 なら全部
+        //   光の絵はまわりがぼけていて、そのまま描くと太鼓のまん中の線を 8px くらいこえて、反対側にはみ出す（12/23 たけらい「ちょっと左右でずれてる」）
+        private static void DrawMiniTaikoFrame(Texture2D texture, int frame, float frameHeight, float alpha, int half = 0)
         {
-            Rectangle source = new Rectangle(0, frame * frameHeight, texture.Width, frameHeight);
-            Rectangle dest = new Rectangle(MiniTaikoX, MiniTaikoY, texture.Width, frameHeight);
+            float width = half == 0 ? texture.Width : texture.Width / 2f, left = half > 0 ? width : 0f;
+            Rectangle source = new Rectangle(left, frame * frameHeight, width, frameHeight);
+            Rectangle dest = new Rectangle(MiniTaikoX + left, MiniTaikoY, width, frameHeight);
             Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, alpha));
         }
 

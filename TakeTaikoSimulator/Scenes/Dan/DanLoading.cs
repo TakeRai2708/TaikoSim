@@ -37,6 +37,7 @@ namespace TakeTaikoSimulator.Scenes
         private static Scene? target;
         private static bool requested;
         private static DanCourse? course;
+        private static Online.IOnlineMatch? gate;   // みんなで段位：全員の読み込みを待つ（SongLoading と同じ）
         private static Texture2D plate;
 
         /// <summary>前の画面・演奏画面を止めておく間（演奏画面が明るくなり始めたら動かす）</summary>
@@ -46,6 +47,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             target = scene;
             course = danCourse;
+            gate = (scene as PlayScene)?.Match;
             requested = false;
             timer = shown = afterLoad = 0f;
             phase = Phase.FadeOut;
@@ -81,7 +83,9 @@ namespace TakeTaikoSimulator.Scenes
                 case Phase.Show:
                     if (SceneManager.Current != target) break;   // まだ読み込んでいない
                     afterLoad += dt;
-                    if (timer >= ShowSeconds && afterLoad >= AfterLoadSeconds) Next(Phase.Out);
+                    float left = Math.Max(0f, Math.Max(ShowSeconds - timer, AfterLoadSeconds - afterLoad));
+                    gate?.Loaded((int)((left + OutSeconds) * 1000f));
+                    if (left <= 0f && (gate?.OpensInMs ?? 0) <= OutSeconds * 1000f) Next(Phase.Out);
                     break;
                 case Phase.Out:
                     if (timer >= OutSeconds) Next(Phase.GameIn);
@@ -109,6 +113,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             phase = Phase.None;
             target = null;
+            gate = null;
             course = null;
             if (plate.Id != 0) Raylib.UnloadTexture(plate);
             plate = default;
@@ -149,6 +154,9 @@ namespace TakeTaikoSimulator.Scenes
                 Raylib.DrawTexturePro(bg, new Rectangle(0, scroll, bg.Width, 1080f), new Rectangle(0, 0, 1920, 1080), Vector2.Zero, 0f, Color.White);
             }
             else DrawSimple();
+            // 自分は始められるのに、ほかの人の読み込みが終わっていない
+            if (phase == Phase.Show && gate != null && timer >= ShowSeconds + 0.5f && double.IsPositiveInfinity(gate.OpensInMs))
+                Outlined("ほかの人の読み込みを待っています", new Rectangle(0, 940, 1920, 60), 40f, Color.White, Color.Black);
 
             if (plate.Id != 0)
                 Raylib.DrawTexturePro(plate, new Rectangle(0, 0, plate.Width, plate.Height),

@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../TakeTaikoSimulator/Online/RoomCore.cs" Link="Shared/RoomCore.cs" />
     <Compile Include="../../TakeTaikoSimulator/Online/MatchStats.cs" Link="Shared/MatchStats.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/BatonLink.cs" Link="Shared/BatonLink.cs" />
   </ItemGroup>
 </Project>

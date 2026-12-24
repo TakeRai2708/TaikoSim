@@ -97,13 +97,55 @@ var keys = new KeyConfig();
 keys.SystemKeys.Remove(SystemAction.TrainingPause);
 keys.Fix();
 Check(keys.SystemKeys[SystemAction.TrainingPause] == KeyboardKey.Space, "旧設定に一時停止の初期値を補う");
-Check(keys.TrySetSystemKey(SystemAction.TrainingPause, KeyboardKey.P, out _), "一時停止を変更できる");
-Check(!keys.TrySetSystemKey(SystemAction.TrainingNextBar, KeyboardKey.P, out _), "重複キーを拒否する");
+Check(keys.TrySetSystemKey(SystemAction.TrainingPause, KeyboardKey.K, out _), "一時停止を変更できる");
+Check(!keys.TrySetSystemKey(SystemAction.TrainingNextBar, KeyboardKey.K, out _), "重複キーを拒否する");
 Check(!keys.TrySetSystemKey(SystemAction.TrainingPause, KeyboardKey.Escape, out _), "Escを予約する");
 var json = System.Text.Json.JsonSerializer.Serialize(keys, TrainingJsonContext.Default.KeyConfig);
 var restored = System.Text.Json.JsonSerializer.Deserialize(json, TrainingJsonContext.Default.KeyConfig)!;
-Check(restored.SystemKeys[SystemAction.TrainingPause] == KeyboardKey.P, "変更したキーがJSON保存・復元できる");
+Check(restored.SystemKeys[SystemAction.TrainingPause] == KeyboardKey.K, "変更したキーがJSON保存・復元できる");
+// 特訓の文字キー（Q・E・P・L・M）は、太鼓のキーにゆずる。ほかのシステムキーはゆずらない
+Check(keys.SystemKeys[SystemAction.TrainingPreviousSection] == KeyboardKey.Q && keys.SystemKeys[SystemAction.TrainingMenu] == KeyboardKey.M, "足したキーの初期値");
+Check(keys.TryAddDrumKey(DrumPart.LeftKa, KeyboardKey.E, out _) && keys.DrumKeys[DrumPart.LeftKa].Contains(KeyboardKey.E), "太鼓に E を入れられる");
+Check(keys.SystemKeys[SystemAction.TrainingNextSection] is not (KeyboardKey.E or KeyboardKey.Null), "ゆずったキーは空いているキーへ移る");
+Check(keys.SystemKeys.Values.Distinct().Count() == keys.SystemKeys.Count, "移した後もキーが重ならない");
+Check(!keys.TryAddDrumKey(DrumPart.LeftKa, KeyboardKey.Left, out _), "矢印は今までどおり太鼓に入れられない");
 Console.WriteLine($"PASS: {passed} checks including training key configuration");
+
+// ジャンプポイントと区間演奏
+var section = new TrainingSection();
+Check(!section.Toggle() && !section.Enabled, "区間が無いのにオンにならない");
+section.Pick(12);
+Check(section.PickingEnd && !section.Ready, "1回目は開始だけ");
+section.Pick(9);
+Check(section.Start == 9 && section.End == 12 && section.Enabled, "逆に選んでも開始〜終わりの順になり、オンになる");
+Check(section.Contains(9) && section.Contains(12) && !section.Contains(8) && !section.Contains(13), "両端の小節を含む");
+Check(section.StartFrom(3) == 9 && section.StartFrom(11) == 11 && section.StartFrom(20) == 9, "区間の外から始めたら開始へ");
+section.Toggle();
+Check(section.Ready && section.StartFrom(3) == 3, "オフにしても区間は残り、好きな所から始められる");
+section.Pick(5);
+Check(section.Start == 5 && section.End == null && !section.Enabled, "選び直し");
+section.Pick(5);
+Check(section.Start == 5 && section.End == 5 && section.Enabled, "1小節だけの区間");
+section.Clear();
+Check(section.Start == null && !section.Ready, "消す");
+Check(TrainingSection.MoveDivision(0, 25, 1) == 5 && TrainingSection.MoveDivision(7, 25, -1) == 5 && TrainingSection.MoveDivision(5, 25, -1) == 0, "5つの区間を行き来する");
+Check(TrainingSection.MoveDivision(24, 25, 1) == 24 && TrainingSection.MoveDivision(0, 25, -1) == 0, "端で止まる");
+for (int count = 1; count < 80; count++)
+{
+    int at = 0;
+    for (int i = 0; i < 9; i++) { int next = TrainingSection.MoveDivision(at, count, 1); Check(next >= at && next < count, "短い譜面でもはみ出さない"); at = next; }
+    Check(at == count - 1, "すすみ続けると最後の小節");
+}
+var bars = new Course { EndTimeMs = 6000 };
+foreach (double time in new[] { 0d, 2000d, 3000d }) bars.BarLines.Add(new BarLine { TimeMs = time });
+bars.Notes.Add(new Note { TimeMs = 6500 });
+var flow = new TrainingTimeline(bars);
+Near(flow.EndOf(0), 2000, "小節の終わりは次の小節線");
+Near(flow.EndOf(2), 6500, "最後の小節の終わりは譜面の終わり");
+Near(flow.PositionOf(1000), 0.5, "小節の真ん中");
+Near(flow.PositionOf(2750), 1.75, "短い小節でも割合で決まる");
+Near(flow.PositionOf(99999), 3, "終わりの先は最後の小節の端");
+Console.WriteLine($"PASS: {passed} checks including practice section and chart overview");
 
 var motion = new TrainingScrollMotion();
 motion.Reset(0);

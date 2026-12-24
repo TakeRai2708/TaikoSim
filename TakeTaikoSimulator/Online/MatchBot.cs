@@ -67,11 +67,12 @@ internal static class MatchBot
 
     static bool IsRegular(Note note) => note.Type is NoteType.Don or NoteType.Ka or NoteType.BigDon or NoteType.BigKa;
 
-    public static BotTimeline Plan(Course course, BotLevel level, BotSkill skill, Random random)
+    // fixedPath：通る分岐を決めておくとき（バトンタッチは、全員同じ分岐）
+    public static BotTimeline Plan(Course course, BotLevel level, BotSkill skill, Random random, BranchType? fixedPath = null)
     {
         var stats = new PlayStats();
         stats.Reset(course);
-        BranchType path = Path(level);
+        BranchType path = fixedPath ?? Path(level);
         var notes = course.Notes.Where(n => n.Branch == null || n.Branch == path).OrderBy(n => n.TimeMs).ToArray();
         double[] regularTimes = notes.Where(IsRegular).Select(n => n.TimeMs).ToArray();
         double length = regularTimes.Length > 1 ? Math.Max(1000, regularTimes[^1] - regularTimes[0]) : 1000;
@@ -92,6 +93,7 @@ internal static class MatchBot
         }
         var numbers = course.Notes.Select((n, i) => (n, i)).ToDictionary(p => p.n, p => p.i);   // 音符の番号（どの PC でも同じ）
         int combo = 0, good = 0, ok = 0, bad = 0;
+        var rollHits = new List<(double, double, int)>();
         void Step(double time) => steps.Add((time, new MatchStats(stats.Score, (int)Math.Floor(stats.Gauge), combo, good, ok, bad)));
 
         foreach (Note note in notes)
@@ -130,6 +132,7 @@ internal static class MatchBot
                     stats.ApplyRollHit(note);
                     double at = note.TimeMs + (i + 1) * 1000.0 / rate;
                     rolls.Add(at);
+                    rollHits.Add((note.TimeMs, at, numbers[note]));
                     Tap(at, true, false);
                     Step(at);
                     if (note.IsBalloon && i + 1 == note.BalloonCount) hits.Add((at, numbers[note] * 4 + MatchDetail.Popped));
@@ -140,7 +143,7 @@ internal static class MatchBot
         double firstBar = course.BarLines.Count > 0 ? course.BarLines[0].TimeMs : 0;
         return new BotTimeline(steps.ToArray(), end, firstBar)
         {
-            RollTimes = rolls.ToArray(), Hits = hits.OrderBy(h => h.Item1).ToArray(), Branch = (int)path,
+            RollHits = rollHits.OrderBy(r => r.Item2).ToArray(), RollTimes = rolls.ToArray(), Hits = hits.OrderBy(h => h.Item1).ToArray(), Branch = (int)path,
             Taps = taps.OrderBy(t => t.Item1).ToArray(),
         };
     }

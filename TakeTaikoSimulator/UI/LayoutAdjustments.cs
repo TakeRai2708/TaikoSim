@@ -31,8 +31,8 @@ public static class LayoutAdjustments
         public const float RankTextSize = 24;
         // 11/26 たけらい「名前ちょっとはみ出してる」：白い欄は右下が丸いので、名前の高さ（y54）では x318 まで、y62 では x310 まで。
         //   前は右はしを 326 にしていて、長い名前の最後の字が黒いふちにかかっていた → 右はしを 314 に
-        public static readonly Rectangle NameWithRank = new(143, 38, 171, 33); // 段位あり：名前を中央に収める範囲（＝名前の白い欄。長い名前は縦はそのまま横だけ縮める）
-        public static readonly Rectangle NameWithoutRank = new(76, 37, 238, 33); // 段位なし：名前を中央に収める範囲
+        public static readonly Rectangle NameWithRank = new(143, 37, 171, 33); // 段位あり：名前を中央に収める範囲（＝名前の白い欄。長い名前は縦はそのまま横だけ縮める）
+        public static readonly Rectangle NameWithoutRank = new(76, 36, 238, 33); // 段位なし：名前を中央に収める範囲
         // 名前の大きさ / いちばん小さくするときの大きさ / ふちの太さ(0 = ふちなし)。字の色は TaikøNauts のスクショの濃い字
         //   NameOutlineDark：プレートの絵が無いとき(暗い板に白い字)の黒いふち
         public const float NameSize = 25, NameMinSize = 17, NameOutline = 0, NameOutlineDark = 3;
@@ -105,6 +105,9 @@ public static class LayoutAdjustments
         public static readonly float CharacterCenterX = 1554;   // 見えている部分のまん中（ネームプレート 1385〜1723 のまん中）
         public static readonly float CharacterBottom = 690;     // 見えている部分の下（ネームプレートの 20px 上）
         public static readonly Vector2 CharacterMaxSize = new(560, 380); // 見えている部分が収まる最大の幅/高さ。縦横比は維持
+        // ぷちキャラのタブ（12/23 たけらい「どんちゃんも表示させよ」）：どんちゃんの左に、少し重ねてぷちキャラを置く（割合は PuchiChara.Place のメニューと同じ。顔にかぶらない）
+        public static readonly Vector2 PairMaxSize = new(560, 380); // そのときの、どんちゃんの最大の幅/高さ
+        public const float PairPuchiLeft = 0.61f, PairPuchiSize = 0.59f; // どれだけ左か・1コマの大きさ（どちらも、どんちゃんの高さとの比）
         public const float CharacterMaxScale = 1f;               // これより大きくはしない（小さいキャラをぼやけさせない）
         public static readonly Vector2 PlatePosition = new(1385, 710); // プレビューのネームプレート
     }

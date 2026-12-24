@@ -21,6 +21,10 @@ namespace TakeTaikoSimulator.Scenes
     {
         public override Platform.DiscordPresence.Info? Presence => new("段位道場で段位を選択中");
 
+        // ルームで遊ぶ段位を選んでいるとき（選曲担当。12/24）。決めたら、課題曲ごと配ってルームの画面へ戻る
+        internal OnlineScene? Sharing { get; init; }
+        public override bool IsOnline => Sharing != null;
+
         // 前に開いていた場所を覚えておく（段位から戻ってきたとき同じところに居る）
         private static int categoryCursor;
 
@@ -203,6 +207,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (options.IsOpen) { options.Close(); return; }
             if (confirming != null) { CloseConfirm(); return; }
+            if (Sharing != null) { Sharing.ReturnFromPicker(); return; }
             SceneManager.ToModeFromSongSelect(new ModeSelectScene());
         }
 
@@ -210,6 +215,8 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Update(float dt)
         {
+            Sharing?.UpdatePicker();   // 選んでいる間も、ルームの通信を続ける
+            if (Sharing != null && SceneManager.IsBlocking) return;
             chara.Update(dt);
             DanList.Update();
             if (toastTimer > 0f) toastTimer -= dt;
@@ -307,7 +314,9 @@ namespace TakeTaikoSimulator.Scenes
                 ShowToast(course.Error.Length > 0 ? course.Error : "この段位は遊べません");
                 return;
             }
-            bool unlocked = DanUnlock.IsUnlocked(course, out string unlockError);
+            // みんなで段位では、解禁条件を見ない
+            string unlockError = "";
+            bool unlocked = Sharing != null || DanUnlock.IsUnlocked(course, out unlockError);
             if (unlockError.Length > 0) ShowToast(unlockError);
             if (!unlocked)
             {
@@ -385,8 +394,9 @@ namespace TakeTaikoSimulator.Scenes
             }
         }
 
-        private static void Start(DanCourse course)
+        private void Start(DanCourse course)
         {
+            if (Sharing != null) { Sharing.OfferDan(course); return; }
             // 本家は曲の読み込み画面（幕）ではなく、道場の絵の読み込み画面（11/5 の六段の動画）
             SceneManager.ToDanPlay(new PlayScene(course), course);
         }
@@ -552,7 +562,7 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawTile(DanCourse course, float x, bool selected)
         {
             Color baseColor = TileColor(course.DanIndex);
-            bool usable = course.Playable && DanUnlock.IsUnlocked(course, out _);
+            bool usable = course.Playable && (Sharing != null || DanUnlock.IsUnlocked(course, out _));
             Color fill = usable ? baseColor : Raylib.ColorBrightness(baseColor, -0.45f);
 
             float w = TilePitch, h = TileHeight, y = TileY;

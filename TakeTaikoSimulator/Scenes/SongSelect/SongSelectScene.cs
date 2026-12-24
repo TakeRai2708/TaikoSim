@@ -113,32 +113,28 @@ namespace TakeTaikoSimulator.Scenes
         private Action? afterBlink;                    // 決定の点滅が終わったらすること(ジャンルを開く・とじる)
 
         // ===== ジャンルを決めたあとの「めくれる」 =====
-        //   決めた瞬間を 0 として：0〜0.53秒 枠が点滅 → ここから下の時間(FlipStart からの秒)
-        //   11/22 TaikøNauts の録画(J-POP を開く・閉じる)を 1/60秒ずつ測り直した。TakeTaiko の録画と並べて、ずれていた所を直した
-        //   (前の 10/30 の測り方とくらべて：ポンッと大きくなるのが無い・細い線のまま止まる時間がほぼ無い・広がるのは加速しながら)
-        //   0〜0.20    ジャンル名・キャラ・吹き出しが消えていく(中身の無い板だけが残る)
-        //   0.04〜0.34 上の板は上へ、下の板は下へ、加速しながら 400px すべって画面の外へ(11/25 測り直し)
-        //   0.337〜0.553 板が横につぶれていく(幅 793 → 736 → 622 → 525 → 430 → … → 32 → 12 → 0px)
-        //   0.553〜0.603 見えない(幅 0)
-        //   0.603〜0.837 開いた板の高さ(下そろえで上に 94px 高い)になって、加速しながら元の幅まで広がる(8 → 24 → 45 → 77 → 116 → … → 793px)
-        //   0.837〜0.904 中身の無い開いた板のまま
-        //   0.904      中身が最初の曲の板(開いた形)になる(11/25 に測り直し)
-        //   0.904〜1.184 上下の板が 340px 外からすべり込む。曲の板の中身は 0.15秒でじわっと出る
-        private const float FlipStart = 0.53f;
-        private const float FlipPopEnd = 0f, FlipPopScaleX = 1f, FlipPopScaleY = 1f;
-        private const float FlipFadeEnd = 0.20f;
-        // 11/25 録画(15-05-30)：まわりの板は消えずに、だんだん速くなりながら画面の外まで 400px すべっていく(0.04〜0.34)
-        private const float FlipOthersStart = 0.04f, FlipOthersEnd = 0.34f, FlipOthersShift = 400f;
-        private const float FlipSquashStart = 0.337f, FlipSquashEnd = 0.553f, FlipThinEnd = 0.603f, FlipGrowEnd = 0.837f, FlipSwitch = 0.904f, FlipEnd = 1.184f;
-        // 11/25 TaikøNauts の録画(15-05-30)：開ききって 0.067秒後から、上の板は上から・下の板は下から 340px すべり込む(0.28秒・最後ゆっくり)。
-        //   すべっている間も板は濃いまま。曲の板の中身は最初の 0.15秒でじわっと出る
-        private const float FlipInShift = 340f, FlipContentFade = 0.15f;
-        private const float FlipThinScale = 0f;
-        // つぶれていく幅(793px を 1 として、1/60秒ごと。TaikøNauts の 11/22 の録画)
-        private static readonly float[] FlipSquashWidths = { 1f, 0.928f, 0.784f, 0.662f, 0.542f, 0.433f, 0.340f, 0.257f, 0.189f, 0.126f, 0.075f, 0.040f, 0.015f, 0f };
-        private float flipTime = -1f;      // めくれ始めてからの時間(-1 ならめくっていない)
+        //   12/23 たけらいが送ってくれた本家（アーケード）の録画2本（ナムコオリジナル・段位道場の課題曲を開くところ）を1/60秒ずつ測った。
+        //   時間はぜんぶ、決めた瞬間を 0 とした秒。2本とも同じ値だった（前は TaikøNauts の録画の値）
+        //   0〜0.75      黄色い枠が、白と黄色をなめらかに行き来して（BarList.BoxFrameCurve）消える
+        //   0.48〜       まわりの板が、外側から順に（1枚につき 4/60秒ずつ遅れて）画面の外へ加速していく。となりの板は 0.683 から
+        //   0.62〜0.79   ジャンル名・キャラ・吹き出しが消える（中身の無い板だけが残る）
+        //   0.90〜1.133  板が横につぶれていく
+        //   1.133〜1.15  見えない
+        //   1.15〜1.383  つぶれたときの逆の順で、中まで明るい空の板が広がる
+        //   1.417        中身が最初の曲の板になる（まわりの板もここから。となりの板から順に戻ってきて、1.60・1.667・1.733 で止まる）
+        //   1.48〜1.67   曲の板の中身がじわっと出る
+        //   1.75         黄色い枠が出る
+        private const float FlipStart = 0.48f;             // ここから flipTime で進める（それまでは list.DecideTime）
+        private const float FlipFadeStart = 0.62f, FlipFadeEnd = 0.79f;
+        private const float FlipOthersStart = 0.683f, FlipOthersBack = 1.60f, FlipOthersStagger = 4f / 60f;
+        private const float FlipOthersAccel = 2.4f * 60f * 60f;   // ずれる量 ＝ これ × 秒²（録画：2, 10, 22, 38, 60, 86, 116, 152, 194, 240, 290px …）
+        private const float FlipSquashStart = 0.90f, FlipSquashEnd = 0.90f + 14f / 60f, FlipThinEnd = 1.15f, FlipGrowEnd = 1.15f + 14f / 60f;
+        private const float FlipSwitch = 1.417f, FlipContentStart = 1.48f, FlipContentEnd = 1.67f, FlipEnd = 1.75f;
+        // つぶれていく幅（もとの幅を 1 として、1/60秒ごと）
+        private static readonly float[] FlipSquashWidths = { 1f, 0.855f, 0.722f, 0.602f, 0.493f, 0.394f, 0.306f, 0.231f, 0.168f, 0.116f, 0.076f, 0.049f, 0.031f, 0.022f, 0f };
+        private float flipTime = -1f;      // めくれている間の、決めてからの時間(-1 ならめくっていない)
         private bool flipTall;             // めくれて広がっている途中：開いた曲の板の高さで描く
-        private Action? flipOpen;          // 0.70秒で開くジャンル
+        private Action? flipOpen;          // FlipSwitch で開くジャンル
         private bool flipOpened;
         private bool flipFromBack;         // 「とじる」でめくっている(細い線から広がるときは、戻り先のジャンルの色の板にする)
         private float uraClock;                        // 板が開いてからの時間(おにと裏おにの札を入れ替えるのに使う)
@@ -375,6 +371,7 @@ namespace TakeTaikoSimulator.Scenes
         public override void Exit()
         {
             chara.Dispose();
+            MenuSounds.RandomRollStop();
             MenuVoice.StopLoop();
             MenuVoice.CancelPending();
             preview.Dispose();
@@ -400,6 +397,7 @@ namespace TakeTaikoSimulator.Scenes
             List<SongCategory> categories = SongList.Categories;
             bool changed = !ReferenceEquals(categories, builtFor);
             builtFor = categories;
+            if (roll != null) MenuSounds.RandomRollStop();
             roll = null;   // ランダムで回っている途中に一覧が変わったら、やめる
 
             byKey.Clear();
@@ -787,10 +785,11 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             // ジャンル・「とじる」を決定したあとの点滅中は、何もできない。点滅が終わったら切り替える
-            //   ジャンルは、点滅のあと白い枠で少し待ってから、めくれる動きに入る(FlipStart)
+            //   ジャンルは、枠が点滅している途中から、まわりの板が動き出す(FlipStart)
             if (list.Deciding)
             {
-                if (!SceneManager.SkipTransitions && list.DecideTime < (flipOpen != null ? FlipStart : BarList.BlinkEnd)) return;
+                float decided = list.DecideTime;
+                if (!SceneManager.SkipTransitions && decided < (flipOpen != null ? FlipStart : BarList.BlinkEnd)) return;
                 list.EndDecide();
                 if (flipOpen != null)
                 {
@@ -802,7 +801,7 @@ namespace TakeTaikoSimulator.Scenes
                         list.OpenNow();
                         return;
                     }
-                    flipTime = 0f;
+                    flipTime = decided;
                     flipOpened = false;
                     return;
                 }
@@ -812,7 +811,7 @@ namespace TakeTaikoSimulator.Scenes
                 return;
             }
 
-            // めくれている間も、何もできない。0.70秒で曲の一覧に入れ替える
+            // めくれている間も、何もできない。FlipSwitch で曲の一覧に入れ替える
             if (flipTime >= 0f)
             {
                 flipTime += dt;
@@ -822,7 +821,7 @@ namespace TakeTaikoSimulator.Scenes
                     flipOpen?.Invoke();
                     list.OpenNowFrameLater(); // 曲の板は開いた形で出て、黄色い枠は 0.33秒あとに出る
                 }
-                if (flipTime >= FlipEnd)
+                if (flipTime >= FlipEnd && list.FrameShown)   // 黄色い枠が出るのと同時に、ふつうの描き方へ戻す
                 {
                     flipTime = -1f;
                     flipOpen = null;
@@ -1015,9 +1014,8 @@ namespace TakeTaikoSimulator.Scenes
                     if (!inSongs) { DecideRandomAll(); break; }
                     List<Item> candidates = songs.Where(s => s.Kind == Kind.Song && !s.Song!.HasError && s.Song.Courses.Count > 0).ToList();
                     if (candidates.Count == 0) return;
-                    Item pick = candidates[random.Next(candidates.Count)];
                     MenuSounds.Don();
-                    StartRoll(pick, () => candidates[random.Next(candidates.Count)], () =>
+                    StartRoll(candidates[random.Next(candidates.Count)], () => candidates[random.Next(candidates.Count)], pick =>
                     {
                         songPos = songPos - Mod(songPos, songs.Count) + songs.IndexOf(pick);
                         lastSongKey = pick.Song!.Key;
@@ -1051,15 +1049,15 @@ namespace TakeTaikoSimulator.Scenes
                 foreach (SongEntry s in SongList.Categories[c].Songs)
                     if (!s.HasError && s.Courses.Count > 0) candidates.Add((c, s));
             if (candidates.Count == 0) { MenuSounds.Ka(); ShowToast("曲がありません"); return; }
-            var (cat, song) = candidates[random.Next(candidates.Count)];
             Item ItemOf((int Cat, SongEntry Song) from)
             {
                 SongCategory category = SongList.Categories[from.Cat];
                 return new Item { Kind = Kind.Song, Song = from.Song, Title = from.Song.Title, Color = category.Color, CategoryTitle = category.Title, Category = category };
             }
             MenuSounds.Don();
-            StartRoll(ItemOf((cat, song)), () => ItemOf(candidates[random.Next(candidates.Count)]), () =>
+            StartRoll(ItemOf(candidates[random.Next(candidates.Count)]), () => ItemOf(candidates[random.Next(candidates.Count)]), chosen =>
             {
+                (int cat, SongEntry song) = (SongList.Categories.IndexOf(chosen.Category!), chosen.Song!);
                 int gi = genres.FindIndex(g => g.Kind == Kind.Genre && g.Special == Special.None && g.Cat == cat);
                 if (gi >= 0) genrePos = gi;
                 OpenGenre(Special.None, cat);
@@ -1119,7 +1117,7 @@ namespace TakeTaikoSimulator.Scenes
             if (danPick) { danPick = false; MenuSounds.Cancel(); return; }
             if (returnTime >= 0f) return;
             if (flipTime >= 0f) return; // ジャンルがめくれている途中は戻れない(途中で止めると一覧がおかしくなる)
-            if (roll is { Committed: false } && !options.IsOpen) { roll = null; MenuSounds.Cancel(); return; }   // ランダムをやめて「ランダムにえらぶ」へ戻る
+            if (roll is { Committed: false } && !options.IsOpen) { roll = null; MenuSounds.RandomRollStop(); MenuSounds.Cancel(); return; }   // ランダムをやめて「ランダムにえらぶ」へ戻る
             if (searchFocused)
             {
                 if (Gui.IsPopupOpen) { Gui.ClosePopup(); return; }
@@ -1405,6 +1403,8 @@ namespace TakeTaikoSimulator.Scenes
             StartSelectedCourse(type, diffSong);
         }
 
+        private const float JumpWaitSeconds = 1.25f;   // どんちゃんのジャンプを見せてから、幕を閉じ始めるまで
+
         private void StartSelectedCourse(CourseType type, SongEntry song)
         {
             if (!SceneManager.SkipTransitions) MenuVoice.Play(DecideDifficultyVoice);
@@ -1417,13 +1417,15 @@ namespace TakeTaikoSimulator.Scenes
             if (RoomSong != null) { Sharing!.ChooseCourse(type); return; }
             if (Sharing != null) { Sharing.OfferSong(song, offerCategory, type); return; }
             // どんちゃんがジャンプする長さだけ待って幕（12/21 たけらい「オフだったら３～５秒ぐらいで」）
-            //   前は TaikøNauts の録画どおり 2.53秒止めていた。決めてから演奏まで全体で4秒くらいになるように、いちばん長くても 1秒にする
+            //   前は TaikøNauts の録画どおり 2.53秒止めていた。決めてから演奏まで全体で4秒くらいになるように、1.25秒にする
+            //   12/23 たけらい「難易度選んだ後のアニメがドパガキしようっぽくなってる」：スキンの songSelectSongStartTime（とび上がるまでの時間。約0.4秒）だけ待っていたので、
+            //   ジャンプが見えないうちに幕が閉じて、全体も 3.14秒（ログの3回とも）しかなかった
             //   どんちゃんがいないスキン（シンプルなど）は、今までどおり 0.4秒で幕。ドパガキの画面移行の省略が ON なら待たない
             float? wait = null;
             if (!SceneManager.SkipTransitions && chara.Config is CharaConfig cc && chara.HasAnim(CharaBaker.SongStartAnim))
             {
                 chara.PlayHold(CharaBaker.SongStartAnim, cc.SongSelectSongStartTime, cc.SongSelectSongStartJumpIndex);
-                wait = Math.Clamp(cc.SongSelectSongStartTime / 1000f, 0.4f, 1f);
+                wait = JumpWaitSeconds;
             }
             // 曲の読み込み画面(虹色の幕)をはさんで演奏へ。読み込みは幕が閉じてから
             Scene target = training ? new TrainingScene(song.TjaPath, type)
@@ -1791,11 +1793,11 @@ namespace TakeTaikoSimulator.Scenes
                 else
                 {
                     // めくれる前半：上の板は上へ、下の板は下へすべって消える
-                    float shift = flip.Shift * Math.Sign(pos - selectedPos);
-                    DrawBar(item, new Rectangle(area.X, area.Y + shift, area.Width, area.Height), 0f, alpha * flip.Others);
+                    float shift = flip.Active ? FlipShift(pos - selectedPos) : 0f;
+                    DrawBar(item, new Rectangle(area.X, area.Y + shift, area.Width, area.Height), 0f, alpha);
                     // 段位道場の課題曲：板の左に段位の札（TaikøNauts のスクショ：札の左上は板の左はしから -124、上から +5）
                     if (item.Dan is DanCourse dc)
-                        DrawDanPlate(dc, new Rectangle(area.X - 124, area.Y + shift + 5, 110, 110), "Plate_Bar_Side.png", 110, 110, false, alpha * flip.Others);
+                        DrawDanPlate(dc, new Rectangle(area.X - 124, area.Y + shift + 5, 110, 110), "Plate_Bar_Side.png", 110, 110, false, alpha);
                 }
 
                 // クリック：選んでいる項目なら決定、ほかなら選ぶ
@@ -1820,18 +1822,26 @@ namespace TakeTaikoSimulator.Scenes
             {
                 if (flip.Active)
                 {
-                    // めくれている間：枠は出さない。板は真ん中を中心に大きく・細くする。中身はだんだん消す・出す
-                    Rectangle box = new Rectangle(sel.X + sel.Width * (1f - flip.ScaleX) / 2f, sel.Y + sel.Height * (1f - flip.ScaleY) / 2f,
-                        sel.Width * flip.ScaleX, sel.Height * flip.ScaleY);
+                    // めくれている間：枠は、はじめだけ出て消える。板は真ん中を中心に横に細くする。中身はだんだん消す・出す
                     // 広がる途中も板の外の大きさは開いた板のまま。中の明るい板だけ上まで広がる(framed:false)
                     //   11/26 TaikøNauts の録画(15-05-30)：縁は 382〜697 のまま変わらない。前は上に 94px 高くしていて、入れ替わるときに跳んでいた
                     // 「とじる」：細い線から広がるところは、戻り先のジャンルの色の空の板（11/8 の TaikøNauts の録画では J-POP の水色だった）
                     Item flipItem = flipFromBack && !flipOpened && flipTime >= FlipThinEnd && GenreItemOpen is Item back ? back : selectedItem;
-                    DrawBar(flipItem, box, list.Expand, alpha, framed: !(flipTall && !flipOpened) && (!flipOpened || list.FrameShown), contentAlpha: flip.Content);   // 広がる途中は、中まで明るい空の板(TaikøNauts と同じ)
+                    if (!flipOpened) list.DrawBoxFrame(sel, flipTime, alpha);
+                    // 本家は、ふちや中の板もいっしょに横につぶれる（12/23 の録画）。板の幅を変えるとふちの太さが残るので、絵ごと横に縮める
+                    // 「とじる」で戻ったジャンルの板は、はじめから下だけ明るい形（枠が出るときに形が跳ばないように）
+                    if (flip.Width <= 0.001f) return;
+                    float center = sel.X + sel.Width / 2f;
+                    Rlgl.PushMatrix();
+                    Rlgl.Translatef(center, 0f, 0f);
+                    Rlgl.Scalef(flip.Width, 1f, 1f);
+                    Rlgl.Translatef(-center, 0f, 0f);
+                    DrawBar(flipItem, sel, list.Expand, alpha, framed: !(flipTall && !flipOpened) && (!flipOpened || flipFromBack || list.FrameShown), contentAlpha: flip.Content);   // 広がる途中は、中まで明るい空の板(TaikøNauts と同じ)
+                    Rlgl.PopMatrix();
                     if (selectedItem.Kind == Kind.Genre && !flipOpened) DrawGenrePop(selectedItem, sel, alpha * flip.Content, force: true);
                     return;
                 }
-                if (!(diffOpen && diffTime >= FrameHideAt)) list.DrawFrame(sel, alpha); // 曲を決めたときは、白くなった枠が 0.65秒で消える
+                if (!(diffOpen && diffTime >= FrameHideAt)) DrawListFrame(sel, alpha); // 曲を決めたときは、白くなった枠が 0.65秒で消える
                 if (danPick) Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, new Color(0, 0, 0, 110));   // 段位道場を選んでいる間は、まわりを暗く
                 rainbowRolling = roll is { Settled: false };
                 DrawBar(selectedItem, sel, list.Expand, alpha, list.FrameShown);
@@ -1846,42 +1856,47 @@ namespace TakeTaikoSimulator.Scenes
             }
         }
 
-        // めくれている間の見た目(Active が false なら、ふつうに描く)
-        //   Others：選んでいない板・キャラ・吹き出しの濃さ、Content：選んでいる板の中身(文字・札)の濃さ
-        //   Shift：上下の板をずらす量(px。上の板は上へ、下の板は下へ)
-        private (bool Active, float ScaleX, float ScaleY, float Others, float Content, float Shift) FlipLook()
+        // 選んでいる板の枠。ジャンル・「とじる」を決めたあとは、本家と同じなめらかな点滅
+        private void DrawListFrame(Rectangle area, float alpha)
         {
-            if (flipTime < 0f) return (false, 1f, 1f, 1f, 1f, 0f);
+            if (list.Deciding && flipOpen != null) list.DrawBoxFrame(area, list.DecideTime, alpha);
+            else list.DrawFrame(area, alpha);
+        }
+
+        // めくれている間、選んでいる板から offset 番目の板をずらす量（上の板は上へ、下の板は下へ）
+        //   出ていくときは外側の板から、戻ってくるときは内側の板から。1枚につき FlipOthersStagger ずつ遅れる
+        private float FlipShift(int offset)
+        {
+            int distance = Math.Abs(offset);
+            if (distance == 0) return 0f;
+            float late = (distance - 1) * FlipOthersStagger;
+            float moving = flipOpened ? FlipOthersBack + late - flipTime : flipTime - (FlipOthersStart - late);
+            moving = Math.Max(0f, moving);
+            return Math.Sign(offset) * FlipOthersAccel * moving * moving;
+        }
+
+        // 表のあいだをなめらかにつないだ幅。p は 0（もとの幅）→ 1（見えない）
+        private static float FlipWidth(float p)
+        {
+            p = Math.Clamp(p, 0f, 1f) * (FlipSquashWidths.Length - 1);
+            int i = Math.Min((int)p, FlipSquashWidths.Length - 2);
+            return FlipSquashWidths[i] + (FlipSquashWidths[i + 1] - FlipSquashWidths[i]) * (p - i);
+        }
+
+        // めくれている間の見た目(Active が false なら、ふつうに描く)
+        //   Width：選んでいる板の横幅(もとの幅を 1)、Content：選んでいる板の中身(文字・札・キャラ・吹き出し)の濃さ
+        private (bool Active, float Width, float Content) FlipLook()
+        {
+            if (flipTime < 0f) return (false, 1f, 1f);
             float t = flipTime;
-            if (t < FlipSwitch)
-            {
-                float fade = 1f - Math.Clamp(t / FlipFadeEnd, 0f, 1f);
-                float o = Math.Clamp((t - FlipOthersStart) / (FlipOthersEnd - FlipOthersStart), 0f, 1f);
-                float others = 1f - Math.Clamp((o - 0.8f) / 0.2f, 0f, 1f), shift = FlipOthersShift * MathF.Pow(o, 2.5f); // だんだん速くすべっていく(最後の2割だけ消える)
-                float sx = 1f, sy = 1f;
-                bool tall = false;
-                if (t < FlipPopEnd) { sx = FlipPopScaleX; sy = FlipPopScaleY; }
-                else if (t >= FlipSquashStart && t < FlipSquashEnd)
-                {
-                    // はじめが少しゆっくり → まんなかは一定 → 最後はゆっくり細くなる(測った幅の表をなめらかにつなぐ)
-                    float p = (t - FlipSquashStart) / (FlipSquashEnd - FlipSquashStart) * (FlipSquashWidths.Length - 1);
-                    int i = Math.Clamp((int)p, 0, FlipSquashWidths.Length - 2);
-                    sx = FlipSquashWidths[i] + (FlipSquashWidths[i + 1] - FlipSquashWidths[i]) * (p - i);
-                }
-                else if (t >= FlipSquashEnd && t < FlipThinEnd) sx = FlipThinScale;
-                else if (t >= FlipThinEnd)
-                {
-                    // 開いた板の高さで、加速しながら元の幅まで広がる(半分の時間で 27%。ほぼ p²)
-                    float p = Math.Clamp((t - FlipThinEnd) / (FlipGrowEnd - FlipThinEnd), 0f, 1f);
-                    sx = 0.01f + 0.99f * p * p;
-                    tall = !flipFromBack;
-                }
-                flipTall = tall;
-                return (true, sx, sy, others, fade, shift);
-            }
-            float rest = 1f - Math.Clamp((t - FlipSwitch) / (FlipEnd - FlipSwitch), 0f, 1f);
-            float content = Math.Clamp((t - FlipSwitch) / FlipContentFade, 0f, 1f);
-            return (true, 1f, 1f, 1f, content, FlipInShift * rest * rest * rest);
+            if (flipOpened) return (true, 1f, Math.Clamp((t - FlipContentStart) / (FlipContentEnd - FlipContentStart), 0f, 1f));
+            float fade = 1f - Math.Clamp((t - FlipFadeStart) / (FlipFadeEnd - FlipFadeStart), 0f, 1f);
+            bool growing = t >= FlipThinEnd;
+            float width = growing
+                ? FlipWidth(1f - (t - FlipThinEnd) / (FlipGrowEnd - FlipThinEnd))
+                : FlipWidth((t - FlipSquashStart) / (FlipSquashEnd - FlipSquashStart));
+            flipTall = growing && !flipFromBack;
+            return (true, width, fade);
         }
 
         // ===== 開いたジャンルの板のまわり(TaikøNauts の動画を測った値) =====

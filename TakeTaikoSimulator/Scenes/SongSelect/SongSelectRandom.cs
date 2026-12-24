@@ -1,4 +1,6 @@
 using Raylib_cs;
+using TakeTaikoSimulator.Audio;
+using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.Input;
 using TakeTaikoSimulator.UI;
@@ -12,8 +14,15 @@ namespace TakeTaikoSimulator.Scenes
     //   ・0.07秒後から曲が出て、ほぼ 1/15秒ごとに変わる。約24曲（1.6秒）で止まり、板がその曲のジャンルの色になる
     //   ・まわりの板は動かない
     //   録画はそこで終わっていた。止まったあと 0.5秒見せて、そのまま難易度へ進む（たけらい「A」）
-    //   ドンで飛ばせる（回っている間 → 結果へ、結果が出ている間 → 難易度へ）。Esc でやめる
-    //   「アニメを飛ばす」設定（SkipTransitions）のときは回さずに、すぐ難易度へ
+    //   音（12/24 たけらい「A」。録画は無音だったので、本家の音は分からない）：曲が変わるたびに小さいカッ
+    //   （スキンに Sound/SongSelect/Random.ogg があればその音）、決まった瞬間にドン
+    //   スキンに RandomRoll.ogg があれば、カッの代わりに、回り始めから決まるまで続く1本の音。RandomStop.ogg は、決まった瞬間のドンに重ねる
+    //   （シンプルスキンに自作の音。A-Style・R-Style には無いので、自作の音を本体の Assets/SkinSounds に入れてある）
+    //   12/24 ドンフェスの録画で間隔だけ測った：1/15秒ごと・約1.66秒後に決まった音。今の時間割と同じ
+    //   Esc でやめる。ふだんは、ドンを押しても最後まで回る
+    //   ドパガキ仕様（12/23 たけらい「それはドパガキ仕様に入れて」。オンラインでは無効）：
+    //     「ランダム選曲をドンで止める」ON：ドンを押したとき見えていた曲に決まる。移行アニメーション省略も ON なら、止まったらすぐ難易度へ
+    //     OFF で、移行アニメーション省略が ON：回さずに、すぐ難易度へ
     public partial class SongSelectScene
     {
         private const float RollFirst = 0.07f, RollStep = 1f / 15f, RollHold = 0.5f, RollDebounce = 0.15f;
@@ -25,24 +34,28 @@ namespace TakeTaikoSimulator.Scenes
             public required List<Item> Items;     // 決めたときの一覧（まわりの板）
             public required int Position;         // 「ランダムにえらぶ」の場所
             public required List<Item> Songs;     // 回っている間に見せる曲
-            public required Item Final;           // 決まる曲
-            public required Action Commit;        // 決まった曲へカーソルを動かして、難易度を開く
+            public required Item Final;           // 決まる曲（ドンで止めたら、そのとき見えていた曲に変わる）
+            public required Action<Item> Commit;        // 決まった曲へカーソルを動かして、難易度を開く
             public float Time;
             public bool Committed, OpenedDifficulty;
-            public float AfterCommit, SinceDon;
+            public float AfterCommit, SinceDon;   // SinceDon：回し始めてからの秒数
 
             public bool Settled => Time >= RollEnd;
+            // 何曲目を出しているか（まだなら -1、決まったら RollCount）
+            public int Step => Settled ? RollCount : Time < RollFirst ? -1 : Math.Clamp((int)((Time - RollFirst) / RollStep), 0, RollCount - 1);
+            public int HeardStep = -1;            // 音を鳴らしたところ
             // いま板に出す曲（まだなら null ＝「ランダムにえらぶ」のまま）
             public Item? Shown => Settled ? Final
-                : Time < RollFirst ? null : Songs[Math.Clamp((int)((Time - RollFirst) / RollStep), 0, Songs.Count - 1)];
+                : Step < 0 ? null : Songs[Step];
         }
 
         private Roll? roll;
+        private static bool CanStopRoll => ConfigManager.Game.EnabledFast?.RandomStop == true;
         private bool rainbowRolling;   // いま描いている板が、回っている途中の板か
 
-        private void StartRoll(Item final, Func<Item> any, Action commit)
+        private void StartRoll(Item final, Func<Item> any, Action<Item> commit)
         {
-            if (SceneManager.SkipTransitions) { commit(); return; }
+            if (SceneManager.SkipTransitions && !CanStopRoll) { commit(final); return; }
             var shown = new List<Item>(RollCount);
             for (int i = 0; i < RollCount; i++)
             {
@@ -52,6 +65,7 @@ namespace TakeTaikoSimulator.Scenes
                 shown.Add(next);
             }
             roll = new Roll { Items = CurrentList.ToList(), Position = CurrentPos, Songs = shown, Final = final, Commit = commit };
+            MenuSounds.RandomRollStart();
             list.OpenNow();
         }
 
@@ -69,14 +83,21 @@ namespace TakeTaikoSimulator.Scenes
             roll.Time += dt;
             roll.SinceDon += dt;
             bool don = InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
-            if (don && roll.SinceDon >= RollDebounce)   // 両手で叩いたときの2打目では飛ばさない
+            if (don && CanStopRoll && !roll.Settled && roll.SinceDon >= RollDebounce)   // 回し始めたドンの2打目（両手で叩いたとき）では止めない
             {
-                roll.Time = roll.Settled ? RollEnd + RollHold : RollEnd;
-                roll.SinceDon = 0f;
+                roll.Final = roll.Shown ?? roll.Final;   // 見えていた曲に決める
+                MenuSounds.RandomRollStop();
+                roll.Time = RollEnd;
             }
-            if (roll.Time < RollEnd + RollHold) return true;
+            if (roll.Step != roll.HeardStep)
+            {
+                roll.HeardStep = roll.Step;
+                if (roll.Settled) MenuSounds.RandomDecided();
+                else MenuSounds.RandomTick();
+            }
+            if (roll.Time < RollEnd + (SceneManager.SkipTransitions ? 0f : RollHold)) return true;
             roll.Committed = true;
-            roll.Commit();
+            roll.Commit(roll.Final);
             roll.OpenedDifficulty = diffOpen;
             return true;
         }

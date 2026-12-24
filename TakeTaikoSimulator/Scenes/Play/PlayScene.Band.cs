@@ -32,6 +32,7 @@ public partial class PlayScene
     private void LogHit(int index, int result)
     {
         if (Match == null) return;
+        SendBatonHit(index, result);
         hitLog.Add(index * 4 + result);
         if (hitLog.Count > MatchDetail.Keep) hitLog.RemoveAt(0);
     }
@@ -47,7 +48,7 @@ public partial class PlayScene
         if (tapLog.Count > MatchDetail.KeepTaps) tapLog.RemoveAt(0);
     }
 
-    private MatchDetail CurrentMatchDetail() => new(totalRollHits, branches.LastDecided, hitLog.ToArray())
+    private MatchDetail CurrentMatchDetail() => dan != null ? DanDetail() : new(totalRollHits, branches.LastDecided, hitLog.ToArray())
     {
         MaxCombo = maxCombo, TapCount = tapCount, Taps = tapLog.ToArray(),
     };

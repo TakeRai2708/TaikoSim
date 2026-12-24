@@ -1,0 +1,136 @@
+using System.Numerics;
+using Raylib_cs;
+using TakeTaikoSimulator.Audio;
+using TakeTaikoSimulator.Configs;
+using TakeTaikoSimulator.Graphics;
+using TakeTaikoSimulator.Input;
+using TakeTaikoSimulator.UI;
+
+namespace TakeTaikoSimulator.Scenes;
+
+// 特訓のメニュー（M キー）。縦書きの札を右から左へ並べる。色は UI のテーマ
+public partial class PlayScene
+{
+    private enum TrainingItem { Close, Options, Flow, Branch, Section, Last, First, Jump }
+    private static readonly int TrainingItemCount = Enum.GetValues<TrainingItem>().Length;
+    private bool trainingMenuOpen;
+    private int trainingMenuCursor;
+
+    private static readonly Rectangle TrainingMenuPanel = new(220, 120, 1480, 840);
+    private static Rectangle TrainingMenuArea(int index) => new(TrainingMenuPanel.X + TrainingMenuPanel.Width - 40 - 152 - index * 176, 168, 152, 660);
+
+    private void OpenTrainingMenu()
+    {
+        if (!trainingPaused) PauseTraining();
+        trainingMenuOpen = true;
+        trainingMenuCursor = 0;
+        MenuSounds.Don();
+        ClearTrainingInput();
+    }
+
+    private void UpdateTrainingMenu()
+    {
+        int move = (TrainingPressed(KeyboardKey.Left) ? 1 : 0) - (TrainingPressed(KeyboardKey.Right) ? 1 : 0);   // 右から左へ並ぶ
+        if (move != 0)
+        {
+            trainingMenuCursor = (trainingMenuCursor + move + TrainingItemCount) % TrainingItemCount;
+            MenuSounds.Ka();
+        }
+        bool decide = Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter)
+            || InputManager.IsSystemPressed(SystemAction.TrainingPause);
+        for (int i = 0; i < TrainingItemCount; i++)
+            if (Gui.Clicked(TrainingMenuArea(i))) { trainingMenuCursor = i; decide = true; }
+        if (InputManager.IsSystemPressed(SystemAction.TrainingMenu)) { trainingMenuOpen = false; MenuSounds.Ka(); return; }
+        if (decide) ChooseTrainingItem((TrainingItem)trainingMenuCursor);
+    }
+
+    private static bool TrainingPressed(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
+
+    private void ChooseTrainingItem(TrainingItem item)
+    {
+        if (item != TrainingItem.Branch) MenuSounds.Don();
+        switch (item)
+        {
+            case TrainingItem.Branch: CycleTrainingBranch(); return;          // メニューは開いたまま
+            case TrainingItem.Section:
+                if (trainingSection.Toggle()) return;
+                trainingMenuOpen = false;
+                OpenTrainingFlow(pick: true);   // まだ区間が無いので、先に決めてもらう
+                return;
+        }
+        trainingMenuOpen = false;
+        switch (item)
+        {
+            case TrainingItem.Options: trainingOptions.Open(); break;
+            case TrainingItem.Flow: OpenTrainingFlow(pick: false); break;
+            case TrainingItem.Jump: OpenTrainingFlow(pick: true); break;
+            case TrainingItem.First: MoveTraining(0); break;
+            case TrainingItem.Last: MoveTraining(int.MaxValue); break;
+        }
+    }
+
+    private string TrainingItemText(TrainingItem item) => item switch
+    {
+        TrainingItem.Close => "とじる",
+        TrainingItem.Options => "演奏オプションを設定",
+        TrainingItem.Flow => "譜面の流れを見る",
+        TrainingItem.Branch => $"譜面分岐：{(course?.HasBranch == true ? TrainingBranchName(trainingBranch) : "なし")}",
+        TrainingItem.Section => $"区間演奏：{(trainingSection.Enabled ? "オン" : "オフ")}",
+        TrainingItem.Last => "譜面の最後に進む",
+        TrainingItem.First => "譜面の最初に戻る",
+        _ => "ジャンプポイントの設定",
+    };
+
+    private string TrainingItemHelp(TrainingItem item) => item switch
+    {
+        TrainingItem.Close => "メニューを閉じます",
+        TrainingItem.Options => "はやさ・ドロン・ランダム・音色などを変えます（いつもの設定も変わります）",
+        TrainingItem.Flow => "譜面を1行4小節で並べて見ます",
+        TrainingItem.Branch => course?.HasBranch == true ? "決定で、自動 → 普通 → 玄人 → 達人 と切り替わります" : "この譜面には分岐がありません",
+        TrainingItem.Section => trainingSection.Ready
+            ? $"ジャンプポイント（{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節）の中だけを演奏します"
+            : "先にジャンプポイントを決めます（決定で設定へ）",
+        TrainingItem.Last => "最後の小節へ移動します",
+        TrainingItem.First => "最初の小節へ移動します",
+        _ => "開始と終わりの小節を選びます。選ぶと区間演奏がオンになります",
+    };
+
+    private void DrawTrainingMenu()
+    {
+        if (!trainingMenuOpen) return;
+        Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(0, 0, 0, 150));
+        SmoothShapes.Rectangle(TrainingMenuPanel, 24, Gui.PanelColor);
+        SmoothShapes.Border(TrainingMenuPanel, 24, 4, Gui.SakuraColor);
+        for (int i = 0; i < TrainingItemCount; i++)
+        {
+            Rectangle area = TrainingMenuArea(i);
+            bool selected = i == trainingMenuCursor;
+            SmoothShapes.Rectangle(area, 14, selected ? Gui.AccentColor : Gui.IsMouseOver(area) ? Gui.BoxHoverColor : Gui.BoxColor);
+            SmoothShapes.Border(area, 14, selected ? 5 : 2, selected ? Gui.SakuraColor : Gui.BorderColor);
+            DrawVertical(TrainingItemText((TrainingItem)i), area.X + area.Width / 2, area.Y + 34, 46, area.Height - 60,
+                selected ? Gui.OnAccentColor : Gui.TextColor);
+        }
+        Gui.DrawCentered(TrainingItemHelp((TrainingItem)trainingMenuCursor), new Rectangle(TrainingMenuPanel.X, 846, TrainingMenuPanel.Width, 54), 32, Gui.TextColor);
+        Gui.DrawCentered("← →：選ぶ　Enter：決定　Esc：とじる", new Rectangle(TrainingMenuPanel.X, 902, TrainingMenuPanel.Width, 40), 24, Gui.SubTextColor);
+    }
+
+    // 縦書き。1文字ずつ下に並べる（「：」は横に向け、小さい字は右上に寄せる）。長いときは縮める
+    private static void DrawVertical(string text, float centerX, float top, float size, float maxHeight, Color color)
+    {
+        float step = Math.Min(size * 1.08f, maxHeight / text.Length);
+        size = Math.Min(size, step / 1.02f);
+        for (int i = 0; i < text.Length; i++)
+        {
+            float y = top + i * step;
+            if (text[i] == '：')
+            {
+                SmoothShapes.Circle(new Vector2(centerX - size * .16f, y + step / 2), size * .07f, color);
+                SmoothShapes.Circle(new Vector2(centerX + size * .16f, y + step / 2), size * .07f, color);
+                continue;
+            }
+            string letter = text[i].ToString();
+            float shift = "ャュョッァィゥェォゃゅょっ".Contains(text[i]) ? size * .12f : 0;
+            FontManager.Draw(letter, centerX - FontManager.Measure(letter, size).X / 2 + shift, y - shift, size, color);
+        }
+    }
+}

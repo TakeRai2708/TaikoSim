@@ -23,6 +23,7 @@ namespace TakeTaikoSimulator.Scenes
         public int Good, Ok, Bad, RollHits, MaxCombo;
         public SongRecordUpdate? RecordUpdate;
         internal List<ResultRival>? Rivals;
+        public bool Baton;        // バトンタッチ演奏（みんなで1つの結果）
         public bool AutoPlayed;   // オートで演奏した・ゲストだった（記録は残していない。リザルトに帯で知らせる）
     }
 
@@ -462,12 +463,13 @@ namespace TakeTaikoSimulator.Scenes
             if (!playing && Since(BalloonTime) >= 0f) DrawBalloon();
             // 名札：TaikøNauts の録画と重ねて (16,950) → (37,932)。前は右の奥に、板の影が黒くはみ出して見えていた
             NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 37, 932, preview: Viewed?.Plate);
-            if (viewing == 0) PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "result");
+            if (viewing == 0) PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "result", goGo: IsClear);
             // 11/22：リザルトでは「記録されません」の帯は出さない（TaikøNauts の録画 2026-11-21_23-33-04.mp4 でも出ていなかった。
             // 右上の曲数の札にかぶっていた）。代わりに、難易度の札の右に演奏オプションのマーク（AUTO など）を出す。
             // 録画では AUTO の 40×40 のマスの左上が (281, 189)
             if (viewing == 0) UI.OptionBadges.DrawGrid(ConfigManager.Game, BadgeX, BadgeY, 1f, int.MaxValue);
             if (CanSwitch) DrawRanking();   // ルーム：みんなの順位（ResultRanking.cs）
+            else if (Online != null && own.Baton) DuelBanner.Draw(Online.Status, 950);   // バトンタッチ：みんなで1つの結果
             else if (Online != null) { DuelBanner.Draw(Online.Status, 950); RivalPanel.Draw(Online.Rivals, true); }   // 1対1対戦
             if (CanSwitch && (switchedAt >= 0f || elapsed >= BalloonTime + AcceptAfterBalloon)) DrawSwitcher();
 

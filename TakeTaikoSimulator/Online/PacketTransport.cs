@@ -332,9 +332,11 @@ internal interface IRoomConnector
 {
     // 1対1対戦の中継サーバー（HTTP のときだけ）
     Uri? DuelServer { get; }
-    // 公開ルームの一覧を見られるか（パケットのときは、まだ一覧の仕組みが無い）
+    // 公開ルームの一覧を見られるか
     bool CanList { get; }
     RoomClient ForList();
+    // 公開ルームの一覧に載せられなかった理由（うまくいっていれば空）
+    string ListProblem => "";
     RoomClient ForCreate();
     // 入力されたルームID・招待コードから、つなぐ相手と Enter に渡す文字を決める
     RoomClient ForJoin(string code, out string input);
@@ -356,7 +358,33 @@ internal sealed class HttpRoomConnector(string address) : IRoomConnector
     public void Closed(RoomClient client) { }
 }
 
-internal sealed class PacketRoomConnector(IPacketChannel channel) : IRoomConnector
+// 公開ルームの掲示板（12/24）。P2P にはサーバーが無いので、公開ルームはここに1行ずつ載せて探す（EOS では Lobby。EosRoomBoard.cs）
+internal interface IRoomBoard
+{
+    // 自分のルームを載せる：line は今の1行（RoomCore の list。公開でなければ空）。null でやめる
+    void Host(Func<string>? line);
+    // 今あるルーム：載せた人の宛先と、その1行
+    Task<(string Owner, string Line)[]> Find();
+    // 載せられなかった理由（うまくいっていれば空）
+    string Problem { get; }
+}
+
+// 掲示板から、中継サーバーの list と同じ形の一覧を作る（ルームID は「宛先.ID」。押したらそのまま参加できる）
+internal sealed class BoardTransport(IRoomBoard board) : IRoomTransport
+{
+    public Uri? Server => null;
+    public async Task<byte[]> Send(string op, string arg, string key, string value)
+    {
+        if (op != "list") throw new NotSupportedException();
+        // 載っている中身は相手が書いたものなので、形がおかしいものは出さない
+        var rooms = (await board.Find()).Where(r => r.Line.Length is > 32 and < 120 && r.Line[32] == ' ' && !r.Line.Any(char.IsControl)
+            && r.Owner.Length is > 0 and < 80 && r.Owner.All(char.IsAsciiLetterOrDigit));
+        return System.Text.Encoding.UTF8.GetBytes(string.Join("\n", rooms.Select(r => $"{r.Owner}.{r.Line}").Distinct()));
+    }
+    public Task<string> Upload(string id, string host, string info, byte[] song) => throw new NotSupportedException();
+}
+
+internal sealed class PacketRoomConnector(IPacketChannel channel, IRoomBoard? board = null) : IRoomConnector
 {
     // 同じ channel を使うのは、いつも1つだけ（ホストの役目か、ほかの人の PC としての接続）
     RoomHostService? hosting;
@@ -364,14 +392,16 @@ internal sealed class PacketRoomConnector(IPacketChannel channel) : IRoomConnect
 
     void StopAll()
     {
+        board?.Host(null);
         hosting?.Stop();
         hosting = null;
         joined?.Stop();
         joined = null;
     }
     public Uri? DuelServer => null;
-    public bool CanList => false;
-    public RoomClient ForList() => throw new NotSupportedException();
+    public bool CanList => board != null;
+    public string ListProblem => board?.Problem ?? "";
+    public RoomClient ForList() => new(new BoardTransport(board ?? throw new NotSupportedException()));
 
     public RoomClient ForCreate()
     {
@@ -379,6 +409,7 @@ internal sealed class PacketRoomConnector(IPacketChannel channel) : IRoomConnect
         var core = new RoomCore();
         hosting = new RoomHostService(core, channel);
         hosting.Start();
+        board?.Host(() => System.Text.Encoding.UTF8.GetString(core.Handle("list", "", "", "").Body));
         return new RoomClient(new LocalRoomTransport(core));
     }
 

@@ -95,6 +95,13 @@ internal static class EosLogin
         });
     }
 
+    // ルームの通信（P2P）と、公開ルームの一覧
+    static void OpenRooms(ProductUserId user)
+    {
+        EosPacketChannel.Open(platform!, user);
+        EosRoomBoard.Open(platform!, user);
+    }
+
     static void Lost() => Finish("EOS のログインが切れました。「EOSに再接続」を押してください");
 #endif
 
@@ -169,7 +176,7 @@ internal static class EosLogin
                     if (logged.ResultCode != Result.InvalidUser || logged.ContinuanceToken == null)
                     {
                         // ログインできたら、ルーム用の P2P を開く（Online/EosPacketChannel.cs）
-                        if (logged.ResultCode == Result.Success) EosPacketChannel.Open(platform!, logged.LocalUserId);
+                        if (logged.ResultCode == Result.Success) OpenRooms(logged.LocalUserId);
                         Finish(logged.ResultCode == Result.Success ? "EOS ログイン成功" : $"EOS ログイン失敗　{logged.ResultCode}", logged.ResultCode == Result.Success);
                         return;
                     }
@@ -178,7 +185,7 @@ internal static class EosLogin
                     connect.CreateUser(ref user, null, (ref CreateUserCallbackInfo registered) =>
                     {
                         if (current == attempt && registered.ResultCode == Result.Success)
-                            EosPacketChannel.Open(platform!, registered.LocalUserId);
+                            OpenRooms(registered.LocalUserId);
                         if (current == attempt)
                             Finish(registered.ResultCode == Result.Success ? "EOS ゲスト作成・ログイン成功" : $"EOS ゲスト作成失敗　{registered.ResultCode}", registered.ResultCode == Result.Success);
                     });
@@ -200,6 +207,7 @@ internal static class EosLogin
         {
             platform.Tick();
             EosPacketChannel.Instance?.Tick();
+            EosRoomBoard.Instance?.Tick();
             if (deadline != 0 && Environment.TickCount64 >= deadline) Finish("EOS 接続タイムアウト");
         }
         catch (Exception e)
@@ -217,6 +225,7 @@ internal static class EosLogin
         attempt++;
         deadline = 0;
         loggedIn = false;
+        EosRoomBoard.Instance?.Close();
         EosPacketChannel.Instance?.Close();
         platform?.Release();
         platform = null;

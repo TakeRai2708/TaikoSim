@@ -47,6 +47,8 @@ namespace TakeTaikoSimulator.Scenes
         //   前は 1 番の絵をずっと使っていて（「通常の顔」と思っていた）、動いていなかった
         private const string NotesRoot = "Image/04.EnsoGame/Notes/Normal/";
         private const string NotesDir = NotesRoot + "0/";
+        private double puchiBeat, puchiReactionMs = double.NegativeInfinity;
+        private bool puchiGoGo, puchiMiss;
         private int noteFace;   // 今のコマで使う顔（0・1・2）。DrawPlayScreen で1回だけ決める
         private const string JudgeFrameImage = "Image/04.EnsoGame/Notes/JudgementFrame.png";
         private const string LaneImage = "Image/04.EnsoGame/Lane/Background_1P.png";
@@ -93,7 +95,7 @@ namespace TakeTaikoSimulator.Scenes
 
         // 段位道場で遊んでいるときだけ入る(ふつうの演奏では null)。曲をまたいで持ち越す
         private readonly DanPlay? dan;
-        private readonly DanPanel? danPanel;   // 段位のときだけ：下半分の条件パネルと上の札
+        private DanPanel? danPanel;   // 段位のときだけ：下半分の条件パネルと上の札
         private readonly DanShutter? danShutter;  // 段位のときだけ：曲と曲のあいだにレーンを閉じる扉
         private readonly DanEndBanner danEnd = new();   // 段位の最後の曲の終わりに出す「不合格」など
         private long danStartScore;              // 段位：今の曲を始めたときのスコア（前の曲までの合計）
@@ -510,7 +512,8 @@ namespace TakeTaikoSimulator.Scenes
             PreloadPlayImages();
             chara.Load(IsDan);
             Restart();
-            if (isTraining && course != null) trainingTimeline = new TrainingTimeline(course);
+            EnterDanOnline();
+            if (isTraining && course != null) EnterTraining(course);
 
             // 段位：1曲目も、閉じた扉から始めて、開くと曲名を出す（本家・OpenTaiko と同じ）
             if (dan != null && SkinManager.CurrentPath is string skinPath)
@@ -575,6 +578,7 @@ namespace TakeTaikoSimulator.Scenes
             danShutter?.Unload();
             foreach (Aup2 anime in danBackground) anime.Unload();
             danBackground.Clear();
+            if (isTraining) ExitTraining();
             SkinManager.SystemSkin = false; // ほかの画面は、いつものスキンで
         }
 
@@ -717,7 +721,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             double first = (course != null && course.BarLines.Count > 0) ? course.BarLines[0].TimeMs : 0;
             nowMs = Math.Min(0, first) - 3000;
-            if (isTraining) trainingNoteStartMs = double.NegativeInfinity;
+            if (isTraining) { trainingNoteStartMs = double.NegativeInfinity; trainingNoteEndMs = double.PositiveInfinity; }
 
             // 曲は止めておいて、時間が0になったら鳴らし始める
             song?.Stop();
@@ -730,6 +734,7 @@ namespace TakeTaikoSimulator.Scenes
             goodCount = okCount = badCount = combo = maxCombo = 0;
             hitLog.Clear();
             tapLog.Clear();
+            ResetBaton();
             tapCount = 0;
             infoBarAge = 0f;
             if (course != null)
@@ -751,17 +756,18 @@ namespace TakeTaikoSimulator.Scenes
                 }
                 // 特訓の停止中に小節を移動するときは、スコアの表示とアニメーションを継続する。
                 if (!preserveTrainingVisuals) hud.Reset(course, chart?.Title ?? "");
-                // 前の自己ベスト（こえたら「ベストスコア更新」の札）。オート・段位・特訓・2人プレイでは出さない
+                // 前の自己ベスト（こえたら「ベストスコア更新」の札）。オート・段位・特訓・2人プレイ・オンラインでは出さない
                 long best = 0;
-                if (!autoPlay && dan == null && !isTraining && !localPlay)
+                if (!autoPlay && dan == null && !isTraining && !localPlay && !IsOnline)
                 {
                     try { best = SongHistory.GetRecord(SongHistory.KeyFor(path), course.Type).Score; }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Text.Json.JsonException) { best = 0; }
                 }
                 if (!preserveTrainingVisuals) hud.SetBestScore(best);
             }
+            branches.Fixed = Baton != null ? Online.BatonPlan.Path : trainingBranch;   // バトンタッチは、いつも達人譜面。特訓は選んだ分岐（null＝自動）
             branches.Reset(course, () => stats.Score);
-            branchLane.Reset(course?.HasBranch ?? false);
+            branchLane.Reset(course?.HasBranch ?? false, branches.Current);
             if (!preserveTrainingVisuals) scoreboard.Set(0, 0, 0, 0);
             latencyAverageMs = 0;
             latencyMeasured = false;
@@ -809,6 +815,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // どんちゃん（段位の次の曲はゲージが続くので、今のゲージの状態から）
             if (!preserveTrainingVisuals) chara.Reset(stats.IsClear, stats.IsMax);
+            puchiReactionMs = double.NegativeInfinity;
             charaBalloon = -1;
         }
 
@@ -817,7 +824,15 @@ namespace TakeTaikoSimulator.Scenes
             if (IsOnline && course != null)
             {
                 online ??= Match ?? new OnlineDuel(Room!, path, (int)course.Type);
+                online.Loaded(0);   // ふつうは読み込み画面が先に伝えている（SongLoading）
                 if (!online.Started) return;
+                if (!onlineRunning)
+                {
+                    // 開始の知らせが遅れて出おくれたら、最初の3秒の余白をつめて追いつく（12/24。ふつうの1〜2コマのずれはそのまま）
+                    onlineRunning = true;
+                    if (online.LateMs > 50) nowMs += Math.Min(online.LateMs, 2500);
+                }
+                UpdateDanTeam();
                 online.Report(CurrentMatchStats(), CurrentMatchDetail());
             }
             if (isTraining && UpdateTrainingControls(dt))
@@ -887,6 +902,7 @@ namespace TakeTaikoSimulator.Scenes
             // 分岐のある譜面は、今の分岐のゴーゴーだけを見る
             bool goGoNow = course != null && course.IsGoGoAt(nowMs - ViewAudioOffsetMs - ConfigManager.Game.ChartOffsetMs, branches.IsActive);
             if (course != null) effects.SetGoGo(goGoNow);
+            puchiGoGo = goGoNow;
             UpdateChara(dt, goGoNow);
             background.Update(dt, stats.IsClear, stats.IsMax, DancerGaugePercent(), 240.0 / Math.Max(1.0, GetCurrentBpm(chart, course)));
         }
@@ -930,12 +946,12 @@ namespace TakeTaikoSimulator.Scenes
                 if (SceneManager.SkipTransitions)
                 {
                     // 最後の音符から #END までの余韻を残し、結果の確定と保存は通常と同じ経路を通す。
-                    if (gameMs < course.EndTimeMs + EndAfterChartEndMs) return;
+                    if (gameMs < course.EndTimeMs + EndAfterChartEndMs || WaitBatonEnd(gameMs)) return;
                     StartEnd();
                     FinishPlay();
                     return;
                 }
-                if (gameMs >= GetChartEndMs()) StartEnd();
+                if (gameMs >= GetChartEndMs() && !WaitBatonEnd(gameMs)) StartEnd();
                 return;
             }
 
@@ -1010,7 +1026,8 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.Event("演奏", $"演奏が終わった：{chart?.Title}　{end.Result}　スコア {stats.Score}");
             PlayResultData data = new()
             {
-                AutoPlayed = autoPlay || SongHistory.IsGuest,   // ゲストも記録を残さない
+                AutoPlayed = autoPlay || SongHistory.IsGuest || IsOnline,   // ゲストも記録を残さない
+                Baton = Baton != null,
                 Title = chart?.Title ?? "",
                 Course = course?.Type ?? CourseType.Oni,
                 Level = course?.Level ?? 0,
@@ -1022,11 +1039,10 @@ namespace TakeTaikoSimulator.Scenes
                 RollHits = totalRollHits,
                 MaxCombo = maxCombo,
                 // オンライン：リザルトで、ほかの人の結果も見られるように（カッで切り替え）
-                Rivals = Match == null || online == null ? null : online.Rivals.Select(r => new ResultRival(r.No,
-                    Plates != null && Plates.TryGetValue(r.No, out var plate) ? plate : new NamePlateConfig { Name = r.Name },
-                    chart?.Courses.Find(c => (int)c.Type == r.CourseNo))).ToList(),
+                Rivals = Match == null || online == null || Baton != null ? null : ResultRivals(),
             };
-            if (!autoPlay && !isTraining && course != null)
+            // オンラインの演奏は記録しない（12/23 たけらい「オンラインは記録保存されないようにして」）
+            if (!autoPlay && !isTraining && course != null && !IsOnline)
             {
                 SongClearType clear = end.Result switch
                 {
@@ -1074,7 +1090,7 @@ namespace TakeTaikoSimulator.Scenes
             {
                 // 最後の曲はふつうの終わり方。それ以外は、最後の音符から 2.2秒でふすまを閉じる
                 double endAt = dan.IsLastSong ? GetChartEndMs() : LastNoteMs() + DanCloseAfterLastNoteMs;
-                if (gameMs >= endAt) DanSongEnded();
+                if (gameMs >= endAt && !WaitDanOnline(gameMs, endAt)) DanSongEnded();
                 return;
             }
 
@@ -1106,15 +1122,16 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.Event("段位", $"{dan.Course.Title} {dan.SongIndex + 1}曲目おわり：" +
                                    $"良{tally.Great} 可{tally.Good} 不可{tally.Miss} 連打{tally.Roll} ゲージ{stats.Gauge:0.#}%");
 
-            if (dan.IsLastSong || dan.AlreadyFailed())
+            // みんなで段位は、だれかが不合格に決まっても、全員で最後まで遊ぶ
+            if (dan.IsLastSong || !IsOnline && dan.AlreadyFailed())
             {
                 // 最後：合否を出す（ここで魂ゲージの条件も決まる）
-                DanResultType result = dan.Overall();
+                DanResultType result = DanView!.Overall();
                 danEnd.Start(result);
                 if (result == DanResultType.Failed) chara.OnFailed();
                 bool passed = result is DanResultType.Red or DanResultType.Gold;
-                danCombo = !passed || dan.Total(DanExamType.Miss) > 0 ? null
-                    : dan.Total(DanExamType.Good) > 0 ? PlayResult.FullCombo : PlayResult.DondaFullCombo;
+                danCombo = !passed || DanView.Total(DanExamType.Miss) > 0 ? null
+                    : DanView.Total(DanExamType.Good) > 0 ? PlayResult.FullCombo : PlayResult.DondaFullCombo;
                 SoundConfig sound = ConfigManager.Sound;
                 endSounds[(int)(result == DanResultType.Failed ? PlayResult.Failed : PlayResult.Clear)]?
                     .Play((float)sound.GetFinalVolume(sound.SeVolume));
@@ -1131,6 +1148,7 @@ namespace TakeTaikoSimulator.Scenes
         private void OnDanSwap()
         {
             if (dan == null) return;
+            ArchiveBatonSong();
             double oldNow = nowMs;   // 前の曲の時計（ふすまが閉じている間も進んでいる）
             song?.Dispose();
             song = null;
@@ -1178,11 +1196,23 @@ namespace TakeTaikoSimulator.Scenes
             return (title, song.Subtitle);
         }
 
+        // オンライン：結果画面で、ほかの人のを見るのに使う
+        private List<ResultRival> ResultRivals() => online!.Rivals.Select(r => new ResultRival(r.No,
+            Plates != null && Plates.TryGetValue(r.No, out var plate) ? plate : new NamePlateConfig { Name = r.Name },
+            chart?.Courses.Find(c => (int)c.Type == r.CourseNo))).ToList();
+
         // 段位道場の最後：記録を残して、段位リザルトへ
         private void FinishDanSong()
         {
             if (dan == null) return;
             SyncDanLive();
+            if (IsOnline)
+            {
+                // みんなで段位は記録しない。結果を見たら、ルームの画面へ戻る
+                sentResult = true;
+                SceneManager.ChangeScene(new DanResultScene(DanView!) { Online = online, Mode = DanStyle.Dan, Mates = online == null ? null : ResultRivals() });
+                return;
+            }
             dan.SaveRecord();   // オート・途中でやめたときは、中で記録しない
             SceneManager.ChangeScene(new DanResultScene(dan));
         }
@@ -1272,6 +1302,7 @@ namespace TakeTaikoSimulator.Scenes
             // 診断OFFでも一致候補をキープする。Windows入力の監視に失敗した場合は
             // Raylibから取得した瞬間を入力時刻として使う。
             windowsInput.Drain(diagnostics.Enabled ? diagnostics : null, frameCount, gameMs);
+            UpdateBaton(dt, gameMs);
 
             // そのフレームまでに押されたキーをすべて取得。判定は下のキューで行う。
             int key = NextLocalKey();
@@ -1279,6 +1310,7 @@ namespace TakeTaikoSimulator.Scenes
             {
                 KeyboardKey pressed = (KeyboardKey)key;
                 if (localPlay && !localLeader && (pressed is KeyboardKey.F3 or KeyboardKey.F8 or KeyboardKey.F10) && IsFreeInPlay(pressed)) { }
+                else if (dan != null && IsOnline && pressed is KeyboardKey.F2 or KeyboardKey.F3) { }   // みんなで段位：ひとりだけやり直し・強制終了はできない
                 else if (dan != null && pressed == KeyboardKey.F3 && IsFreeInPlay(KeyboardKey.F3))
                 {
                     // 段位道場の F3 は「強制終了」（TaikøNauts と同じ）。デバッグ表示は段位のときは出せない
@@ -1468,7 +1500,7 @@ namespace TakeTaikoSimulator.Scenes
 
                 var hit = autoHits.Dequeue();
                 Note note = course.Notes[hit.Index];
-                if (IsBeforeTrainingStart(note)) continue; // 助走中の小節はオートでも叩かない
+                if (IsOutsideTraining(note)) continue; // 助走中の小節はオートでも叩かない
                 if (!branches.IsActive(note)) continue; // ほかの分岐の音符は叩かない
                 if (IsHittable(note))
                 {
@@ -1581,6 +1613,7 @@ namespace TakeTaikoSimulator.Scenes
                 {
                     double late = gameMs - course!.Notes[index].TimeMs;
                     if (late < 0 || WithinZone(late, BadRangeMs)) break; // まだ叩ける
+                    if (BatonOther(index)) { nextHittable++; continue; }   // バトンタッチ：ほかの人の番（判定は届く）
 
                     // ほかの分岐の音符は、見逃しにしないで飛ばす(無かったことにする)
                     if (branches.IsActive(course.Notes[index]))
@@ -1598,6 +1631,11 @@ namespace TakeTaikoSimulator.Scenes
         private void Hit(DrumPart part, KeyboardKey key, double gameMs)
         {
             bool don = KeyConfig.IsDon(part); // true なら面(ドン)、false なら縁(カッ)
+            if (BatonIdle(don, gameMs))
+            {
+                // バトンタッチ：ほかの人の番。音も鳴らさない（12/23 たけらい）
+                return;
+            }
             effects.OnDrumHit(part);          // ミニ太鼓とレーンの光(当たっても空振りでも)
             LogTap(part, gameMs);
             SoundConfig sound = ConfigManager.Sound;
@@ -1669,8 +1707,9 @@ namespace TakeTaikoSimulator.Scenes
             foreach (int index in rolls)
             {
                 Note note = course!.Notes[index];
-                if (IsBeforeTrainingStart(note)) continue; // 前の小節から続く連打・風船を除外
+                if (IsOutsideTraining(note)) continue; // 前の小節から続く連打・風船を除外
                 if (!branches.IsActive(note)) continue; // ほかの分岐の連打・風船
+                if (BatonOther(index)) continue;        // バトンタッチ：ほかの人の番
                 if (IsRollNote(note))
                 {
                     if (gameMs >= note.TimeMs && gameMs < note.EndTimeMs) return index;
@@ -1689,6 +1728,7 @@ namespace TakeTaikoSimulator.Scenes
             Note note = course!.Notes[index];
             rollHits[index]++;
             totalRollHits++;
+            if (BatonMine(index)) Baton?.SetRoll(batonBase + index, rollHits[index]);
 
             // 表示：扇が閉じていたら開き直す
             if (rollShowTimer <= 0f || shownRoll != index) rollOpenElapsed = 0f;
@@ -1761,6 +1801,7 @@ namespace TakeTaikoSimulator.Scenes
                 if (delta < 0 && !WithinZone(delta, BadRangeMs)) break; // ここから先は早すぎる(判定の幅に入っていない)
                 if (judges[index] != null) continue;                    // もう判定した
                 if (!branches.IsActive(note)) continue;                 // ほかの分岐の音符
+                if (BatonOther(index)) continue;                        // バトンタッチ：ほかの人の番
                 if (IsDonNote(note) != don) continue;                   // 色が違う
                 if (delta > 0 && !WithinZone(delta, BadRangeMs)) continue; // 過ぎすぎ(見逃しになる音符)
 
@@ -1820,6 +1861,11 @@ namespace TakeTaikoSimulator.Scenes
             stats.ApplyJudge(note, result, branches.GaugeBranch(note));
             branches.OnJudge(note, result);
             effects.SetCombo(combo);
+            if (judge == Judge.Bad || combo == 50 || (combo > 0 && combo % 100 == 0))
+            {
+                puchiReactionMs = nowMs;
+                puchiMiss = judge == Judge.Bad;
+            }
             chara.OnJudge(judge == Judge.Bad, combo, note.IsGoGo, stats.IsClear, stats.IsMax);
 
             // コンボの声(50・100…コンボになった瞬間。OpenTaiko と同じく、切れてからまた届けばまた鳴る)
@@ -1846,12 +1892,13 @@ namespace TakeTaikoSimulator.Scenes
         // 割れた風船も消す
         private bool IsHidden(int index)
         {
-            if (course != null && index < course.Notes.Count && IsBeforeTrainingStart(course.Notes[index])) return true;
+            if (course != null && index < course.Notes.Count && IsOutsideTraining(course.Notes[index])) return true;
             if (isTraining && trainingPaused && index < trainingHistory.Length && trainingHistory[index] != null) return false;
             if (course != null && index < course.Notes.Count && !branches.IsActive(course.Notes[index])) return true; // ほかの分岐
             if (isTraining && trainingPaused && IsHittable(course!.Notes[index])) return false;
             if (index < balloonPopped.Length && balloonPopped[index]) return true;
             if (IsInflating(index)) return true; // ふくらむ絵の方を出す
+            if (batonGone.Contains(index)) return !(index < judges.Length && judges[index] == Judge.Bad);   // バトンタッチ：ほかの人が叩いた
             return index < judges.Length && judges[index] is Judge.Good or Judge.Ok;
         }
 
@@ -1871,6 +1918,7 @@ namespace TakeTaikoSimulator.Scenes
         // Esc：ふつうの演奏・段位では、まず一時停止のメニューを開く（Scenes/Play/PlayPause.cs）
         public override void OnBack()
         {
+            if (isTraining && course != null) { TrainingBack(); return; }
             if (!IsOnline && HandlePauseBack()) return;
             // オンラインで始まったあとは、2秒以内にもう一度 Esc で退出（開始前はすぐ戻る）
             if (IsOnline && (online ?? Match) is { Started: true } && Environment.TickCount64 > escArmedUntil)
@@ -1889,7 +1937,7 @@ namespace TakeTaikoSimulator.Scenes
         private void QuitPlay()
         {
             StopSong(); // 念のため、すぐ止める
-            if (dan != null)
+            if (dan != null && !IsOnline)
             {
                 dan.Quit = true;
                 SceneManager.Simple(new DanSelectScene());
@@ -1939,7 +1987,7 @@ namespace TakeTaikoSimulator.Scenes
             // デバッグ記録：どこに何 ms かかったかを測る(PerfSection.Play〜)
             long t = DebugLog.Begin();
             // オンライン（ルームのみんなで演奏）：ほかの人の段（2〜4人）かカード（5人から）。PlayScene.Band.cs
-            int bandTotal = UpdateBand(viewMs);
+            int bandTotal = Baton != null || dan != null ? 0 : UpdateBand(viewMs);   // バトンタッチは、レーン1本のいつもの画面
             bool band = bandTotal > 0, bandLanes = bandTotal is >= 2 and <= BandLanes;
             float selfShift = BandSelfShift(bandTotal);   // 3人・4人は、自分の段が上に動く（どんちゃんは出さない）
             // システムのスキンのときは背景を描かない(背景のアニメは画像を先に持っているので)
@@ -1953,6 +2001,13 @@ namespace TakeTaikoSimulator.Scenes
             if (band) DrawBand(bandTotal, viewMs);
             if (localPlay) Screen.BeginScissorMode(localPlayer * 960, 270, 960, 540);
             if (selfShift == 0) chara.DrawNormal();   // どんちゃん（背景の上・レーンの下。足がレーンの枠に少し隠れる）
+            if (selfShift == 0)   // ぷちキャラ（どんちゃんのすぐ前。足した点数や連打の数字は、この前に出る。本家のスクショと同じ）
+            {
+                double age = nowMs - puchiReactionMs;
+                float reaction = age is >= 0 and < 320 ? MathF.Sin((float)age * MathF.PI / 320) : 0;
+                PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile,
+                    localPlay ? localPlayer : 0, "ensoGame", puchiBeat, puchiGoGo, puchiMiss ? -reaction : reaction);
+            }
             // 段位のときは、下半分を条件パネルにする(下の背景・ダンサーの上に描く)
             if (dan != null && danPanel != null)
             {
@@ -1975,7 +2030,7 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.End(PerfSection.PlayEffects, t);
 
             t = DebugLog.Begin();
-            hud.DrawGauge(stats, dan != null);   // 段位は「クリア」の字の代わりにボーダーの目印
+            hud.DrawGauge(danTeamStats ?? stats, dan != null);   // 段位は「クリア」の字の代わりにボーダーの目印
             DebugLog.End(PerfSection.PlayGauge, t);
 
             t = DebugLog.Begin();
@@ -1992,9 +2047,11 @@ namespace TakeTaikoSimulator.Scenes
 
             t = DebugLog.Begin();
             DrawBarLines(course, viewMs);
+            DrawBatonLines(viewMs);
             UpdateNoteFace(course, viewMs);
 
             DrawNotes(course, viewMs, ConfigManager.Game.Doron);
+            DrawBatonFlags(viewMs, gameMs);
 
             DrawTrainingReview(viewMs);
 
@@ -2057,18 +2114,20 @@ namespace TakeTaikoSimulator.Scenes
             }
             else if (dan == null && !isTraining && selfShift == 0)
                 SongCounter.DrawPlay(SongCounter.Number(LocalSession.SongsPlayed), genreName, genreColor, infoBarAge);
-            if (selfShift == 0) PuchiChara.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, "ensoGame");
-            NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, 0, 450 + selfShift, .96f);
+            if (Baton != null && batonPlan != null) DrawBatonPlate(batonPlan.OwnerAt(gameMs), 0, 450, .96f);   // バトンタッチ：今の担当
+            else NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, 0, 450 + selfShift, .96f);
+            DrawBatonBoard(gameMs);
             BeginBandShift(selfShift);
             branchLane.DrawPopup();  // 「レベルアップ／レベルダウン」
             Rlgl.PopMatrix();
             if (dan != null && danPanel != null)
             {
                 // 段位：良・可・不可・連打数は、ふつうと同じスコアボード（スキンの絵）に全部の曲の合計を出す。場所は左上
-                scoreboard.Set((int)dan.Total(DanExamType.Great), (int)dan.Total(DanExamType.Good),
-                    (int)dan.Total(DanExamType.Miss), (int)dan.Total(DanExamType.Roll));
+                scoreboard.Set((int)DanView!.Total(DanExamType.Great), (int)DanView.Total(DanExamType.Good),
+                    (int)DanView.Total(DanExamType.Miss), (int)DanView.Total(DanExamType.Roll));
                 scoreboard.Draw(PlayScoreboard.DanBoardX, PlayScoreboard.DanBoardY);
                 using (DanText()) danPanel.DrawTop();   // 段位専用：魂ゲージの上の「魂ゲージ ○%以上」の札
+                DrawDanMates();
             }
             else
             {
@@ -2098,8 +2157,8 @@ namespace TakeTaikoSimulator.Scenes
                 FontManager.Draw(diagnosticMessage, InfoX, InfoTop - 34, 22, Color.SkyBlue);
 
             // オートのときは記録を残さないので、始まってからしばらく、右上に帯で知らせる（TaikøNauts と同じ場所・同じ文）
-            //   ゲストのときも同じ（記録を残さない）
-            if ((autoPlay || SongHistory.IsGuest) && !isTraining && !localPlay)
+            //   ゲストのときも同じ（記録を残さない）。オンラインは、ルーム一覧に書いてあるので出さない（12/23）
+            if ((autoPlay || SongHistory.IsGuest) && !IsOnline && !isTraining && !localPlay)
                 InfoBar.Draw(selfShift == 0 ? InfoBar.PlayX : 20, selfShift == 0 ? InfoBar.PlayY : 12, InfoBar.NotSavedText, InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));
 
             if (online != null)
@@ -2108,11 +2167,11 @@ namespace TakeTaikoSimulator.Scenes
                 // レーンの下に出す（上だとコンボの巻物・連打の扇子と重なる。DuelBanner.PlayTop）
                 //   みんなの表示が下半分にあるときは、いつもの「今 ○位」は出さない（開始待ち・通信の知らせ・退出の確認だけ）
                 //   始まる前の「開始まで○秒」も出さない（12/22 たけらい「曲始まる前のカウントダウンいらん」）。通信の知らせは出す
-                bool quiet = online.Status == "接続中" || online.Status.StartsWith("開始まで") || band && online.Status.StartsWith("今 ");
+                bool quiet = online.Status == "接続中" || online.Status.StartsWith("開始まで") || (band || Baton != null || dan != null) && online.Status.StartsWith("今 ");
                 if (armed || !quiet)
                     DuelBanner.Draw(armed ? "もう一度 Esc で退出（対戦から抜けます）"
                     : online.Status + (online.Started ? "" : "　Esc 戻る"), DuelBanner.PlayTop);
-                if (!band) RivalPanel.Draw(online.Rivals);
+                if (!band && Baton == null && dan == null) RivalPanel.Draw(online.Rivals);
             }
             DrawPause();   // 一時停止のメニュー・再開のカウント（いちばん上に）
 
@@ -2164,7 +2223,7 @@ namespace TakeTaikoSimulator.Scenes
             foreach (int index in rolls)
             {
                 Note note = course!.Notes[index];
-                if (IsBeforeTrainingStart(note)) continue;
+                if (IsOutsideTraining(note)) continue;
                 if (!IsBalloonNote(note) || balloonPopped[index] || rollHits[index] == 0) continue;
                 if (gameMs >= note.TimeMs - BalloonEarlyMs && gameMs < note.EndTimeMs) return index;
             }
@@ -2504,7 +2563,7 @@ namespace TakeTaikoSimulator.Scenes
         private void UpdateNoteFace(Course course, double viewMs)
         {
             noteFace = 0;
-            if (combo < 10) return;
+            puchiBeat = 0;
             // 直前の小節線（分岐の外か、今の分岐のもの）
             BarLine? bar = null;
             for (int i = LastBarIndex(viewMs); i >= 0; i--)
@@ -2519,7 +2578,8 @@ namespace TakeTaikoSimulator.Scenes
             double beatMs = 60000.0 / bpm;
             double phase = ((viewMs - (bar?.TimeMs ?? 0)) / beatMs) % 1.0;
             if (phase < 0) phase += 1.0;
-            if (phase >= 0.5) noteFace = combo >= 100 ? 2 : 1;
+            puchiBeat = phase;
+            if (combo >= 10 && phase >= 0.5) noteFace = combo >= 100 ? 2 : 1;
         }
 
         // 絵を全部描いた後に文字を重ねる。画面にかかる文字の位置だけ、このフレーム内で再利用する。

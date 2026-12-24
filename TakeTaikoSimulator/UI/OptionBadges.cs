@@ -28,6 +28,9 @@ namespace TakeTaikoSimulator.UI
 
         private static GameConfig Cfg => ConfigManager.Game;
 
+        /// <summary>特訓だけのオート（P キー）。設定は変えないので、ここで札だけ合わせる。null なら設定どおり</summary>
+        public static bool? AutoOverride { get; set; }
+
         /// <summary>はやさ倍率 → Speed.png のコマ番号。1.0 以下や、どの段階でもないときは 0(＝出さない)</summary>
         private static int SpeedCell(float hiSpeed)
         {
@@ -65,7 +68,7 @@ namespace TakeTaikoSimulator.UI
             else if (cfg.Random == NoteRandom.Detarame) badges.Add(("Random.png", 2, "でた"));
 
             // オート演奏
-            if (cfg.AutoPlay) badges.Add(("Auto.png", 1, "AUTO"));
+            if (cfg == Cfg && AutoOverride is bool auto ? auto : cfg.AutoPlay) badges.Add(("Auto.png", 1, "AUTO"));
 
             // 演奏速度。PlaySpeed.png は 0.5〜0.9 / 空（1.0）/ 1.1〜1.5 / 2.0 の12コマ ＝ GameConfig.PlaySpeeds と同じ順
             int playCell = Array.FindIndex(GameConfig.PlaySpeeds, s => Math.Abs(s - cfg.PlaySpeed) < 0.001f);

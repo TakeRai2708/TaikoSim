@@ -6,6 +6,8 @@ namespace TakeTaikoSimulator.Configs;
 public sealed class FastOptions
 {
     public bool SkipTransitions { get; set; } = true;
+    // 「ランダムにえらぶ」を、ドンで止める（そのとき見えていた曲に決まる。12/23）
+    public bool RandomStop { get; set; } = true;
     public bool Retry { get; set; } = true;
     public KeyboardKey RetryKey { get; set; } = KeyboardKey.F2;
     public bool QuickBoot { get; set; }

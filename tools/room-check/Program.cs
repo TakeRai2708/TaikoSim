@@ -148,7 +148,15 @@ foreach (var (label, Client) in transports)
 
         var playHost = new RoomMatch(host, match, () => new OnlineScene());
         var playA = new RoomMatch(a, match, () => new OnlineScene());
-        Check(!playHost.Started);
+        // 全員の読み込みが終わるまでは始まらない（12/23）。最後の人が終わったら、その人の残りに合わせて、全員が同じ時刻に始まる
+        await Denied(b.Loaded(match, 0), HttpStatusCode.NotFound);
+        await Denied(a.Loaded(match, -1), HttpStatusCode.BadRequest);
+        playHost.Loaded(300);
+        await Task.Delay(1500);
+        Check(!playHost.Started && !playA.Started && double.IsPositiveInfinity(playHost.OpensInMs) && playHost.Status == "ほかの人を待っています");
+        playA.Loaded(1500);
+        await Until(() => !double.IsPositiveInfinity(playHost.OpensInMs) && !double.IsPositiveInfinity(playA.OpensInMs), "open time");
+        Check(Math.Abs(playHost.OpensInMs - playA.OpensInMs) < 100 && playA.OpensInMs is > 700 and <= 1550);
         await Until(() => playHost.Started && playA.Started, "start");
         playHost.Report(new MatchStats(1000, 50, 10, 9, 1, 0));
         playA.Report(new MatchStats(2000, 60, 20, 18, 2, 0), new MatchDetail(7, 5, [4, 9, 14]) { MaxCombo = 25, TapCount = 30, Taps = [401, 406] });
@@ -173,6 +181,8 @@ foreach (var (label, Client) in transports)
         await host.Go(second);
         var stay = new RoomMatch(host, second, () => new OnlineScene());
         var quit = new RoomMatch(a, second, () => new OnlineScene());
+        stay.Loaded(0);
+        quit.Loaded(0);
         await Until(() => stay.Started && quit.Started, "second start");
         quit.Leave();
         await Until(() => stay.Rivals.Count == 1 && stay.Rivals[0].Dropped, "dropped");
@@ -180,11 +190,28 @@ foreach (var (label, Client) in transports)
         await Until(() => stay.Status.StartsWith("1位（2人中）"), "finish after drop");
         stay.Close();
 
+        // 読み込みの途中で抜けた人は待たない
+        string early = await host.StartMatch(digest);
+        await host.Ready(early, 3, "ホスト");
+        await a.Ready(early, 3, "エー");
+        await host.Go(early);
+        var alone = new RoomMatch(host, early, () => new OnlineScene());
+        var gone = new RoomMatch(a, early, () => new OnlineScene());
+        alone.Loaded(0);
+        await Task.Delay(500);
+        Check(!alone.Started);
+        gone.Leave();
+        await Until(() => alone.Started, "start without the one who left");
+        alone.Finish(default);
+        await Until(() => alone.Status.StartsWith("1位"), "finish alone");
+        alone.Close();
+
         // ホストが解散したら、演奏中の人には「ルームが終わりました」と出る
         string third = await host.StartMatch(digest);
         await a.Ready(third, 3, "エー");
         await host.Go(third);
         var orphan = new RoomMatch(a, third, () => new OnlineScene());
+        orphan.Loaded(0);
         await Until(() => orphan.Started, "third start");
         await host.Leave();
         await Until(() => orphan.Status.Contains("ルームが終わりました"), "host left");
@@ -314,7 +341,8 @@ foreach (var (label, Client) in transports)
         await host.Go(match);
         runner.Start();
         var play = new RoomMatch(host, match, () => new OnlineScene());
-        await Until(() => play.Started, "auto start");
+        play.Loaded(0);   // もう1人（エー）は読み込みの連絡も報告もしないので、8秒で「切断」になってから始まる
+        await Until(() => play.Started, "auto start", 15);
         // 演奏画面の時計は開始の3秒後に譜面の 0 ms になる。そのあと AUTO の点数が届く
         await Until(() => play.Rivals.Any(r => r.Name == "AUTO（上級者）" && r.Stats.Score == 3000 && r.Done), "auto score", 15);
         var auto = play.Rivals.First(r => r.Name == "AUTO（上級者）");
@@ -398,8 +426,6 @@ foreach (var (label, Client) in transports)
     Console.WriteLine("PASS: packet framing, host on player PC, join code, 3MB transfer, host gone");
 }
 
-// 仮のネットワークでも、ホストの役目を止めたら答えは返らない（ホストの PC がゲームを閉じたとき）
-packetHost.Stop();
 
 // ===== 12/22：席の AUTO（曲が終わっても残る・満員なら席をゆずる）・準備をやめる・人が全員やめたら終わり =====
 static async Task SeatAutos(string label, Func<RoomClient> make)
@@ -454,3 +480,110 @@ static async Task SeatAutos(string label, Func<RoomClient> make)
     await host.Leave();
     Console.WriteLine($"PASS: {label} seat autos: stay, give way, cancel, all humans quit");
 }
+
+// ===== バトンタッチ演奏（12/22）：遊び方・難易度をそろえる・全員に同じ判定が届く・抜けた人 =====
+foreach (var (label, make) in transports)
+{
+    var host = make();
+    var a = make();
+    var b = make();
+    await host.Enter(true, "バトン", "public", "");
+    await a.Enter(false, host.Id, "", "");
+    await b.Enter(false, host.Id, "", "");
+    Check((await host.Status()).Contains("\nS\tband 8 1 0\n"));
+    var style = new PlayStyle(true, 7, 0, true);
+    await Denied(a.Style(style), HttpStatusCode.BadRequest);      // 選曲担当でもホストでもない
+    foreach (var wrong in new[] { style with { Bars = 0 }, style with { Bars = 65 }, style with { Order = 3 } })
+        await Denied(host.Style(wrong), HttpStatusCode.BadRequest);
+    await host.Pick(2);
+    await a.Style(style);                                           // 選曲担当は変えられる
+    Check((await b.Status()).Contains("\nS\tbaton 7 0 1\n"));
+    Check((await b.List()).Contains($"{host.Id} 3 8 3 バトン"));      // 一覧でも、バトンタッチの部屋と分かる
+    await host.Pick(1);
+
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        string tja = Path.Combine(root.FullName, "baton.tja");
+        File.WriteAllText(tja, "TITLE:Baton\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
+        File.WriteAllBytes(Path.Combine(root.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
+        await host.Upload(SharedSong.Pack(tja, "テスト"));
+        string digest = (await host.Status()).Split('\n')[1];
+        int seat = await host.AddAuto(0, "AUTO（上級者）");
+        string match = await host.StartMatch(digest);
+
+        // 難易度は、選曲担当が決めたものだけ。担当が選び直したら、準備OKは取り消し
+        await Denied(a.Ready(match, 3, "Ａ"), HttpStatusCode.BadRequest);
+        await host.Ready(match, 2, "ホスト");
+        await Denied(a.Ready(match, 3, "Ａ"), HttpStatusCode.BadRequest);
+        await a.Ready(match, 2, "Ａ");
+        await a.Ok(match, true);
+        await host.Ready(match, 3, "ホスト");
+        await Denied(b.Ready(match, 2, "Ｂ"), HttpStatusCode.BadRequest);
+        await b.Ready(match, 3, "Ｂ");
+        await Denied(host.AddBot(match, 2, seat), HttpStatusCode.BadRequest);
+        string bot = await host.AddBot(match, 3, seat);
+        await host.Ok(match, true);
+        await b.Ok(match, true);
+        Check((await host.Status()).Split('\n')[3].StartsWith($"{match} gathering"));
+        await a.Ok(match, true);
+        Check((await host.Status()).Split('\n')[3].StartsWith($"{match} playing"));
+
+        // 500個ずつ、同時に・何回にも分けて送る。最後は、だれのところにも同じ並びで全部届く
+        var links = new[] { new BatonLink(), new BatonLink(), new BatonLink() };
+        var people = new[] { host, a, b };
+        var auto = new BatonLink(bot, receive: false);
+        for (int i = 0; i < 500; i++)
+        {
+            for (int p = 0; p < 3; p++) links[p].AddHit((i * 4 + p) * 4 + 1 + i % 3);
+            auto.AddHit((i * 4 + 3) * 4 + 1);
+        }
+        links[0].SetRoll(9000, 5);
+        links[0].SetRoll(9000, 12);
+        links[2].SetRoll(9001, 3);
+        await Denied(a.SyncBaton(match, new BatonLink(bot)), HttpStatusCode.NotFound);   // AUTO の分を送れるのはホストだけ
+        for (int turn = 0; turn < 6; turn++)
+            await Task.WhenAll(people.Select((c, p) => c.SyncBaton(match, links[p])).Append(host.SyncBaton(match, auto)));
+        Check(links.All(l => l.Settled) && auto.Settled);
+        Check(links[0].Rule is { Bars: 7, Drops.Length: 0 } rule && rule.Order.SequenceEqual([1, 2, 3, seat]) && links.All(l => rule.Same(l.Rule)));
+        static List<int> Take(BatonLink link) { var list = new List<int>(); while (link.TryTake(out int hit)) list.Add(hit); return list; }
+        var got = links.Select(Take).ToArray();
+        Check(got[0].Count == 2000 && got[0].Select(h => h / 4).Distinct().Count() == 2000 && got.All(g => g.SequenceEqual(got[0])));
+        Check(links.All(l => l.Rolls.Count == 2 && l.Rolls[9000] == 12 && l.Rolls[9001] == 3));
+
+        // 同じ要求がもう一度届いても（返事だけが消えて送り直したとき）、2回は数えない
+        var again = new BatonLink();
+        for (int i = 0; i < 10; i++) again.AddHit(i * 4 * 4 + 1);
+        await host.SyncBaton(match, again);
+        await host.SyncBaton(match, links[0]);
+        Check(Take(links[0]).Count == 0);
+
+        // 途中で抜けたら、全員に同じ「抜けた人」が届く
+        await b.Drop(match);
+        await host.SyncBaton(match, links[0]);
+        await a.SyncBaton(match, links[1]);
+        Check(links[0].Rule!.Drops is [{ No: 3 }] && links[0].Rule!.Same(links[1].Rule));
+        await Denied(host.Style(PlayStyle.Default), HttpStatusCode.Conflict);   // 演奏中は変えられない
+        await host.Drop(match);
+        await a.Drop(match);
+
+        // ランダム：全員が1回ずつ／完全ランダム：長い列で、いる人だけ
+        foreach (int order in new[] { 1, 2 })
+        {
+            await host.Style(style with { Order = order });
+            match = await host.StartMatch(digest);
+            foreach (var c in people) await c.Ready(match, 3, "だれか");
+            foreach (var c in people) await c.Ok(match, true);
+            var link = new BatonLink();
+            await host.SyncBaton(match, link);
+            int[] list = link.Rule!.Order;
+            Check(list.Distinct().Order().SequenceEqual([1, 2, 3]) && list.Length == (order == 1 ? 3 : 240));
+            foreach (var c in people) await c.Drop(match);
+        }
+    }
+    finally { root.Delete(true); }
+    await host.Leave();
+    Console.WriteLine($"PASS: {label} baton: style, same course, same hits for everyone, resend, drop, order");
+}
+await DanChecks.Run(transports);
+packetHost.Stop();

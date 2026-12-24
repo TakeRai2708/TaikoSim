@@ -726,6 +726,8 @@ namespace TakeTaikoSimulator.Overlays
             SubHeader("ドパガキ仕様の詳細設定");
             f.SkipTransitions = CheckboxRow("移行アニメーション省略", f.SkipTransitions);
             NoteRow("画面切り替えの演出を飛ばします。演奏中の動きはそのままです。");
+            f.RandomStop = CheckboxRow("ランダム選曲をドンで止める", f.RandomStop);
+            NoteRow("止めたときに見えていた曲に決まります。OFF で移行アニメーション省略が ON なら、回さずに決まります。");
             f.Retry = CheckboxRow("即リトライ", f.Retry);
             NoteRow("1人演奏のリザルトから同じ曲・難易度でやり直します。");
             if (f.Retry) FastKeyRow(f, false);
@@ -1263,6 +1265,12 @@ namespace TakeTaikoSimulator.Overlays
             HelpTip("音符の見た目だけずらします（判定は変わりません）");
 
             HelpTip("どちらもマイナスで早く、プラスで遅くなります");
+
+            // ミニ太鼓の光の重なり（演奏中に F1 で変えると、すぐ変わる）
+            cursorY += 10;
+            SubHeader("ミニ太鼓");
+            game.MiniTaikoKaOnTop = DropdownRow("miniTaikoOrder", "光の重なり", new[] { "ドンが上", "カッが上" }, game.MiniTaikoKaOnTop ? 1 : 0) == 1;
+            HelpTip("ドンとカッを一緒に叩いたとき、どちらの光を手前に出すか");
 
             // ----- オート演奏の精度(前は選曲画面の演奏オプションにあった) -----
             cursorY += 10;

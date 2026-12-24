@@ -15,5 +15,11 @@
     <Compile Include="../../TakeTaikoSimulator/Online/RoomMatch.cs" />
     <Compile Include="../../TakeTaikoSimulator/Online/PacketTransport.cs" />
     <Compile Include="../../TakeTaikoSimulator/Online/BotRunner.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/BatonLink.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/SharedDan.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Charts/Dan.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Charts/DanJson.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Online/DanTeam.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Charts/DanPlay.cs" />
   </ItemGroup>
 </Project>
