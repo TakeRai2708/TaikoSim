@@ -63,15 +63,21 @@ public partial class PlayScene
         };
         for (int i = 0; i < rows.Length; i++)
         {
-            Rectangle plate = new(26, 722 + i * 72, LaneX - 54, 60);
+            Rectangle plate = new(26, 728 + i * 82, LaneX - 54, 64);
             SmoothShapes.Rectangle(plate, 30, Gui.BoxColor);
             SmoothShapes.Border(plate, 30, 2, Gui.BorderColor);
+            if (i == 1)
+            {
+                // 可の行：左に早い可（−可）、真ん中に可、右に遅い可（+可）（12/24 たけらい「いつも通り表示させよう」）
+                TrainingText($"−可 {trainingEarlyOk}", plate.X + 24, plate.Y + 15, 27, Gui.SakuraColor, 118);
+                Gui.DrawCentered($"可 {okCount}  {TrainingPercent(okCount, total)}", new Rectangle(plate.X + 142, plate.Y, plate.Width - 284, plate.Height), 27, Gui.TextColor);
+                TrainingText($"+可 {trainingLateOk}", plate.X + plate.Width - 24, plate.Y + 15, 27, new Color(255, 168, 130, 255), 118, right: true);
+                continue;
+            }
             TrainingText(rows[i].Label, plate.X + 28, plate.Y + 12, 32, rows[i].Color);
             TrainingText(rows[i].Count.ToString(), plate.X + 278, plate.Y + 10, 36, Gui.TextColor, 130, right: true);
             if (i < 3) TrainingText(TrainingPercent(rows[i].Count, total), plate.X + plate.Width - 28, plate.Y + 14, 30, Gui.SubTextColor, 100, right: true);
         }
-        TrainingText($"早い可 {trainingEarlyOk}", 54, 1020, 26, Gui.SakuraColor, 190);
-        TrainingText($"遅い可 {trainingLateOk}", LaneX - 54, 1020, 26, new Color(255, 168, 130, 255), 190, right: true);
     }
 
     private void DrawTrainingProgress()
