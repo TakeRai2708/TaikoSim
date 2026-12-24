@@ -20,6 +20,47 @@ packetHost.Start();
     after.Stop();
     Console.WriteLine("PASS: packet host survives broken requests");
 }
+// 12/24：知らない人が途中までの要求をたくさん送っても、ほかの人は答えをもらえる・入れる・曲を配れる
+{
+    var net = new FakeNetwork();
+    var service = new RoomHostService(new RoomCore(), net.Join("host"));
+    service.Start();
+    var owner = new PacketRoomTransport(net.Join("owner"), "host");
+    string[] made = System.Text.Encoding.UTF8.GetString(await owner.Send("create", "守りの部屋", "public", "")).Split('\n');
+    for (int who = 0; who < 40; who++)
+    {
+        var stranger = net.Join($"stranger{who}");
+        for (uint i = 0; i < 64; i++) stranger.Send("host", PacketFraming.Split(PacketFraming.Request, i, new byte[who % 2 == 0 ? 3000 : 500_000]).First());
+    }
+    var visitor = new PacketRoomTransport(net.Join("visitor"), "host");
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    await visitor.Send("list", "", "", "");
+    await owner.Send("status", made[0], made[1], int.MaxValue.ToString());
+    try { await owner.Upload(made[0], made[1], "", new byte[200_000]); }
+    catch (HttpRequestException e) when (e.StatusCode != null) { }   // 中身は曲ではないので断られてよい。答えが返ればよい
+    Check(watch.ElapsedMilliseconds < 4000);
+    owner.Stop(); visitor.Stop(); service.Stop();
+
+    // 同じパケットを送り続けても、時間切れは延びない
+    byte[] half = PacketFraming.Split(PacketFraming.Request, 1, new byte[3000]).First();
+    var waiting = new PacketFraming.Assembly(3);
+    waiting.Add(0, half);
+    long last = waiting.Last;
+    await Task.Delay(60);
+    waiting.Add(0, half);
+    Check(waiting.Last == last);
+
+    // EOS のホスト：ほかの人は、この PC の中に新しいルームを作れない
+    var guarded = new RoomHostService(new RoomCore(), net.Join("guarded"), guest: true);
+    guarded.Start();
+    var guest = new PacketRoomTransport(net.Join("guest"), "guarded");
+    bool refused = false;
+    try { await guest.Send("create", "勝手な部屋", "public", ""); }
+    catch (HttpRequestException e) { refused = e.StatusCode == System.Net.HttpStatusCode.BadRequest; }
+    Check(refused && (await guest.Send("list", "", "", "")).Length == 0);
+    guest.Stop(); guarded.Stop();
+    Console.WriteLine("PASS: strangers cannot block the host or make rooms in it");
+}
 int peers = 0;
 var transports = new (string Label, Func<RoomClient> Make)[]
 {

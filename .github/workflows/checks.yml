@@ -1,0 +1,25 @@
+# PR と master への push のたびに、コンパイルとテスト13本を流す（12/24 たけらい「自動でやるか」）
+#   中身は tools/run-checks.sh。EOS の部分・Windows の画面と音・AOT は、ここでは確かめられない
+name: テスト
+on:
+  pull_request:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    name: コンパイルとテスト
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: bash tools/run-checks.sh

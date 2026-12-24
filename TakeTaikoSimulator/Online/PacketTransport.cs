@@ -71,8 +71,8 @@ internal static class PacketFraming
         // 全部そろったら、つないだバイト列を返す
         public byte[]? Add(int index, byte[] packet)
         {
+            if (parts[index] != null) return null;   // 同じものを送り続けても、時間切れは延びない（12/24）
             Last = Environment.TickCount64;
-            if (parts[index] != null) return null;
             var part = packet.AsSpan(HeaderSize).ToArray();
             // 最後以外は、ちょうど PartSize のはず
             if (index < parts.Length - 1 && part.Length != PartSize) throw new InvalidDataException();
@@ -126,11 +126,17 @@ internal static class PacketFraming
 
 // ホストの PC：届いた要求を RoomCore で処理して、答えを返す（12/16 B）
 //   Pump を何度も呼ぶ（Start で裏のタスクにまかせてもよい）。組み立て途中のものは、時間切れ・合計の上限で捨てる
-internal sealed class RoomHostService(RoomCore core, IPacketChannel channel)
+//   guest：ほかの人が、この PC の中に新しくルームを作るのを断る（EOS のホスト。作れると、公開ルームの一覧の行も乱される。12/24）
+internal sealed class RoomHostService(RoomCore core, IPacketChannel channel, bool guest = false)
 {
     const long PartialTimeoutMs = 60000;
     const long PartialTotalLimit = 2L * PacketFraming.MessageLimit;
-    const int PartialCountLimit = 64;
+    // 組み立て途中の数：全体・1人・ルームに入っていない人の合計（12/24：上限が全員で1つだと、知らない人が
+    //   途中までの要求を64個送るだけで、ほかの人の要求が全部捨てられた）
+    const int PartialCountLimit = 64, PeerLimit = 4, StrangerLimit = 24;
+    // ルームに入っていない人の要求の大きさ（入るときに要る分だけ。曲は入ってから配る）
+    const int StrangerParts = 8;
+    readonly HashSet<string> joined = new();   // この PC のルームに入ったことがある人
     readonly Dictionary<(string Peer, uint Id), PacketFraming.Assembly> partial = new();
     volatile bool stopped;
     int dropped;   // 捨てた要求の数（ログは最初の5つだけ）
@@ -174,8 +180,8 @@ internal sealed class RoomHostService(RoomCore core, IPacketChannel channel)
         var key = (peer, id);
         if (!partial.TryGetValue(key, out var assembly))
         {
-            // 組み立て中が多すぎる（大量に送りつけられたとき）
-            if (partial.Count >= PartialCountLimit || partial.Values.Sum(a => (long)a.Size) > PartialTotalLimit) return;
+            // 組み立て中が多すぎる（大量に送りつけられたとき）。1つで足りる要求は、ためないので数えない
+            if (count > 1 && Full(peer, count)) return;
             partial[key] = assembly = new PacketFraming.Assembly(count);
         }
         byte[]? message;
@@ -184,16 +190,30 @@ internal sealed class RoomHostService(RoomCore core, IPacketChannel channel)
         catch (IndexOutOfRangeException) { partial.Remove(key); return; }
         if (message == null) return;
         partial.Remove(key);
-        RoomCore.Reply reply = Handle(message);
+        RoomCore.Reply reply = Handle(peer, message);
         foreach (var part in PacketFraming.Split(PacketFraming.Response, id, PacketFraming.EncodeReply(reply)))
             channel.Send(peer, part);
     }
 
-    RoomCore.Reply Handle(byte[] message)
+    bool Full(string peer, int count)
+    {
+        if (partial.Keys.Count(k => k.Peer == peer) >= PeerLimit) return true;
+        if (!joined.Contains(peer)) return count > StrangerParts || partial.Keys.Count(k => !joined.Contains(k.Peer)) >= StrangerLimit;
+        return partial.Count >= PartialCountLimit || partial.Values.Sum(a => (long)a.Size) > PartialTotalLimit;
+    }
+
+    RoomCore.Reply Handle(string peer, byte[] message)
     {
         using var reader = new BinaryReader(new MemoryStream(message), Encoding.UTF8);
         byte type = reader.ReadByte();
-        if (type == 0) return core.Handle(reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString());
+        if (type == 0)
+        {
+            string op = reader.ReadString();
+            if (guest && op == "create") return RoomCore.Reply.BadRequest;
+            RoomCore.Reply reply = core.Handle(op, reader.ReadString(), reader.ReadString(), reader.ReadString());
+            if (op is "create" or "join" && reply.Status == 200) joined.Add(peer);
+            return reply;
+        }
         if (type != 1) return RoomCore.Reply.BadRequest;
         string id = reader.ReadString(), host = reader.ReadString(), info = reader.ReadString();
         int length = reader.ReadInt32();
@@ -407,7 +427,7 @@ internal sealed class PacketRoomConnector(IPacketChannel channel, IRoomBoard? bo
     {
         StopAll();
         var core = new RoomCore();
-        hosting = new RoomHostService(core, channel);
+        hosting = new RoomHostService(core, channel, guest: true);
         hosting.Start();
         board?.Host(() => System.Text.Encoding.UTF8.GetString(core.Handle("list", "", "", "").Body));
         return new RoomClient(new LocalRoomTransport(core));

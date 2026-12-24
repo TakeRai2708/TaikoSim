@@ -76,17 +76,29 @@ foreach (double rate in new[] { 0.5, 0.7, 1.0 })
     var scheduler = new DrumInputScheduler();
     var results = new List<ScheduledDrumHit>();
     var input = new DrumInputEvent(DrumPart.LeftDon, KeyboardKey.D, 0, 0, null);
-    scheduler.Enqueue(input, InputTimingMode.HighPrecision, true, rate);
-    scheduler.Enqueue(input, InputTimingMode.HighPrecision, true, rate);
+    // 枠（実時間で16.67ms）に入りきらない打は捨てる。枠が空いたら、押した時刻のまま判定する（待たせない）
+    bool Press(double realMs) => scheduler.Enqueue(input with { EventGameMs = realMs * rate }, InputTimingMode.HighPrecision, true, rate);
+    Check(Press(0) && !Press(0) && !Press(16) && Press(17) && !Press(30) && Press(34), "60打制限：入りきらない打を捨てる");
     scheduler.ProcessReady(100, results.Add);
-    Check(results.Count == 2, "打鍵を落とさない");
-    Near((results[1].JudgeGameMs - results[0].JudgeGameMs) / rate, 1000.0 / 60, "60打制限の実時間");
+    Check(results.Select(r => Math.Round(r.JudgeGameMs / rate, 6)).SequenceEqual([0.0, 17, 34]), "60打制限：残した打は遅れない");
+    results.Clear();
+    // 4キー一緒の連打（毎秒17ストローク・5秒）：1ストローク1打、叩き終わったあとに残らない
+    int kept = 0;
+    for (int stroke = 1; stroke <= 85; stroke++) for (int k = 0; k < 4; k++) if (Press(1000 + stroke * 1000 / 17.0 + k * 3)) kept++;
+    scheduler.ProcessReady((1000 + 85 * 1000 / 17.0 + 9) * rate, results.Add);
+    Check(kept == 85 && results.Count == 85 && scheduler.PendingCount == 0, "60打制限：4キーの連打がたまらない");
+    // 制限なしなら、同時押しも全部通る
+    scheduler.Reset(); results.Clear();
+    for (int k = 0; k < 4; k++) scheduler.Enqueue(input, InputTimingMode.HighPrecision, false, rate);
+    scheduler.ProcessReady(0, results.Add);
+    Check(results.Count == 4, "制限なし：打鍵を落とさない");
     scheduler.Reset(); results.Clear();
     scheduler.Enqueue(input with { EventGameMs = 1 }, InputTimingMode.Compatible60Hz, false, rate);
     scheduler.ProcessReady(0, results.Add);
     Check(results.Count == 0, "入力の予定時刻より前は判定しない");
     scheduler.ProcessReady(100, results.Add);
     Near(results[0].JudgeGameMs, 1000.0 / 60 * rate, "60Hz互換の譜面時刻");
+    scheduler.Reset();
     scheduler.Enqueue(input, InputTimingMode.HighPrecision, true, rate);
     scheduler.Reset();
     Check(scheduler.PendingCount == 0, "一時停止時に待機打鍵を消せる");
