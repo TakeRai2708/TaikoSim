@@ -72,6 +72,8 @@
 		<None Update="HitSounds\**\*">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
+		<!-- A-Style・R-Style に無い音（ランダム選曲）。自作。元のスキンの音は入れない -->
+		<None Update="Assets\SkinSounds\**\*" CopyToOutputDirectory="PreserveNewest" />
 		<None Update="Assets\Fonts\NotoSansJP-Regular.ttf">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>

@@ -371,6 +371,7 @@ namespace TakeTaikoSimulator.Scenes
         public override void Exit()
         {
             chara.Dispose();
+            MenuSounds.RandomRollStop();
             MenuVoice.StopLoop();
             MenuVoice.CancelPending();
             preview.Dispose();
@@ -396,6 +397,7 @@ namespace TakeTaikoSimulator.Scenes
             List<SongCategory> categories = SongList.Categories;
             bool changed = !ReferenceEquals(categories, builtFor);
             builtFor = categories;
+            if (roll != null) MenuSounds.RandomRollStop();
             roll = null;   // ランダムで回っている途中に一覧が変わったら、やめる
 
             byKey.Clear();
@@ -1115,7 +1117,7 @@ namespace TakeTaikoSimulator.Scenes
             if (danPick) { danPick = false; MenuSounds.Cancel(); return; }
             if (returnTime >= 0f) return;
             if (flipTime >= 0f) return; // ジャンルがめくれている途中は戻れない(途中で止めると一覧がおかしくなる)
-            if (roll is { Committed: false } && !options.IsOpen) { roll = null; MenuSounds.Cancel(); return; }   // ランダムをやめて「ランダムにえらぶ」へ戻る
+            if (roll is { Committed: false } && !options.IsOpen) { roll = null; MenuSounds.RandomRollStop(); MenuSounds.Cancel(); return; }   // ランダムをやめて「ランダムにえらぶ」へ戻る
             if (searchFocused)
             {
                 if (Gui.IsPopupOpen) { Gui.ClosePopup(); return; }

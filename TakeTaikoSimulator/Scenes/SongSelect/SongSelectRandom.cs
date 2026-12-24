@@ -16,6 +16,9 @@ namespace TakeTaikoSimulator.Scenes
     //   録画はそこで終わっていた。止まったあと 0.5秒見せて、そのまま難易度へ進む（たけらい「A」）
     //   音（12/24 たけらい「A」。録画は無音だったので、本家の音は分からない）：曲が変わるたびに小さいカッ
     //   （スキンに Sound/SongSelect/Random.ogg があればその音）、決まった瞬間にドン
+    //   スキンに RandomRoll.ogg があれば、カッの代わりに、回り始めから決まるまで続く1本の音。RandomStop.ogg は、決まった瞬間のドンに重ねる
+    //   （シンプルスキンに自作の音。A-Style・R-Style には無いので、自作の音を本体の Assets/SkinSounds に入れてある）
+    //   12/24 ドンフェスの録画で間隔だけ測った：1/15秒ごと・約1.66秒後に決まった音。今の時間割と同じ
     //   Esc でやめる。ふだんは、ドンを押しても最後まで回る
     //   ドパガキ仕様（12/23 たけらい「それはドパガキ仕様に入れて」。オンラインでは無効）：
     //     「ランダム選曲をドンで止める」ON：ドンを押したとき見えていた曲に決まる。移行アニメーション省略も ON なら、止まったらすぐ難易度へ
@@ -62,6 +65,7 @@ namespace TakeTaikoSimulator.Scenes
                 shown.Add(next);
             }
             roll = new Roll { Items = CurrentList.ToList(), Position = CurrentPos, Songs = shown, Final = final, Commit = commit };
+            MenuSounds.RandomRollStart();
             list.OpenNow();
         }
 
@@ -82,12 +86,13 @@ namespace TakeTaikoSimulator.Scenes
             if (don && CanStopRoll && !roll.Settled && roll.SinceDon >= RollDebounce)   // 回し始めたドンの2打目（両手で叩いたとき）では止めない
             {
                 roll.Final = roll.Shown ?? roll.Final;   // 見えていた曲に決める
+                MenuSounds.RandomRollStop();
                 roll.Time = RollEnd;
             }
             if (roll.Step != roll.HeardStep)
             {
                 roll.HeardStep = roll.Step;
-                if (roll.Settled) MenuSounds.Don();
+                if (roll.Settled) MenuSounds.RandomDecided();
                 else MenuSounds.RandomTick();
             }
             if (roll.Time < RollEnd + (SceneManager.SkipTransitions ? 0f : RollHold)) return true;
