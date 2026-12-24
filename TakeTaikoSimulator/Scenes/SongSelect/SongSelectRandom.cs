@@ -14,6 +14,8 @@ namespace TakeTaikoSimulator.Scenes
     //   ・0.07秒後から曲が出て、ほぼ 1/15秒ごとに変わる。約24曲（1.6秒）で止まり、板がその曲のジャンルの色になる
     //   ・まわりの板は動かない
     //   録画はそこで終わっていた。止まったあと 0.5秒見せて、そのまま難易度へ進む（たけらい「A」）
+    //   音（12/24 たけらい「A」。録画は無音だったので、本家の音は分からない）：曲が変わるたびに小さいカッ
+    //   （スキンに Sound/SongSelect/Random.ogg があればその音）、決まった瞬間にドン
     //   Esc でやめる。ふだんは、ドンを押しても最後まで回る
     //   ドパガキ仕様（12/23 たけらい「それはドパガキ仕様に入れて」。オンラインでは無効）：
     //     「ランダム選曲をドンで止める」ON：ドンを押したとき見えていた曲に決まる。移行アニメーション省略も ON なら、止まったらすぐ難易度へ
@@ -36,9 +38,12 @@ namespace TakeTaikoSimulator.Scenes
             public float AfterCommit, SinceDon;   // SinceDon：回し始めてからの秒数
 
             public bool Settled => Time >= RollEnd;
+            // 何曲目を出しているか（まだなら -1、決まったら RollCount）
+            public int Step => Settled ? RollCount : Time < RollFirst ? -1 : Math.Clamp((int)((Time - RollFirst) / RollStep), 0, RollCount - 1);
+            public int HeardStep = -1;            // 音を鳴らしたところ
             // いま板に出す曲（まだなら null ＝「ランダムにえらぶ」のまま）
             public Item? Shown => Settled ? Final
-                : Time < RollFirst ? null : Songs[Math.Clamp((int)((Time - RollFirst) / RollStep), 0, Songs.Count - 1)];
+                : Step < 0 ? null : Songs[Step];
         }
 
         private Roll? roll;
@@ -78,7 +83,12 @@ namespace TakeTaikoSimulator.Scenes
             {
                 roll.Final = roll.Shown ?? roll.Final;   // 見えていた曲に決める
                 roll.Time = RollEnd;
-                MenuSounds.Don();
+            }
+            if (roll.Step != roll.HeardStep)
+            {
+                roll.HeardStep = roll.Step;
+                if (roll.Settled) MenuSounds.Don();
+                else MenuSounds.RandomTick();
             }
             if (roll.Time < RollEnd + (SceneManager.SkipTransitions ? 0f : RollHold)) return true;
             roll.Committed = true;
