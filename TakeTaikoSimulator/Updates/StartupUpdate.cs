@@ -44,6 +44,12 @@ internal static class StartupUpdate
             CheckBoxLabel = "上書きせず、ダウンロードフォルダーに保存する"
         }.Show();
         UpdateDialog.Notice("スキンを保存しました", @"C:\Users\you\Downloads\TaikoSim-Simple-1.0.16.0");
+        var progress = new Configs.DataPaths.ImportProgress();
+        progress.SetTotal(3_000_000_000);
+        UpdateDialog.Copying(Task.Run(async () =>
+        {
+            for (int i = 0; i < 50; i++) { progress.Add(60_000_000); await Task.Delay(60); }
+        }), progress);
     }
 
     internal static bool TryStartGame(string[] args, out IDisposable? applicationLock)
@@ -121,7 +127,7 @@ internal static class StartupUpdate
             string workerPath = Path.Combine(stage, WorkerExe);
             File.Copy(Path.Combine(root, UpdatePackage.GameExe), workerPath);
             bool restartAfterUpdate = UpdateDialog.Ask("ダウンロードが終わりました", $"{Short(release.Version)} に更新します",
-                "更新したあと、TakeTaiko をもう一度起動しますか？", "起動する", "閉じる", UpdateWindow.IconDone);
+                "更新をダウンロードしました。更新を適用するために再起動が必要です。\n再起動しますか？", "再起動する", "閉じる", UpdateWindow.IconDone);
             using var current = Process.GetCurrentProcess();
             using var child = StartProcess(workerPath, stage, ApplyMode,
                 current.Id.ToString(CultureInfo.InvariantCulture), current.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture),

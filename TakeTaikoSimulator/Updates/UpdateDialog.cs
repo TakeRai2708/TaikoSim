@@ -61,6 +61,26 @@ internal static class UpdateDialog
         return task.GetAwaiter().GetResult();
     }
 
+    // 初めて起動したときのデータのコピー（Configs/DataPaths）。途中でやめるボタンは出さない
+    internal static void Copying(Task task, Configs.DataPaths.ImportProgress progress)
+    {
+        var window = Create("前のデータをコピー中", null,
+            "曲・設定・記録を、このフォルダーに引き継いでいます。\n最初の1回だけです。曲が多いと時間がかかるので、閉じずに待ってください。", null, null, UpdateWindow.IconFolder);
+        window.Progress = 0;
+        window.ProgressText = "コピーするファイルを調べています…";
+        window.Tick = () =>
+        {
+            long now = progress.Copied, total = progress.Total;
+            if (total > 0)
+            {
+                window.Progress = (int)(now * 100 / total);
+                window.ProgressText = Megabytes(now, total);
+            }
+            if (task.IsCompleted) window.Complete();
+        };
+        window.Show();
+    }
+
     internal static string Megabytes(long bytes, long total) =>
         $"{bytes / 1048576.0:0.0} / {total / 1048576.0:0.0} MB";
 
