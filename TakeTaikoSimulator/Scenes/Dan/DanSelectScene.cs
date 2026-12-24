@@ -452,7 +452,8 @@ namespace TakeTaikoSimulator.Scenes
             }
             // どんちゃん：入りの演出が終わってから、パネルより手前に
             //   11/8 たけらい「どんちゃんが隠れてる」。本家（10/31 の録画）は、どんちゃんの右のふちがパネルの左の枠にかぶっていた
-            if (IntroDone && CharaBaker.Config is CharaConfig dc) chara.Draw(dc.DanSelectX, dc.DanSelectY, dc.DanSelectScale);
+            //   12/24 たけらい「どんちゃんの座標、段位のもおなじようにしてほしい」→ 選曲と同じ位置・大きさ（スキンの danSelectX などは使わない）
+            if (IntroDone && CharaBaker.Config is CharaConfig dc) chara.Draw(dc.SongSelectX[0], dc.SongSelectY[0], dc.SongSelectScale);
 
             // 下の操作説明と、右下のカテゴリ名は出さない（11/7 たけらい「いらない」）
 

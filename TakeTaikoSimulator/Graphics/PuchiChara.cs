@@ -133,7 +133,7 @@ public static class PuchiChara
         "ensoGame" => (162f, 277f, 170f),
         "songSelect" or "entry" => (side == 0 ? 66f : 1553f, 922f, 150f),
         "result" => (side == 0 ? 112f : 1592f, 902f, 125f),
-        "danSelect" => (66f, 930f, 150f),
+        "danSelect" => (66f, 922f, 150f),   // どんちゃんと同じく、選曲に合わせる（12/24）
         "sideSelect" => (795f, 576f, 150f),
         "localResult" => (552f + side * 960, 909f, 124f),
         _ => (side == 0 ? 412f : 1512f, 870f, 124f)
