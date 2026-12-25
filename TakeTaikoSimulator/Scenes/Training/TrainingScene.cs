@@ -116,13 +116,17 @@ public partial class PlayScene
         if (trainingMenuOpen) { UpdateTrainingMenu(); ClearTrainingInput(); return true; }
         if (InputManager.IsSystemPressed(SystemAction.TrainingMenu) || Gui.Clicked(TrainingButton(1))) { OpenTrainingMenu(); return true; }
 
+        TouchButton touch = TrainingTouched();   // スマホの大きいボタン
+        if (touch == TouchButton.Menu) { OpenTrainingMenu(); return true; }
         bool space = InputManager.IsSystemPressed(SystemAction.TrainingPause) || Gui.Clicked(TrainingButton(0))
             || trainingPaused && (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter));
         int direction = (TrainingHeld(SystemAction.TrainingNextBar) ? 1 : 0)
             - (TrainingHeld(SystemAction.TrainingPreviousBar) ? 1 : 0);
         int move = trainingPaused ? trainingScroll.Repeat(direction, dt) : 0;
-        int speed = (InputManager.IsSystemPressed(SystemAction.TrainingFaster) ? 1 : 0)
-            - (InputManager.IsSystemPressed(SystemAction.TrainingSlower) ? 1 : 0);
+        if (touch == TouchButton.NextBar) move = 1;
+        else if (touch == TouchButton.PreviousBar) move = -1;
+        int speed = (InputManager.IsSystemPressed(SystemAction.TrainingFaster) || touch == TouchButton.Faster ? 1 : 0)
+            - (InputManager.IsSystemPressed(SystemAction.TrainingSlower) || touch == TouchButton.Slower ? 1 : 0);
 
         if (speed != 0)
         {
@@ -153,12 +157,12 @@ public partial class PlayScene
         if (trainingPaused)
         {
             if (move != 0) MoveTraining(TrainingMeasure + move);
-            else if (InputManager.IsSystemPressed(SystemAction.TrainingPreviousSection))
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingPreviousSection) || touch == TouchButton.PreviousSection)
                 MoveTraining(TrainingSection.MoveDivision(TrainingMeasure, trainingTimeline.Count, -1));
-            else if (InputManager.IsSystemPressed(SystemAction.TrainingNextSection))
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingNextSection) || touch == TouchButton.NextSection)
                 MoveTraining(TrainingSection.MoveDivision(TrainingMeasure, trainingTimeline.Count, +1));
-            else if (InputManager.IsSystemPressed(SystemAction.TrainingAuto)) ToggleTrainingAuto();
-            else if (InputManager.IsSystemPressed(SystemAction.TrainingBranch)) CycleTrainingBranch();
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingAuto) || touch == TouchButton.Auto) ToggleTrainingAuto();
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingBranch) || touch == TouchButton.Branch) CycleTrainingBranch();
             ClearTrainingInput();
             return true;
         }

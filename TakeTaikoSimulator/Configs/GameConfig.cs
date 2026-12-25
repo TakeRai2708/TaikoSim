@@ -134,6 +134,13 @@ namespace TakeTaikoSimulator.Configs
         public bool MiniTaikoKaOnTop { get; set; } = true;
         public bool MiniTaikoOrderMigrated { get; set; } = false;
 
+        // ===== スマホの太鼓（設定の「太鼓」。PC では使わない。12/25 たけらい） =====
+        public int TouchDrumSize { get; set; } = 100;    // 大きさ[%]
+        public int TouchDrumAlpha { get; set; } = 40;    // 濃さ[%]
+        public int TouchDrumUp { get; set; } = 0;        // 上へずらす量（1920×1080 の px。マイナスで下）
+        public bool TouchVibration { get; set; } = false;   // 叩いたら振動
+        public const int TouchSizeMin = 70, TouchSizeMax = 120, TouchUpMin = -80, TouchUpMax = 120;
+
         // ===== 演奏オプション（11/12 たけらい。UI/PlayOptionsPanel.cs） =====
         // ドロン：音符の絵を消す（下の文字「ドン・カッ・連打・ふうせん」だけ流れる）
         public bool Doron { get; set; } = false;
@@ -212,6 +219,10 @@ namespace TakeTaikoSimulator.Configs
             AutoGoodPercent = Math.Clamp(AutoGoodPercent, AutoPercentMin, AutoPercentMax);
             AutoOkPercent = Math.Clamp(AutoOkPercent, AutoPercentMin, AutoPercentMax);
             AutoBadPercent = Math.Clamp(AutoBadPercent, AutoPercentMin, AutoPercentMax);
+
+            TouchDrumSize = Math.Clamp(TouchDrumSize, TouchSizeMin, TouchSizeMax);
+            TouchDrumAlpha = Math.Clamp(TouchDrumAlpha, 0, 100);
+            TouchDrumUp = Math.Clamp(TouchDrumUp, TouchUpMin, TouchUpMax);
 
             // オフセットは -150〜150ms
             AudioOffsetMs = Math.Clamp(AudioOffsetMs, OffsetMin, OffsetMax);

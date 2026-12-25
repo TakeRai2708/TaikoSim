@@ -1289,6 +1289,12 @@ namespace TakeTaikoSimulator.Scenes
             else list.CollapseAfterDifficulty();
         }
 
+        // スマホの横のボタン用：今どれが使えるか（mobile/Game/TouchDrum.cs）
+        internal bool CanTouchSearch => !diffOpen && !searchFocused && !options.IsOpen && !join.Active && !danPick && roll == null && !SongList.IsScanning;
+        internal bool CanTouchOption => options.IsOpen ? !options.IsTyping : diffOpen;
+        // 選んでいる曲がお気に入りか（曲を選んでいないときは null）
+        internal bool? TouchFavorite => CanTouchSearch && inSongs && CurrentItem is { Kind: Kind.Song } now ? SongHistory.IsFavorite(now.Song!.Key) : null;
+
         private void UpdateDifficulty()
         {
             // 裏おに⇔おにのアニメ中は、終わるまで何も受け付けない(TaikøNauts と同じ)

@@ -40,6 +40,8 @@ public class MainActivity : TakeActivity
 
     protected override void RunGame()
     {
+        MobileHost.Version = PackageManager?.GetPackageInfo(PackageName!, (PackageInfoFlags)0)?.VersionName ?? "";
+        MobileHost.SaveLog = ShareLog;
         MobileHost.ConfigLoaded = TouchDrum.FixConfig;
         MobileHost.BeforeUpdate = TouchDrum.Update;
         MobileHost.AfterCompose = TouchDrum.Draw;
@@ -48,7 +50,7 @@ public class MainActivity : TakeActivity
 
     protected override string LogText()
     {
-        string head = $"TakeTaiko Android {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{Device}\n使える画面の速さ {DisplayModes}Hz / {AudioInfo}\n{TouchDrum.Summary()}\n\n";
+        string head = $"TakeTaiko Android {MobileHost.Version} {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{Device}\n使える画面の速さ {DisplayModes}Hz / {AudioInfo}\n{TouchDrum.Summary()}\n\n";
         try
         {
             string path = Path.Combine(TakeTaikoSimulator.Diagnostics.LogPaths.RunFolder, "System", "TaikoSim.log");

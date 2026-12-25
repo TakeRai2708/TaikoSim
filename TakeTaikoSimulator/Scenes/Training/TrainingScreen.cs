@@ -14,7 +14,8 @@ public partial class PlayScene
 {
     private const float TrainingTop = LaneY + LaneHeight, TrainingBarX = LaneX + 14, TrainingBarWidth = 1920 - TrainingBarX - 24;
     private static readonly Color TrainingGold = new(255, 197, 78, 255);
-    private static Rectangle TrainingButton(int i) => new(1490, 704 + i * 104, 406, 84);
+    // スマホは、横の黒い所と下の大きいボタンを使う（TrainingTouch.cs）ので、PC のボタンは画面の外へ
+    private static Rectangle TrainingButton(int i) => Platform.MobileHost.Active ? new(-9999, 0, 1, 1) : new(1490, 704 + i * 104, 406, 84);
 
     private void DrawTraining()
     {
@@ -27,7 +28,7 @@ public partial class PlayScene
         Raylib.DrawRectangle(0, (int)TrainingTop, 1920, 540, Gui.BackgroundColor);
         DrawTrainingStats();
         DrawTrainingProgress();
-        DrawTrainingGuide();
+        if (Platform.MobileHost.Active) DrawTrainingTouch(); else DrawTrainingGuide();
         DrawTrainingMenu();
         DrawTrainingFlow();
         if (trainingOptions.IsOpen) trainingOptions.Draw(active: !Game.IsSettingsOpen);

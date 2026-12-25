@@ -122,6 +122,32 @@ public abstract class TakeActivity : NativeActivity
         return uri != null;
     }
 
+    // 叩いたときの短い振動。頼むのに時間がかかっても演奏が遅れないように、専用のスレッドでやる
+    private static readonly AutoResetEvent buzz = new(false);
+    private static Thread? buzzer;
+    internal static void Buzz()
+    {
+        if (buzzer == null)
+        {
+            buzzer = new Thread(BuzzLoop) { IsBackground = true, Name = "TakeBuzz" };
+            buzzer.Start();
+        }
+        buzz.Set();
+    }
+    private static void BuzzLoop()
+    {
+        try
+        {
+#pragma warning disable CA1422, CS0618
+            if (current?.GetSystemService(VibratorService) is not Vibrator vibrator || !vibrator.HasVibrator) { Log.Info(Tag, "[Android] 振動が無い端末"); return; }
+#pragma warning restore CA1422, CS0618
+            using VibrationEffect effect = VibrationEffect.CreatePredefined(VibrationEffect.EffectClick)!;
+            Log.Info(Tag, "[Android] 振動を使う");
+            while (true) { buzz.WaitOne(); vibrator.Vibrate(effect); }
+        }
+        catch (Exception ex) { Log.Error(Tag, "振動を使えない: " + ex); }
+    }
+
     // メディアの音量（ログ用。0 なら音は出ない）
     internal static string Volume() => current?.GetSystemService(AudioService) is AudioManager audio
         ? $"スマホの音量 {audio.GetStreamVolume(Android.Media.Stream.Music)}/{audio.GetStreamMaxVolume(Android.Media.Stream.Music)}{(audio.IsStreamMute(Android.Media.Stream.Music) ? "（消音中）" : "")}"

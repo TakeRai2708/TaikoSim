@@ -5,6 +5,11 @@ public static class MobileHost
 {
     public static bool Active { get; internal set; } = OperatingSystem.IsAndroid();
 
+    // アプリの版（"0.2.0" など）。PC 版では空
+    public static string Version = "";
+    // ログを保存して、送る画面を開く（設定の「データ」）
+    public static Func<bool>? SaveLog;
+
     // 設定を読んだあと（スマホ用の初期値を入れる）
     public static Action? ConfigLoaded;
     // 毎フレーム、画面の処理の前（タッチを、太鼓のキーに直す）

@@ -58,24 +58,6 @@ namespace TakeTaikoSimulator.Graphics
         }
         public static void EndScissorMode() => Raylib.EndScissorMode();
 
-        // Android の設定画面を大きく出す：左上を動かさずに z 倍で描く。その間はマウスの位置も z 倍の座標で返す
-        private static float uiZoom = 1f;
-        public static float ViewHeight => Height / uiZoom;   // 今の倍率で、画面に入る高さ
-        public static void BeginZoom(float z)
-        {
-            EndZoom();
-            if (z == 1f || !IsDrawingCanvas) return;
-            SetZoom(z);
-        }
-        public static void EndZoom() { if (uiZoom != 1f) SetZoom(1f); }
-        private static void SetZoom(float z)
-        {
-            Raylib.EndMode2D();
-            canvasScale *= z / uiZoom;
-            uiZoom = z;
-            Raylib.BeginMode2D(new Camera2D { Offset = new(canvasX, canvasY), Target = Vector2.Zero, Rotation = 0, Zoom = canvasScale });
-        }
-
         // スクロールする所で、上下にはみ出して見えない図形と文字を描かない（1つ描くごとに GPU へ送るので、見えない分も重い。12/25 S25 Ultra の設定が 22 FPS）
         private static float cullTop = float.NegativeInfinity, cullBottom = float.PositiveInfinity;
         public static void BeginCull(float top, float bottom) { cullTop = top; cullBottom = bottom; }
@@ -170,7 +152,6 @@ namespace TakeTaikoSimulator.Graphics
         {
             Vector2 mouse = Raylib.GetMousePosition();
             GetViewport(out float x, out float y, out float scale);
-            scale *= uiZoom;
             return new Vector2((mouse.X - x) / scale, (mouse.Y - y) / scale);
         }
 
@@ -312,7 +293,6 @@ namespace TakeTaikoSimulator.Graphics
         public static Vector2 CanvasToWindow(Vector2 point)
         {
             GetViewport(out float x, out float y, out float scale);
-            scale *= uiZoom;
             return new Vector2(x + point.X * scale, y + point.Y * scale);
         }
 

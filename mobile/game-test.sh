@@ -40,6 +40,18 @@ pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone" -Apk "$PWD/T
 
 SIZE="$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+')"; S="${SIZE%x*}"; L="${SIZE#*x}"
 tap() { adb shell input tap $(((L - S * 16 / 9) / 2 + S * $1 / 1080)) $((S * $2 / 1080)); }   # 1920×1080 の座標
+hold() { local x=$(((L - S * 16 / 9) / 2 + S * $1 / 1080)) y=$((S * $2 / 1080)); adb shell input swipe $x $y $x $y "$3"; }   # 長押し
+back() { tap -105 100; }; pressed() { notes | grep -q "ボタン $1" || bad "ボタンが効かない：$1"; }
+state() { notes | grep -oE '\[Android\] (止まっている|動いている)' | tail -1 | cut -d' ' -f2; }
+# エントリー → モード選択
+to_mode() {
+  for n in $(seq 1 40); do
+    [ "$(scene)" = EntryScene ] || break
+    if notes | grep -q '文字入力の窓' && [ -z "${named:-}" ]; then named=1; sleep 2; shot 2-name; adb shell input text Take; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 3; fi
+    if [ $((n % 2)) = 1 ]; then don; else ka_left; fi; sleep 2
+  done
+  wait_scene ModeSelectScene 20 || bad 'モード選択まで行かない'
+}
 don() { tap 1060 900; }; ka_left() { tap 170 700; }; ka_right() { tap 1750 700; }
 
 wait_scene EntryScene 120 || bad '最初の画面まで行かない'
@@ -48,28 +60,41 @@ adb shell "ls $INBOX/Songs $DIR/Songs"; adb shell ls "$INBOX/Songs" | grep -qE '
 adb shell ls -R "'$DIR/Songs/02 フォルダのまま'" | grep -q a.tja || bad 'フォルダのまま置いた曲が移っていない'
 notes | grep -q '取り出せなかった\|移せなかった' && bad '移せないものがあった'
 adb shell ls "'$DIR/Songs/01 ためし/ためしの曲'" | grep -q a.tja || bad 'zip の中身が出ていない'
-# 設定：右上の「設定」で開いて、なぞってスクロールして、「もどる」で閉じる
-tap 2025 100; sleep 7; shot 1b-settings
-adb shell input swipe $((L / 2 - 200)) $((S * 80 / 100)) $((L / 2 - 200)) $((S * 30 / 100)) 300; sleep 2; shot 1c-scrolled
+# 設定：右上の「設定」で開いて、7ページを全部見る。太鼓の大きさと振動を変える
+tap 2025 100; sleep 7; pressed Settings
+for n in 0 1 2 3 4 5 6; do tap 165 $((110 + 145 * n)); sleep 1; shot "1a-settings$n"; done
+tap 165 110; sleep 1; tap 1645 160; sleep 1; tap 1645 160; sleep 1; tap 1650 760; sleep 1; shot 1a-drum
+# 「演奏」：ドパガキ仕様を ON にすると長くなるので、なぞってスクロールして、戻して OFF にする
+tap 165 545; sleep 1; tap 1700 740; sleep 2; shot 1b-settings
+drag() { adb shell input swipe $((L / 2 - 200)) $((S * $1 / 100)) $((L / 2 - 200)) $((S * $2 / 100)) 300; sleep 2; }
+drag 80 30; shot 1c-scrolled; drag 30 80; drag 30 80; tap 1700 740; sleep 1
 notes | grep -q '設定.* FPS' || bad '設定が開いていない'
-tap -105 100; sleep 2
-for n in $(seq 1 40); do
-  [ "$(scene)" = EntryScene ] || break
-  if notes | grep -q '文字入力の窓' && [ -z "${named:-}" ]; then named=1; sleep 2; shot 2-name; adb shell input text Take; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 3; fi
-  if [ $((n % 2)) = 1 ]; then don; else ka_left; fi; sleep 2
-done
-wait_scene ModeSelectScene 20 || bad 'モード選択まで行かない'
+back; sleep 2
+CONFIG="$(adb shell "cat $DIR/Config/GameConfig.json" | tr -d ' \r')"
+for want in '"TouchDrumSize":110' '"TouchVibration":true' '"DopagakiMode":false'; do echo "$CONFIG" | grep -q "$want" || bad "設定が保存されていない：$want"; done
+to_mode
 sleep 3; shot 3-mode; don
 wait_scene SongSelectScene 30 || bad '選曲まで行かない'
 sleep 4; shot 4-songs
+# さがす：文字の窓が出る → 閉じて、選曲に戻る
+asked=$(notes | grep -c '文字入力の窓'); tap 2025 300; sleep 4; pressed Search; shot 4b-search
+[ "$(notes | grep -c '文字入力の窓')" -gt "$asked" ] || bad 'さがすで文字の窓が出ない'
+adb shell input keyevent KEYCODE_BACK; sleep 2; shot 4c-search; adb shell dumpsys window | grep -q 'mCurrentFocus.*MainActivity' || { adb shell input keyevent KEYCODE_BACK; sleep 2; }
+back; sleep 3; shot 4d-songs
 for _ in 1 2 3; do
   don; sleep 4; [ "$(scene)" = SongSelectScene ] || break
+  if [ -z "${liked:-}" ]; then liked=1; tap 2025 480; sleep 2; pressed Favorite; shot 4e-favorite; fi
   don; sleep 4; shot 5-course
+  if [ -z "${opened:-}" ]; then opened=1; tap 2025 300; sleep 2; pressed Option; shot 5b-option; back; sleep 2; fi
   for _ in 1 2 3 4 5; do ka_right; sleep 1; done
   don; wait_scene PlayScene 20 && break
 done
 wait_scene PlayScene 5 || bad '演奏まで行かない'
-sleep 2; for n in $(seq 1 60); do if [ $((n % 2)) = 1 ]; then don; else ka_right; fi; [ $n = 12 ] && shot 6-play; [ "$(scene)" = PlayScene ] || break; done
+sleep 3; tap -105 100; sleep 1; [ "$(state)" = 止まっている ] && bad '「もどる」に短くさわっただけで止まった'
+hold -105 100 1200; sleep 2; shot 6a-pause; [ "$(state)" = 止まっている ] || bad '「もどる」の長押しで止まらない'
+tap 960 486; sleep 3; [ "$(state)" = 動いている ] || bad '「つづける」をさわっても続かない'
+hold 2025 100 1200; sleep 2; pressed Retry
+for n in $(seq 1 60); do if [ $((n % 2)) = 1 ]; then don; else ka_right; fi; [ $n = 12 ] && shot 6-play; [ "$(scene)" = PlayScene ] || break; done
 wait_scene ResultScene 60 || bad '結果まで行かない'
 sleep 5; shot 7-result
 
@@ -83,6 +108,18 @@ pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone2" -Adb "$(com
 wait_scene EntryScene 60 || { bad '更新したあと始まらない'; adb shell dumpsys window | grep mCurrentFocus; }; shot 8-update
 adb shell ls "$DIR/Skins/TaikoSim-Simple/Image" | grep -q Anime.aup2 || bad '足りない分が入っていない'
 adb shell ls "$DIR/Skins" | grep -q Nai && bad '入っていないスキンの分まで入った'
+
+# 特訓モード：止める → 大きいボタン → つづける → 長押しで終わる
+notes | grep -q '振動を使う\|振動が無い' || echo '（振動の記録なし）'
+to_mode; sleep 3; ka_right; sleep 1; ka_right; sleep 2; shot 9-mode; don
+wait_scene SongSelectScene 30 || bad '特訓の選曲まで行かない'
+sleep 4; for _ in 1 2 3; do don; sleep 4; don; sleep 4; for _ in 1 2 3 4 5; do ka_right; sleep 1; done; don; wait_scene TrainingScene 20 && break; done
+wait_scene TrainingScene 5 || bad '特訓まで行かない'
+sleep 5; shot 9a-training; tap 2025 130; sleep 2; pressed Pause; [ "$(state)" = 止まっている ] || bad '「とめる」で止まらない'
+tap 1381 700; sleep 1; tap 1381 700; sleep 1; tap 1324 850; sleep 1; tap 745 990; sleep 1; shot 9b-stopped
+tap 1650 990; sleep 2; shot 9c-menu; back; sleep 2
+tap 2025 130; sleep 3; [ "$(state)" = 動いている ] || bad '「つづける」で続かない'; shot 9d-go
+hold -105 100 2500; wait_scene SongSelectScene 20 || bad '特訓の「もどる」の長押しで終わらない'
 
 echo '--- ゲームのログ（TakeTaiko）'; notes | cut -c1-400 | tail -30
 echo '--- ゲームのログのファイル'; adb shell "ls -R $DIR/Logs | head; cat $DIR/Logs/*/System/TaikoSim.log" > shots/game-log.txt; grep -vE '重さ' shots/game-log.txt | cut -c1-250 | head -90

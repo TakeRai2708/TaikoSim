@@ -22,7 +22,7 @@ namespace TakeTaikoSimulator
         public static bool IsSettingsOpen => settings.IsOpen || settingsClosedThisFrame;
 
         // 設定パネルを開く(モード選択の「設定」から)
-        public static void OpenSettings() => settings.Open(fullScreen: !Platform.MobileHost.Active);   // スマホは、いつも大きく出す横のパネル
+        public static void OpenSettings() => settings.Open(fullScreen: !Platform.MobileHost.Active);   // スマホは専用の画面（下書きは使わず、すぐ反映する）
 
         // 設定パネルを横に開く(F1 と同じ。オンラインの画面の「設定」ボタンから)
         public static void OpenSettingsPanel() { if (!settings.IsOpen) settings.Open(); }
@@ -326,10 +326,10 @@ namespace TakeTaikoSimulator
             t = DebugLog.Begin();
             DebugLog.PauseTextCount(true); // この表示の文字は「文字の数」に入れない
             // FPS表示(左上)
-            if (ConfigManager.Game.ShowFps && !settings.IsFullScreen)
+            if (ConfigManager.Game.ShowFps && (!settings.IsFullScreen || Platform.MobileHost.Active))
             {
                 // 設定パネルが開いているときはパネルの右隣に出す(ロゴとかぶらないように)
-                float fpsX = settings.IsOpen ? SettingsOverlay.PanelWidth + 10 : 10;
+                float fpsX = settings.IsOpen && !Platform.MobileHost.Active ? SettingsOverlay.PanelWidth + 10 : 10;
                 string fpsText = $"{fpsShown} FPS　最大 {frameMaxShownMs:F1} ms";
                 FontManager.Draw(fpsText, fpsX, 8, 28, frameMaxShownMs > SlowFrameMs ? Color.Red : Color.Lime);
             }
