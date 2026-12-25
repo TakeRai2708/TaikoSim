@@ -168,6 +168,8 @@ public class StartActivity : Activity
                             using (FileStream file = File.OpenRead(path)) Extract(file, to, item, Path.GetFileNameWithoutExtension(path));
                             File.Delete(path);
                         }
+                        // 部品が落ちた瞬間は、あるフォルダも「無い」と返ってくる。まだ並んでいたら、消し残しなのでやり直す（12/26 エミュレーター）
+                        if (Directory.GetFileSystemEntries(from).Any(p => Path.GetFileName(p) == name)) throw new IOException("置いたものが、まだ残っています");
                         Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {(isFolder ? "フォルダを移した" : "zip を取り出した")}：{name}{(attempt > 1 ? $"（{attempt} 回目）" : "")}");
                         item.State = StartState.Done;
                         break;

@@ -122,7 +122,7 @@ pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone2" -Adb "$(com
 told() { adb logcat -d -s TakeTaiko:I | grep -c '準備のお知らせ：06 こわれた'; }
 W=$((1080 * L / S)); BW=$(((W - 850) / 2)); press() { adb shell input tap $((S * $1 / 1080)) $((S * 903 / 1080)); }
 for _ in $(seq 1 60); do [ "$(told)" -ge 1 ] && break; sleep 1; done; [ "$(told)" -ge 1 ] || bad 'こわれた zip のお知らせが出ない'
-sleep 2; shot 7a-problem; press $((710 + BW / 2)); for _ in $(seq 1 60); do [ "$(told)" -ge 2 ] && break; sleep 1; done; sleep 2; [ "$(told)" -ge 2 ] || bad '「もう一度」が効かない'
+sleep 2; shot 7a-problem; press $((710 + BW / 2)); for _ in $(seq 1 90); do [ "$(told)" -ge 2 ] && break; sleep 1; done; sleep 2; [ "$(told)" -ge 2 ] || { bad '「もう一度」が効かない'; shot 7b-again; notes | grep -E 'Android' | tail -25; }
 press $((740 + BW * 3 / 2)); adb shell rm -f "'/sdcard/Android/media/$APP/Songs/06 こわれた.zip'"
 wait_scene EntryScene 60 || { bad '更新したあと始まらない'; adb shell dumpsys window | grep mCurrentFocus; }; shot 8-update
 [ "$(adb shell "stat -c %s '$DIR/Songs/01 ためし/ためしの曲/a.wav'" | tr -d '\r')" = "$(stat -c %s light.wav)" ] || bad '軽い音に入れかわっていない'
