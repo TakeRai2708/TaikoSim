@@ -74,8 +74,15 @@ wait_scene ResultScene 60 || bad '結果まで行かない'
 sleep 5; shot 7-result
 
 # 上書きで入れ直しても（アプリの更新）、また始められるか
-adb install -r TakeTaiko.apk | tail -1; adb logcat -c; adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+adb install -r TakeTaiko.apk | tail -1; adb logcat -c
+# スキンの「足りない分だけ」の zip も送る：入っているスキンには足して、入っていないスキンのは送らない
+mkdir -p phone2/Skins; python3 -c "
+import zipfile
+for n in ('TaikoSim-Simple', 'Nai'): zipfile.ZipFile(f'phone2/Skins/{n}_追加.zip', 'w').writestr(n + '/Image/Anime.aup2', 'x')"
+pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone2" -Adb "$(command -v adb)" -Pick fix || bad '足りない分を送れない'
 wait_scene EntryScene 60 || { bad '更新したあと始まらない'; adb shell dumpsys window | grep mCurrentFocus; }; shot 8-update
+adb shell ls "$DIR/Skins/TaikoSim-Simple/Image" | grep -q Anime.aup2 || bad '足りない分が入っていない'
+adb shell ls "$DIR/Skins" | grep -q Nai && bad '入っていないスキンの分まで入った'
 
 echo '--- ゲームのログ（TakeTaiko）'; notes | cut -c1-400 | tail -30
 echo '--- ゲームのログのファイル'; adb shell "ls -R $DIR/Logs | head; cat $DIR/Logs/*/System/TaikoSim.log" > shots/game-log.txt; grep -vE '重さ' shots/game-log.txt | cut -c1-250 | head -90

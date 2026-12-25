@@ -92,10 +92,18 @@ if ("$df" -match '^\S+\s+\d+\s+\d+\s+(\d+)') { $freeKb = [long]$Matches[1] }
 Write-Host ('     スマホの空き {0:N1} GB' -f ($freeKb / 1MB))
 Write-Host ''
 if ($Pick -eq '') { $Pick = Read-Host '入れたい番号を、スペースで区切って打って Enter（全部なら all）' }
-$chosen = if ($Pick.Trim() -eq 'all') { $items } else {
+$chosen = if ($Pick.Trim() -eq 'all') { $items } elseif ($Pick.Trim() -eq 'fix') { @($items | Where-Object { $_.File.BaseName.EndsWith('_追加') }) } else {
     @([regex]::Matches($Pick, '\d+') | ForEach-Object { [int]$_.Value } | Sort-Object -Unique | Where-Object { $_ -ge 1 -and $_ -le $items.Count } | ForEach-Object { $items[$_ - 1] })
 }
 $chosen = @($chosen)
+# 「足りない分」は、そのスキンがスマホに入っているときだけ送る（無いと、中身のほとんど無いスキンができる）
+$chosen = @($chosen | Where-Object {
+    if (-not $_.File.BaseName.EndsWith('_追加')) { return $true }
+    $skin = $_.File.BaseName.Substring(0, $_.File.BaseName.Length - '_追加'.Length)
+    $found = "$(& $Adb -s $id shell "if [ -d '$dir/Skins/$skin' ] || [ -d '/sdcard/Android/data/$app/files/Skins/$skin' ]; then echo yes; fi")".Trim()
+    if ($found -ne 'yes') { Write-Host "$skin はスマホに入っていないので、足りない分は送りません" }
+    $found -eq 'yes'
+})
 if ($chosen.Count -eq 0) { Write-Host '番号が選ばれていないので、何もしないで終わります'; exit 0 }
 # 取り出している間は、zip と中身の両方が入る
 $sizes = @($chosen | ForEach-Object { $_.File.Length })

@@ -23,9 +23,11 @@ function Names([string]$zip) { $z = [IO.Compression.ZipFile]::OpenRead($zip); tr
 $a = Names "$root\Out\Songs\01 J-Pop.zip"; $b = Names "$root\Out\Skins\A-Style.zip"
 Write-Host $a; Write-Host $b
 foreach ($want in '01 J-Pop/box.def', '01 J-Pop/1・2・3 ～Koi～ [新]/a.tja', '01 J-Pop/1・2・3 ～Koi～ [新]/a.ogg', '01 J-Pop/.59/b.tja') { if ($a.Split('|') -notcontains $want) { throw "$want が入っていない" } }
-if ($b -ne 'A-Style/Image/x.png|A-Style/SkinConfig.json') { throw 'スキンの中身がちがう' }
+if ($b -ne 'A-Style/Image/x.aup2|A-Style/Image/x.png|A-Style/SkinConfig.json') { throw 'スキンの中身がちがう' }
 & "$PSScriptRoot\Make-PhoneZip.ps1" -Songs "$root\Songs" -Skins "$root\Skins" -Out "$root\Out2" -Pick 'all'
 if (@(Get-ChildItem "$root\Out2" -Recurse -File).Count -ne 3) { throw 'all で3つできない' }
+& "$PSScriptRoot\Make-PhoneZip.ps1" -Songs "$root\Songs" -Skins "$root\Skins" -Out "$root\Out3" -Pick 'fix'
+if ((Names "$root\Out3\Skins\A-Style_追加.zip") -ne 'A-Style/Image/x.aup2' -or @(Get-ChildItem "$root\Out3" -Recurse -File).Count -ne 1) { throw 'fix の中身がちがう' }
 # スマホに入れる道具：Windows の PowerShell で読めて、スマホが無いときに落ち着いて止まるか
 $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
 # 先に裏の adb を起こしておく（道具の中で起こすと、出力を受け取っているこの試験が終わらなくなる。ふつうに使う分には関係ない）
