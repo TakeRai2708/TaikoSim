@@ -69,11 +69,11 @@ namespace TakeTaikoSimulator.UI
                 Rectangle row = WideRow(place, panel);
                 float middle = row.Y + row.Height / 2f;
                 bool disabled = item.Kind == Kind.Disabled;
-                Color rowTint = disabled ? new Color(110, 116, 104, 150) : new Color(255, 255, 255, 140);
+                Color rowTint = disabled ? DisabledRowTint : new Color(255, 255, 255, 140);
                 if (!MenuSkin.NPatch(Folder + "Option_Base.png", row, 20, rowTint)) SmoothShapes.Rounded(row, 0.3f, 8, rowTint);
                 if (disabled)
                 {
-                    Color gray = new(150, 150, 150, 255), dark = new(70, 70, 70, 255);
+                    Color gray = DisabledInk, dark = Ink;
                     Outlined(item.Label, row.X + 16f, middle, LabelSize, gray, dark, centerX: false);
                     Outlined("準備中", row.X + 434f, middle, 22f, gray, dark, centerX: true);
                     continue;
@@ -128,7 +128,7 @@ namespace TakeTaikoSimulator.UI
             Color tint = chosen ? SelectedRowTint : over ? new Color(205, 235, 255, 255) : Color.White;
             if (!MenuSkin.NPatch(Folder + "Option_Value_Base.png", area, 20, tint)) SmoothShapes.Rounded(area, 1f, 12, tint);
             float size = Math.Min(24f, 24f * (area.Width - 18f) / Math.Max(1f, MeasureSkin(text, 24f).X));   // 長い音色の名前もはみ出さない
-            Outlined(text, area.X + area.Width / 2f, area.Y + area.Height / 2f, size, ValueInk, Color.White, centerX: true);
+            Outlined(text, area.X + area.Width / 2f, area.Y + area.Height / 2f, size, Color.White, Ink, centerX: true);
         }
 
         // 「しない・する」などを、直接選ぶ

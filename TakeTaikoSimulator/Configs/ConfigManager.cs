@@ -85,6 +85,13 @@ namespace TakeTaikoSimulator.Configs
                 Game.AudioOffsetRelativeMigrated = true;
             }
 
+            // 12/25：ミニ太鼓の光の重なりを、一度だけ「カッが上」にする（GameConfig.MiniTaikoOrderMigrated）
+            if (!Game.MiniTaikoOrderMigrated)
+            {
+                Game.MiniTaikoKaOnTop = true;
+                Game.MiniTaikoOrderMigrated = true;
+            }
+
             // 直した値や、新しく増えた項目をファイルに反映
             SaveAll();
         }

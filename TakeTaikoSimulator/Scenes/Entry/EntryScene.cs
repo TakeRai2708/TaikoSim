@@ -38,8 +38,9 @@ public sealed class EntryScene : Scene
     //   Playside_Effect.png：400×130 が縦に6つ。上3つ = つかわない用（枠・光・白）、下3つ = ひだり・みぎ用（枠・光・白）
     private static readonly float[] SideX = { 455, 760, 1065 };
     private const float SideY = 735, SideWidth = 400, SideHeight = 130;
-    private const float SideOpenSeconds = 0.2f;     // 板が出てくる時間（黄色い板と入れ替わる）
+    private const float SideOpenSeconds = 0.28f;    // 板が出てくる時間（12/25 の録画で 17コマ。前は 0.2）
     private const float SideDecideSeconds = 0.3f;   // 決めたあと、白く光る時間
+    private const float SideCloseSeconds = 0.25f;   // そのあと、板がどんちゃんごと消えていく時間（12/25 の録画）
     private static readonly string[] SideNames = { "ひだり", "つかわない", "みぎ" };
     private static Rectangle SideBar(int index) => new(SideX[index], SideY, SideWidth, SideHeight);
     // 押せる所・画像が無いときの箱（画像は、まわりに光のための余白がある）
@@ -51,11 +52,13 @@ public sealed class EntryScene : Scene
     private static Rectangle PlainSideBox(int index) => new(500 + index * 320, SideY + 20, 280, SideHeight - 40);
 
     // 「どちらの太鼓で」のどんちゃんの置き方（12/20 たけらいのスクショ「ほかのどんちゃんだとここが」：体が名札に隠れた）
-    //   位置と倍率は、ふつうのどんちゃんの録画に合わせた決め打ち（左上 (554,76)・1.02倍）。
+    //   位置と倍率は、ふつうのどんちゃんの録画に合わせた決め打ち（左上 (550,71)・1倍）。
+    //   12/25 の録画（R-Style）で、entry_loop のコマと重ねて確かめた（R-Style の Config.json の entryPlaySideX・Y とも同じ）。
+    //   A-Style の entryPlaySideY（-20）は、どんちゃんの絵を差しかえたときに直されていない値なので、Config.json からは読まない
     //   でもキャラの絵は、元の絵（820×599）の中で描かれる場所がキャラごとに違うので、下寄りの絵だと名札（上端 y 578）に体が隠れる。
     //   → 決め打ちの置き方で、絵の中身（キャッシュを作るときに調べた、動き全体で一番広い範囲）の下の端が SideCharaBottom を
     //     こえるキャラだけ、上にずらす。ずらすと板の内側の上（SideCharaTop）より上に出るほど大きければ、真ん中を保って小さくする
-    public const float SideCharaX = 554f, SideCharaY = 76f, SideCharaScale = 1.02f;
+    public const float SideCharaX = 550f, SideCharaY = 71f, SideCharaScale = 1f;
     public const float SideCharaBottom = 590f;   // 名札の上の端（578）に少しかかるところまで
     public const float SideCharaTop = 185f;      // 黄色い板の内側の上
 
@@ -76,7 +79,7 @@ public sealed class EntryScene : Scene
     }
 
     private readonly PlayerJoin join = new();
-    private readonly MenuChara chara = new();   // ③ のどんちゃん（選曲と同じくり返しの動き）
+    private readonly MenuChara chara = new();   // ③ のどんちゃん（手足を上げるくり返しの動き entry_loop）
     private readonly bool selectData;
     private readonly HashSet<int> chosenProfiles = new();   // 選び直しのとき、もう選んだデータ
     private Step step = Step.Start;
@@ -264,17 +267,27 @@ public sealed class EntryScene : Scene
         sideAge = SceneManager.SkipTransitions ? SideOpenSeconds : 0f;
         sideDecide = -1f;
         chara.Load();
-        chara.SetIdle("songselect_loop", c => c.SongSelectLoopTime);
+        SideCharaLoop();
+    }
+
+    // 手足を上げて、下ろして、をくり返す（entry_loop。1周は entryLoopPlaySideTime）
+    //   12/25 の TaikøNauts の録画：0.8秒で1周。前は選曲と同じ動きにしていた。
+    //   初めての起動などで、まだ entry_loop が用意できていないときは選曲の動きにして、用意できたら切り替える
+    private void SideCharaLoop()
+    {
+        if (chara.HasAnim("entry_loop")) chara.SetIdle("entry_loop", c => c.EntryLoopPlaySideTime);
+        else chara.SetIdle("songselect_loop", c => c.SongSelectLoopTime);
     }
 
     // ② どちらの太鼓で
     private void UpdateSide(float dt)
     {
         sideAge += dt;
+        SideCharaLoop();
         if (sideDecide >= 0f)
         {
             sideDecide += dt;
-            if (sideDecide < SideDecideSeconds) return;
+            if (sideDecide < SideDecideSeconds + (SceneManager.SkipTransitions ? 0f : SideCloseSeconds)) return;
             sideDecide = -1f;
             if (sideCursor == 1) { BackToStart(); return; }
             // 選んだ側に移って、モード選択へ
@@ -488,6 +501,7 @@ public sealed class EntryScene : Scene
     private void DrawSide(bool interactive)
     {
         float open = Math.Clamp(sideAge / SideOpenSeconds, 0f, 1f);
+        if (sideDecide > SideDecideSeconds && !SceneManager.SkipTransitions) open *= 1f - Math.Min(1f, (sideDecide - SideDecideSeconds) / SideCloseSeconds);
         Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(0, 0, 0, 150));   // データ選択の幕を、そのまま引きつぐ
         Color tint = Fade(Color.White, open);
         int profile = LocalSession.Profiles[sideKeySet];
@@ -508,14 +522,15 @@ public sealed class EntryScene : Scene
             if (flash > 0f) MenuSkin.Cell(Folder + "Playside_Effect.png", row + 2, 1, 6, bar, Fade(Color.White, flash));
             // どんちゃんと名札（11/11 の録画 104.5秒で測った：名札の黒いふちが x 800〜1120・y 579〜650 ＝ 0.95倍、
             //   どんちゃんの絵が x 754〜1180・y 253〜516。どんちゃんの倍率と左上は、この大きさから逆算した推測）
-            if (open >= 1f)
+            //   12/25 の録画：板と一緒にすーっと出てくる（前は、板が出きってからパッと出していた）
+            if (open > 0f)
             {
                 // 11/13 たけらい「どんちゃん小っちゃ」：2026-11-13_09-37-49.mp4（16秒）で、止まっているときの黒いふちが
-                //   x 780〜1126 だった。0.55倍 → 1.02倍、左上 (735,225) → (554,76)
+                //   x 780〜1126 だった。0.55倍 → 1倍
                 var (charaX, charaY, charaScale) = SideCharaPlace(chara.ContentArea());
-                chara.Draw(charaX, charaY, charaScale);
-                PuchiChara.Draw(profile, sideKeySet, "sideSelect");
-                NamePlate.Draw(profile, sideKeySet, 800f, 578f, 0.95f);
+                chara.Draw(charaX, charaY, charaScale, alpha: open);
+                if (open >= 1f) PuchiChara.Draw(profile, sideKeySet, "sideSelect");
+                NamePlate.Draw(profile, sideKeySet, 800f, 578f, 0.95f, open);
             }
             // 下の操作の表示（えらぶ・決定）。本家のスクショで、白い台が x 778〜1142・y 865〜950（データ選択より 44px 下）
             join.DrawGuideOnly(SideGuideDrop, open);

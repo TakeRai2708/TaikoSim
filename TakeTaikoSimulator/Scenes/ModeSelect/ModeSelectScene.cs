@@ -99,12 +99,22 @@ namespace TakeTaikoSimulator.Scenes
         //   11/11 の録画（2026-11-11 23-40-44.mp4 の 105.9秒〜）を 1/60秒ずつ見た。エントリーの板が消えきった時を 0 として：
         //     0.07     選んでいる板（閉じた形）とネームプレートが出る
         //     0.33〜0.48 板が開く（BarList のいつもの動き。ここでは 0.43〜0.53秒になる）
-        //     0.33〜0.53 どんちゃんが左からすべって入ってくる
+        //     0.18〜0.53 どんちゃんが左上から飛んできて、定位置に着地する
+        //       12/25 たけらい「左上からきてその定位置に移動してくるって感じ」。2026-12-25 13-26-53.mkv を 1/60秒ずつ測った：
+        //       横は1コマ 18.6px の同じ速さ、縦は定位置の 175px 上から、最後の 0.2秒で加速しながら落ちる（前は横にすべるだけだった）
         //     0.47〜0.62 左上の太鼓の案内が、じわっと出る
         //     0.55〜0.67 ほかの板が、上と下の外からすべって入ってくる
         //   その間は操作できない。暗い幕（エントリーの板のうしろ）は、最初の 0.2秒で消える
         //   本家は板がじわっと出る（0.07〜0.2秒）けど、ここではパッと出している
-        private const float IntroBarAt = 0.07f, IntroCharaStart = 0.33f, IntroCharaEnd = 0.53f, IntroCharaShift = 400f;
+        private const float IntroBarAt = 0.07f, IntroCharaStart = 0.17f, IntroCharaEnd = 0.53f, IntroCharaSpeed = 18.6f * 60f;
+        private const float IntroCharaHeight = 175f, IntroCharaFall = 0.2f;
+        // 定位置からのずれ（右・下がプラス）
+        public static (float X, float Y) IntroCharaOffset(float time)
+        {
+            float left = Math.Max(0f, IntroCharaEnd - time);   // 着地までの秒
+            float fall = 1f - Math.Min(1f, left / IntroCharaFall);
+            return (-IntroCharaSpeed * left, -IntroCharaHeight * (1f - fall * fall));
+        }
         private const float IntroGuideStart = 0.47f, IntroGuideEnd = 0.62f;
         private const float IntroOthersStart = 0.55f, IntroOthersEnd = 0.67f, IntroOthersShift = 500f, IntroEnd = 0.70f;
         private const float IntroDimSeconds = 0.2f;
@@ -318,9 +328,12 @@ namespace TakeTaikoSimulator.Scenes
             deciding = item;
             list.StartDecide();
             MenuVoice.Play(ModeSelectedVoice);
-            // どんちゃんがジャンプして止まる（選曲で難易度を決めたときと同じ動き）
+            // どんちゃんがくるっと1回転して、ポーズで止まる（12/25 の TaikøNauts の録画。CharaBaker.DecideAnim）。
+            //   1回転のアニメが無いキャラは、難易度を決めたときと同じジャンプ
             //   11/12 たけらい「モード選択時も選択したらどんちゃんが難易度選んだ時みたいに動いてほしい」
-            if (chara.Config is CharaConfig cc && chara.HasAnim(CharaBaker.SongStartAnim))
+            if (chara.Config is not CharaConfig cc) return;
+            if (chara.HasAnim(CharaBaker.DecideAnim)) chara.PlayToEnd(CharaBaker.DecideAnim, cc.EntryModeDecideLoopTime);
+            else if (chara.HasAnim(CharaBaker.SongStartAnim))
                 chara.PlayHold(CharaBaker.SongStartAnim, cc.SongSelectSongStartTime, cc.SongSelectSongStartJumpIndex);
         }
 
@@ -429,11 +442,10 @@ namespace TakeTaikoSimulator.Scenes
             // どんちゃん：モード選択も選曲と同じ songselect_loop（11/8 の録画で確かめた。板より奥）
             if (CharaBaker.Config is CharaConfig ec && (introTime < 0f || introTime >= IntroCharaStart))
             {
-                // 入ってきたとき：左の外からすべって入ってくる（だんだんゆっくり）
-                float slide = introTime < 0f ? 0f
-                    : IntroCharaShift * (1f - EaseOut(Math.Clamp((introTime - IntroCharaStart) / (IntroCharaEnd - IntroCharaStart), 0f, 1f)));
+                // 入ってきたとき：左上から飛んできて、定位置に着地する
+                var (flyX, flyY) = introTime < 0f ? (0f, 0f) : IntroCharaOffset(introTime);
                 Rlgl.PushMatrix();
-                Rlgl.Translatef(-slide, 0f, 0f);
+                Rlgl.Translatef(flyX, flyY, 0f);
                 chara.DrawPlayers(ec.EntryX, ec.EntryY, ec.EntryScale, LocalSession.Players);
                 Rlgl.PopMatrix();
             }

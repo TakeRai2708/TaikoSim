@@ -38,13 +38,13 @@ namespace TakeTaikoSimulator.UI
         private const string Folder = "Image/02.SongSelect/Option/";
         private const float PanelX = 0f, PanelWidth = 432f;
         private const float BaseTop = 465f, BaseHeight = 614f, BaseRows = 8f;   // TaikøNauts の板(8項目)
-        private const float RowX = 32f, RowTop = 94f, RowStep = 61f, RowWidth = 364f, RowHeight = 52f; // 板の左上から
-        private static readonly Rectangle ValueBox = new Rectangle(178, 6, 180, 40);   // 項目の帯の左上から
-        private static readonly Rectangle LeftArrow = new Rectangle(186, 10, 28, 32);
-        private static readonly Rectangle RightArrow = new Rectangle(326, 10, 28, 32);
-        private static readonly Rectangle SideMark = new Rectangle(36, 28, 54, 54);     // 板の左上から
-        private const float TitleX = 105f, TitleCenterY = 55f, TitleSize = 32f;
-        private const float LabelSize = 26f, ValueSize = 26f;
+        private const float RowX = 32f, RowTop = 93f, RowStep = 61f, RowWidth = 364f, RowHeight = 52f; // 板の左上から
+        private static readonly Rectangle ValueBox = new Rectangle(178, 7, 180, 40);   // 項目の帯の左上から
+        private static readonly Rectangle LeftArrow = new Rectangle(184, 10, 28, 32);
+        private static readonly Rectangle RightArrow = new Rectangle(324, 10, 28, 32);
+        private static readonly Rectangle SideMark = new Rectangle(32, 22, 64, 64);     // 板の左上から（12/25 の TaikøNauts のスクショに合わせて、絵の大きさのまま。前は 54）
+        private const float TitleX = 107f, TitleCenterY = 54f, TitleSize = 29.3f;   // 字の大きさも 12/25 のスクショと並べて合わせた（前は 32・26）
+        private const float LabelSize = 23.8f, ValueSize = 23.8f;
 
         // 項目の数に合わせて、板を縦に伸ばす(下の端はそのまま、上へ伸ばす)
         //   11/12 たけらい「オプション画面は8まで表示だからそれ以上あったら次に行くように」
@@ -56,8 +56,10 @@ namespace TakeTaikoSimulator.UI
         private float PanelHeight => wide ? WideHeight : BaseHeight + (VisibleRows - BaseRows) * RowStep;
         private float PanelTop => wide ? WideTop : BaseTop - (VisibleRows - BaseRows) * RowStep;
 
-        private static readonly Color Ink = new Color(20, 20, 24, 255);
-        private static readonly Color ValueInk = new Color(16, 16, 16, 255);   // 値の字(ほぼ黒。薄く見えないように)
+        private static readonly Color Ink = Color.Black;
+        private static readonly Color ValueInk = new Color(16, 16, 16, 255);   // 入力中のカーソル
+        private static readonly Color DisabledInk = new Color(128, 128, 128, 255);   // 選べない項目の字
+        private static readonly Color DisabledRowTint = new Color(128, 128, 128, 191);   // 選べない項目の帯
         private static readonly Color SelectedRowTint = new Color(254, 255, 0, 255);  // 選んでいる項目の帯(こい黄色)
         private static readonly Color RowTint = new Color(255, 255, 255, 128);        // ふだんの帯(白を半分)
         private static readonly Color ErrorColor = new Color(255, 70, 60, 255);
@@ -94,7 +96,8 @@ namespace TakeTaikoSimulator.UI
             public bool Wrap = true;   // Choice で、端まで行ったら反対の端に回るか
         }
 
-        private static GameConfig Cfg => LocalSession.OptionsContext ?? ConfigManager.Game;
+        private static GameConfig? reading;   // 初めの値の文字を調べている間だけ使う
+        private static GameConfig Cfg => reading ?? LocalSession.OptionsContext ?? ConfigManager.Game;
 
         // 変えた値を保存する
         //   1人プレイ：いつもの設定に保存（今遊んでいる人のデータにも書かれる）
@@ -547,6 +550,19 @@ namespace TakeTaikoSimulator.UI
             _ => item.GetInt().ToString(CultureInfo.InvariantCulture),
         };
 
+        // 初めの値から変えてある項目か（値の箱を黄色にする。12/25 の TaikøNauts のスクショで、「ボイス：しない」の箱だけ黄色だった）
+        private string[]? defaultTexts;
+        private bool IsChanged(int i)
+        {
+            if (defaultTexts == null)
+            {
+                reading = new GameConfig();
+                try { defaultTexts = items.Select(ValueText).ToArray(); }
+                finally { reading = null; }
+            }
+            return items[i].Kind != Kind.Disabled && ValueText(items[i]) != defaultTexts[i];
+        }
+
         private static string ErrorText(Item item) => item.Kind switch
         {
             Kind.HiSpeed => "0〜100 の数字を入れてね",
@@ -660,13 +676,13 @@ namespace TakeTaikoSimulator.UI
                 if (item.Kind == Kind.Disabled)
                 {
                     // まだ作っていない項目：灰色で出すだけ（TaikøNauts の、選べない項目と同じ見た目）
-                    Color gray = new Color(110, 116, 104, 150);
+                    Color gray = DisabledRowTint;
                     if (!MenuSkin.Whole(Folder + "Option_Base.png", row, gray)) SmoothShapes.Rounded(row, 0.3f, 8, gray);
-                    Outlined(item.Label, row.X + 11, row.Y + RowHeight / 2f, LabelSize, new Color(150, 150, 150, 255), new Color(70, 70, 70, 255), centerX: false);
+                    Outlined(item.Label, row.X + 11, row.Y + RowHeight / 2f, LabelSize, DisabledInk, Ink, centerX: false);
                     Rectangle grayBox = Offset(ValueBox, row);
-                    if (!MenuSkin.NPatch(Folder + "Option_Value_Base.png", grayBox, 20, new Color(120, 120, 120, 255)))
-                        SmoothShapes.Rounded(grayBox, 1f, 12, new Color(120, 120, 120, 255));
-                    Outlined(ValueText(item), grayBox.X + grayBox.Width / 2f, row.Y + RowHeight / 2f, ValueSize, new Color(70, 70, 70, 255), new Color(150, 150, 150, 255), centerX: true);
+                    if (!MenuSkin.NPatch(Folder + "Option_Value_Base.png", grayBox, 20, DisabledInk))
+                        SmoothShapes.Rounded(grayBox, 1f, 12, DisabledInk);
+                    Outlined(ValueText(item), grayBox.X + grayBox.Width / 2f, grayBox.Y + grayBox.Height / 2f, ValueSize, DisabledInk, Ink, centerX: true);
                     continue;
                 }
                 Color rowTint = selected ? SelectedRowTint : RowTint;
@@ -676,19 +692,17 @@ namespace TakeTaikoSimulator.UI
                 // 項目の名前(白い字に黒い縁)
                 Outlined(item.Label, row.X + 11, row.Y + RowHeight / 2f, LabelSize, Color.White, Ink, centerX: false);
 
-                // 値：選んでいる帯は ◀ 値 ▶、ほかは白い箱の中(入力中は選んでいても箱を出す)
+                // 値：白い箱の中に、白い字・黒い縁。選んでいる帯は、箱の中の左右に ◀ ▶。初めの値から変えてある項目は、箱が黄色
+                //   12/25 たけらい「オプションの文字の感じも」：前は黒い字・白い縁で、選んでいる帯には箱が無かった
                 Rectangle box = Offset(ValueBox, row);
                 string value = editing ? editInput.Text : ValueText(item);
-                if (!selected || editing)
-                {
-                    if (!MenuSkin.NPatch(Folder + "Option_Value_Base.png", box, 20, Color.White))
-                        SmoothShapes.Rounded(box, 1f, 12, Color.White);
-                }
+                Color boxTint = IsChanged(i) ? SelectedRowTint : Color.White;
+                if (!MenuSkin.NPatch(Folder + "Option_Value_Base.png", box, 20, boxTint))
+                    SmoothShapes.Rounded(box, 1f, 12, boxTint);
                 if (editing) DrawEditing(box, value);
                 else
                 {
-                    float cx = selected ? row.X + (LeftArrow.X + LeftArrow.Width + RightArrow.X) / 2f : box.X + box.Width / 2f;
-                    Outlined(value, cx, row.Y + RowHeight / 2f, ValueSize, ValueInk, Color.White, centerX: true);
+                    Outlined(value, box.X + box.Width / 2f, box.Y + box.Height / 2f, ValueSize, Color.White, Ink, centerX: true);
                 }
                 if (selected && !editing)
                 {
@@ -715,7 +729,7 @@ namespace TakeTaikoSimulator.UI
             float cx = box.X + box.Width / 2f, cy = box.Y + box.Height / 2f;
             if (editSelectAll && value.Length > 0)
                 Raylib.DrawRectangleRec(new Rectangle(cx - size.X / 2f - 3, cy - size.Y / 2f, size.X + 6, size.Y), new Color(120, 170, 255, 255));
-            Outlined(value, cx, cy, ValueSize, ValueInk, Color.White, centerX: true);
+            Outlined(value, cx, cy, ValueSize, Color.White, Ink, centerX: true);
             if (!editSelectAll && caretTimer % 1f < 0.5f)
                 Raylib.DrawRectangleRec(new Rectangle(cx - size.X / 2f + MeasureSkin(value[..editInput.Caret], ValueSize).X - 1f, cy - ValueSize * 0.55f, 3f, ValueSize * 1.1f), ValueInk);
         }
