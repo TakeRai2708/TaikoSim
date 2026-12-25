@@ -4,6 +4,7 @@
 //      同時押しや速い連打を取りこぼす。判定に使う時刻も無い）
 //   3. 画面の太鼓に触れたら、キーボードのキーを押したことにする（本体はキーの操作で作ってあるので）
 //   raylib の中の状態（CORE）を触るため、rcore.c をここで取りこむ（rcore.c だけを別にコンパイルしない）
+static int takeFlushes;   // 描画を GPU へ送った回数（build-native.sh で rlgl.h に数える行を足す）
 #include "rcore.c"
 #include <android/input.h>
 #include <android/native_window.h>
@@ -13,9 +14,9 @@
 #include <time.h>
 
 #define EXPORT __attribute__((visibility("default")))
-#define TAKE_QUEUE 256   // 2のべき乗
+#define TAKE_QUEUE 1024   // 2のべき乗
 
-typedef struct { int64_t eventNs; int32_t action, id; float x, y; } TakeTouch;   // action：1 触れた・0 離した・2 スマホの「戻る」
+typedef struct { int64_t eventNs; int32_t action, id; float x, y; } TakeTouch;   // action：1 触れた・0 離した・2 スマホの「戻る」・3 動いた
 
 static void (*takeEntry)(void);
 static int32_t (*raylibInput)(struct android_app *, AInputEvent *);
@@ -40,27 +41,20 @@ static void push(AInputEvent *event, size_t index, int action)
     atomic_store(&takeHead, at + 1);
 }
 
-// 太鼓やボタンの場所。ここから始まったタッチは、raylib に渡さない（マウスのクリックあつかいになって、後ろの画面が反応するため）
-#define TAKE_BLOCKS 16
-static float takeBlocks[TAKE_BLOCKS * 4];
-static int takeBlockCount;
-static int takeBlocked;
-
-EXPORT void TakeSetBlocks(const float *rects, int count)
+// タップを raylib のマウスにする（mobile/Game/TouchDrum.cs が、太鼓・タップ・なぞりを分けてから呼ぶ）
+//   raylib にタッチをそのまま渡すと、触れた瞬間に「クリック」になって、スクロールしようとしただけで押してしまう
+EXPORT void TakeMouse(float x, float y, int down, float wheel)
 {
-    takeBlockCount = count < TAKE_BLOCKS ? count : TAKE_BLOCKS;
-    memcpy(takeBlocks, rects, sizeof(float) * 4 * takeBlockCount);
+    CORE.Input.Mouse.previousPosition = CORE.Input.Mouse.currentPosition;
+    CORE.Input.Mouse.currentPosition = (Vector2){ x, y };
+    CORE.Input.Touch.currentTouchState[MOUSE_BUTTON_LEFT] = down ? 1 : 0;
+    CORE.Input.Mouse.currentWheelMove = (Vector2){ 0, wheel };
 }
 
-static int insideBlock(float x, float y)
-{
-    for (int i = 0; i < takeBlockCount; i++)
-    {
-        const float *r = takeBlocks + i * 4;
-        if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return 1;
-    }
-    return 0;
-}
+EXPORT int TakeFlushes(void) { int n = takeFlushes; takeFlushes = 0; return n; }
+
+static int takeOwnMouse;
+EXPORT void TakeOwnMouse(int on) { takeOwnMouse = on; }
 
 // キーを押した・離したことにする
 EXPORT void TakeKey(int key, int down)
@@ -93,13 +87,16 @@ static int32_t onInput(struct android_app *app, AInputEvent *event)
             case AMOTION_EVENT_ACTION_POINTER_DOWN: push(event, index, 1); break;
             case AMOTION_EVENT_ACTION_UP: push(event, 0, 0); break;
             case AMOTION_EVENT_ACTION_POINTER_UP: push(event, index, 0); break;
+            case AMOTION_EVENT_ACTION_MOVE:
+                // 動いた分は、いっぱいなら捨ててよい（叩いた・離したを取りこぼさないのが先）
+                if (atomic_load(&takeHead) - atomic_load(&takeTail) < TAKE_QUEUE / 2)
+                    for (size_t i = 0; i < AMotionEvent_getPointerCount(event); i++) push(event, i, 3);
+                break;
             case AMOTION_EVENT_ACTION_CANCEL:
                 for (size_t i = 0; i < AMotionEvent_getPointerCount(event); i++) push(event, i, 0);
                 break;
         }
-        if ((action & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_DOWN)
-            takeBlocked = insideBlock(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0));
-        if (takeBlocked) return 1;
+        if (takeOwnMouse) return 1;
     }
     return raylibInput ? raylibInput(app, event) : 0;
 }

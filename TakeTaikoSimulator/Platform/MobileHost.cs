@@ -3,7 +3,7 @@ namespace TakeTaikoSimulator.Platform;
 // Android 版（mobile/Game）と本体をつなぐ所。PC 版では全部 null のままで、何も変わらない
 public static class MobileHost
 {
-    public static bool Active { get; } = OperatingSystem.IsAndroid();
+    public static bool Active { get; internal set; } = OperatingSystem.IsAndroid();
 
     // 設定を読んだあと（スマホ用の初期値を入れる）
     public static Action? ConfigLoaded;

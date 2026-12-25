@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # エミュレーターで、本体の Android 版を通しで動かす：起動 → 名前 → モード → 選曲 → 演奏 → 結果 → ログを出す
 set -uo pipefail
+python3 -m pip install -q --break-system-packages pillow
 APP=io.github.takerai2708.taketaiko
 DIR=/sdcard/Android/data/$APP/files     # ゲームのデータ
 INBOX=/sdcard/Android/media/$APP       # PC から置く所
@@ -29,9 +30,11 @@ with zipfile.ZipFile('曲_ためし.zip', 'w') as z:
 PY
 # PC から入れる道具（tools/phone/Send-Phone.ps1）を、このエミュレーターで本当に動かす：アプリを入れる → zip をコピー → 開く
 mkdir -p "phone/Songs" "phone/Skins"; mv 曲_ためし.zip "phone/Songs/05 ためし's ～曲～.zip"
+adb install -r TakeTaiko.apk | tail -1; adb shell mkdir -p "'$INBOX/Songs/02 フォルダのまま/あ'" "$INBOX/Skins/TaikoSim-Simple/Image/01.Entry"   # 入れる前だと、置く所を作れない
 # S25 Ultra で起きた形：前から置いてあって、アプリのものではない絵がある／フォルダのまま置いた曲もある
 adb push TakeTaikoSimulator/Skins/TaikoSim-Simple/Image/01.Entry/CreditBar.png "$INBOX/Skins/TaikoSim-Simple/Image/01.Entry/CreditBar.png" | tail -1
-adb push song/01 "$INBOX/Songs/02 フォルダのまま/あ" | tail -1
+adb push song/01/. "$INBOX/Songs/02 フォルダのまま/あ/" | tail -1
+adb shell ls "'$INBOX/Songs/02 フォルダのまま/あ'" | grep -q a.tja || { echo 'まちがい：試験の準備で、曲を置けていない'; exit 1; }
 adb logcat -c
 pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone" -Apk "$PWD/TakeTaiko.apk" -Adb "$(command -v adb)" -Pick all || { echo 'まちがい：PC から入れる道具が止まった'; exit 1; }
 
@@ -45,6 +48,11 @@ adb shell "ls $INBOX/Songs $DIR/Songs"; adb shell ls "$INBOX/Songs" | grep -qE '
 adb shell ls -R "'$DIR/Songs/02 フォルダのまま'" | grep -q a.tja || bad 'フォルダのまま置いた曲が移っていない'
 notes | grep -q '取り出せなかった\|移せなかった' && bad '移せないものがあった'
 adb shell ls "'$DIR/Songs/01 ためし/ためしの曲'" | grep -q a.tja || bad 'zip の中身が出ていない'
+# 設定：右上の「設定」で開いて、なぞってスクロールして、「もどる」で閉じる
+tap 2025 100; sleep 7; shot 1b-settings
+adb shell input swipe $((L / 2 - 200)) $((S * 80 / 100)) $((L / 2 - 200)) $((S * 30 / 100)) 300; sleep 2; shot 1c-scrolled
+notes | grep -q '設定.* FPS' || bad '設定が開いていない'
+tap -105 100; sleep 2
 for n in $(seq 1 40); do
   [ "$(scene)" = EntryScene ] || break
   if notes | grep -q '文字入力の窓' && [ -z "${named:-}" ]; then named=1; sleep 2; shot 2-name; adb shell input text Take; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 3; fi
@@ -71,6 +79,12 @@ wait_scene EntryScene 60 || { bad '更新したあと始まらない'; adb shell
 
 echo '--- ゲームのログ（TakeTaiko）'; notes | cut -c1-400 | tail -30
 echo '--- ゲームのログのファイル'; adb shell "ls -R $DIR/Logs | head; cat $DIR/Logs/*/System/TaikoSim.log" > shots/game-log.txt; grep -vE '重さ' shots/game-log.txt | cut -c1-250 | head -90
+python3 - <<'PY' || bad 'なぞってもスクロールしていない'
+from PIL import Image, ImageChops, ImageStat
+a, b = (Image.open(f'shots/game-{n}.png').convert('L') for n in ('1b-settings', '1c-scrolled'))
+w, h = a.size; box = (w // 3, h // 5, w // 2, h * 4 // 5)
+d = ImageStat.Stat(ImageChops.difference(a.crop(box), b.crop(box))).mean[0]; print('スクロールの前と後の差', d); raise SystemExit(d < 3)
+PY
 echo '--- 落ちた記録'; adb logcat -d > shots/game-logcat.txt; grep -E 'FATAL|AndroidRuntime: [^>]|Fatal signal|DllNotFound|UnsatisfiedLink|ANR in|raylib *: (WARN|ERR)|WARNING:|止まった' shots/game-logcat.txt | grep -v 'monkey' | tail -30
 adb shell pidof "$APP" >/dev/null || bad '落ちた'
 grep -q 'エラー\]' shots/game-log.txt && bad 'ログにエラーがある'

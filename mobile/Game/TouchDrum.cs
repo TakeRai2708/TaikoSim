@@ -4,6 +4,7 @@ using Raylib_cs;
 using TakeTaikoSimulator;
 using TakeTaikoSimulator.Audio;
 using TakeTaikoSimulator.Configs;
+using TakeTaikoSimulator.Diagnostics;
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.Input;
 using TakeTaikoSimulator.Scenes;
@@ -60,6 +61,7 @@ internal static unsafe class TouchDrum
         {
             hooked = true; Started = true;
             Native.TakeHookTouch();
+            Native.TakeOwnMouse(1);
             Note($"[Android] {TakeActivity.Device} / 画面 {Raylib.GetScreenWidth()}x{Raylib.GetScreenHeight()} / {TakeActivity.DisplayModes}Hz / {TakeActivity.AudioInfo}");
         }
 
@@ -88,6 +90,20 @@ internal static unsafe class TouchDrum
         Layout();
         Touch touch;
         while (Native.TakeNextTouch(&touch) != 0) OnTouch(touch);
+        SendMouse(dt);
+        LogSpeed(dt);
+    }
+
+    // 5秒ごとに、速さと、どこに時間がかかっているかをログに残す（1コマの平均。12/25 設定が 22 FPS だったのを調べる用）
+    private static float speedTime; private static int speedFrames; private static float slowest;
+    private static void LogSpeed(float dt)
+    {
+        speedTime += dt; speedFrames++; slowest = Math.Max(slowest, dt);
+        if (speedTime < 5) return;
+        string parts = string.Join("・", Enumerable.Range(0, DebugLog.SectionTotal).Where(DebugLog.IsShown).OrderByDescending(i => DebugLog.ShownAvg[i]).Take(6)
+            .Select(i => $"{DebugLog.SectionShortName(i)} {DebugLog.ShownAvg[i]:0.0}"));
+        Note($"[速さ] {scene}{(Game.IsSettingsOpen ? "＋設定" : "")} {speedFrames / speedTime:0} FPS 最大 {slowest * 1000:0}ms / 作業 {DebugLog.ShownWorkAvg:0.0}ms / {parts} / GPUへ {Native.TakeFlushes() / speedFrames}回 / 確保 {DebugLog.ShownAllocKb:0}KB");
+        speedTime = 0; speedFrames = 0; slowest = 0;
     }
 
     // 文字の入力欄に入ったら、スマホの文字入力の窓を出す
@@ -127,27 +143,83 @@ internal static unsafe class TouchDrum
         }
         else if (Game.IsSettingsOpen) pads.Add((new(width - side + gap, h * 0.03f, w, h * 0.13f), Pad.Log, "ログ"));
         else if (!playing) pads.Add((new(width - side + gap, h * 0.03f, w, h * 0.13f), Pad.Settings, "設定"));
-
-        // ここから始まったタッチは、ゲームの画面のタップにしない
-        int nw, nh; Native.TakeWindowSize(&nw, &nh);
-        float sx = nw / width, sy = nh / height;
-        Span<float> blocks = stackalloc float[(pads.Count + 1) * 4];
-        int n = 0;
-        foreach (var p in pads) { blocks[n++] = p.Box.X * sx; blocks[n++] = p.Box.Y * sy; blocks[n++] = p.Box.Width * sx; blocks[n++] = p.Box.Height * sy; }
-        if (drum) { blocks[n++] = 0; blocks[n++] = DrumTop * sy; blocks[n++] = nw; blocks[n++] = nh; }
-        fixed (float* b = blocks) Native.TakeSetBlocks(b, n / 4);
     }
+
+    // ===== タップとなぞり（太鼓・ボタン以外の所） =====
+    //   離したとき、動いていなければタップ。縦に動いたらスクロール、横に動いたらつまんで動かす（スライダー）
+    private enum Gesture { None, Waiting, Scroll, Drag }
+    private static Gesture gesture;
+    private static int finger;
+    private static Vector2 start, at;
+    private static float wheel, step, speed;   // 今のコマのホイール・1つずつ動く画面用のたまり・指を離したあとの勢い（画面の px/秒）
+    private static int click;                   // タップの進み具合（3 押す → 2 離す → 1 マウスを外へ）
+
+    private static void Pointer(Touch t, Vector2 p)
+    {
+        if (t.Action == 1)
+        {
+            if (gesture != Gesture.None) return;
+            gesture = Gesture.Waiting; finger = t.Id; start = at = p; speed = 0; step = 0;
+            return;
+        }
+        if (gesture == Gesture.None || t.Id != finger) return;
+        if (t.Action == 3)
+        {
+            Vector2 move = p - at, all = p - start;
+            if (gesture == Gesture.Waiting && all.Length() > 16 * Scale)
+            {
+                gesture = MathF.Abs(all.X) > MathF.Abs(all.Y) ? Gesture.Drag : Gesture.Scroll;
+                if (gesture == Gesture.Scroll) move = Vector2.Zero;   // 気づくまでの分は動かさない（いきなり飛ばないように）
+            }
+            at = p;
+            if (gesture == Gesture.Scroll) Scroll(move.Y);
+            return;
+        }
+        if (gesture == Gesture.Waiting) { click = 3; speed = 0; }
+        gesture = Gesture.None;
+    }
+
+    private static float scrolled;   // このコマで指が動いた量
+    private static void Scroll(float pixels)
+    {
+        scrolled += pixels;
+        float canvas = pixels / Scale;
+        if (Game.IsSettingsOpen && !TakeTaikoSimulator.UI.Gui.IsPopupOpen) { wheel += canvas / TakeTaikoSimulator.Overlays.SettingsOverlay.TouchZoom / 100; return; }   // 設定は 1 で 100px 動く
+        step += canvas;                                    // ほかは、1つずつ動く
+        if (MathF.Abs(step) >= 90) { wheel += MathF.Sign(step); step = 0; }
+    }
+
+    private static void SendMouse(float dt)
+    {
+        if (gesture == Gesture.Scroll) { if (dt > 0) speed += (scrolled / dt - speed) * 0.4f; }
+        else if (gesture == Gesture.None && MathF.Abs(speed) > 40 * Scale) { Scroll(speed * dt); speed *= MathF.Exp(-dt * 4); }
+        else speed = 0;
+        scrolled = 0;
+
+        // 横になぞっている間は、触れ始めた所を押してから、指についていく
+        Vector2 where = click > 1 ? start : gesture is Gesture.Drag or Gesture.Scroll ? at : new Vector2(-1000, -1000);
+        bool down = click == 3 || gesture == Gesture.Drag;
+        if (gesture == Gesture.Drag && !dragging) where = start;
+        dragging = gesture == Gesture.Drag;
+        Native.TakeMouse(where.X, where.Y, down ? 1 : 0, wheel);
+        wheel = 0;
+        if (click > 0) click--;
+    }
+    private static bool dragging;
 
     private static void OnTouch(Touch t)
     {
         if (t.Action == 2) { Press(KeyConfig.BackKey, t.EventNs); return; }
-        if (t.Action == 0)
+        int nw, nh; Native.TakeWindowSize(&nw, &nh);
+        if (nw == 0 || nh == 0) return;
+        var p = new Vector2(t.X / nw * width, t.Y / nh * height);
+        if (t.Action != 1)
         {
-            if (held.Remove(t.Id, out KeyboardKey up)) Release(up);
+            if (t.Action == 0 && held.Remove(t.Id, out KeyboardKey up)) Release(up);
+            Pointer(t, p);
             return;
         }
-        int nw, nh; Native.TakeWindowSize(&nw, &nh);
-        if (nw == 0 || nh == 0 || Find(new Vector2(t.X / nw * width, t.Y / nh * height)) is not Pad pad) return;
+        if (Find(p) is not Pad pad) { Pointer(t, p); return; }
         switch (pad)
         {
             case Pad.Back: Press(KeyConfig.BackKey, t.EventNs); return;
@@ -157,6 +229,8 @@ internal static unsafe class TouchDrum
             case Pad.Erase: Press(KeyboardKey.Backspace, t.EventNs); return;
             case Pad.Log: Note(TakeActivity.ShareLog() ? "[Android] ログを保存した" : "[Android] ログを保存できなかった"); return;
         }
+        // 読み込みなどで固まっている間に叩いた分は、あとからまとめて入れない（実機で最大 3.2 秒おくれて入っていた）
+        if (Native.TakeNowNs() - t.EventNs > 400_000_000) return;
         light[(int)pad] = 1;
         if (ConfigManager.Key.DrumKeys.GetValueOrDefault((DrumPart)(int)PartOf(pad)) is not { Count: > 0 } keys) return;
         if (held.Remove(t.Id, out KeyboardKey old)) Release(old);
@@ -232,5 +306,5 @@ internal static unsafe class TouchDrum
         if (alpha > 0) SmoothShapes.Ring(c, inner, outer, left ? 90 : -90, left ? 270 : 90, 64, Raylib.ColorAlpha(color, alpha * 0.6f));
     }
 
-    public static string Summary() => $"音 {AudioManager.Status} / 曲の遅れの見積もり {AudioManager.MeasuredLatencyMs:0}ms / タッチ {touches}回 受け取りまで 平均 {(touches == 0 ? 0 : delaySum / touches):0.0}ms 最大 {delayMax:0.0}ms / 取りこぼし {Native.TakeDroppedTouches()} / FPS {Raylib.GetFPS()}";
+    public static string Summary() => $"音 {AudioManager.Status} / {TakeActivity.Volume()} / 曲の遅れの見積もり {AudioManager.MeasuredLatencyMs:0}ms / タッチ {touches}回 受け取りまで 平均 {(touches == 0 ? 0 : delaySum / touches):0.0}ms 最大 {delayMax:0.0}ms / 取りこぼし {Native.TakeDroppedTouches()} / FPS {Raylib.GetFPS()}";
 }

@@ -12,6 +12,13 @@ WORK="$HERE/.work"; LIBS="$HERE/libs"
 mkdir -p "$WORK"
 [ -d "$WORK/raylib" ] || git -c advice.detachedHead=false clone -q --depth 1 --branch 6.0 https://github.com/raysan5/raylib.git "$WORK/raylib"
 SRC="$WORK/raylib/src"
+# raylib を少し変える（Android だけ。zlib ライセンスなので、変えたことをここに書いておく）：
+#   描くたびに同じバッファへ上書き（glBufferSubData）すると、スマホの GPU は前の分を描き終わるまで待つ。
+#   毎回新しい入れ物で送る（glBufferData）と待たない。送った回数も数える
+if ! grep -q takeFlushes "$SRC/rlgl.h"; then
+  sed -i -E 's/glBufferSubData\(GL_ARRAY_BUFFER, 0, (RLGL\.State\.vertexCounter[^,]*), (batch->[^;]*)\);/glBufferData(GL_ARRAY_BUFFER, \1, \2, GL_STREAM_DRAW);/; s|^    // Update batch vertex buffers$|    takeFlushes++;|' "$SRC/rlgl.h"
+fi
+[ "$(grep -c 'GL_STREAM_DRAW);$' "$SRC/rlgl.h")" = 4 ] && [ "$(grep -c 'takeFlushes++' "$SRC/rlgl.h")" = 1 ] || { echo "まちがい: rlgl.h を変えられていない" >&2; exit 1; }
 
 for pair in arm64-v8a:aarch64 x86_64:x86_64; do
   abi="${pair%%:*}"; arch="${pair##*:}"

@@ -22,7 +22,7 @@ namespace TakeTaikoSimulator
         public static bool IsSettingsOpen => settings.IsOpen || settingsClosedThisFrame;
 
         // 設定パネルを開く(モード選択の「設定」から)
-        public static void OpenSettings() => settings.Open(fullScreen: true);
+        public static void OpenSettings() => settings.Open(fullScreen: !Platform.MobileHost.Active);   // スマホは、いつも大きく出す横のパネル
 
         // 設定パネルを横に開く(F1 と同じ。オンラインの画面の「設定」ボタンから)
         public static void OpenSettingsPanel() { if (!settings.IsOpen) settings.Open(); }

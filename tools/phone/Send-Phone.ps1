@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $app = 'io.github.takerai2708.taketaiko'
-$needVersion = [version]'0.1.2'   # 置き場所を直した版（0.1.1 は、S25 Ultra で素材を取り出せなかった）
+$needVersion = [version]'0.1.3'   # 置き場所と速さを直した版（0.1.1 は、S25 Ultra で素材を取り出せなかった）
 $dir = "/sdcard/Android/media/$app"
 function Stop-Here([string]$text) { Write-Host $text -ForegroundColor Red; exit 1 }
 

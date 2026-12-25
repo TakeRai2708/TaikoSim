@@ -45,6 +45,7 @@ public abstract class TakeActivity : NativeActivity
             if (window.Attributes is { } at) { at.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges; window.Attributes = at; }
         }
 
+        VolumeControlStream = Android.Media.Stream.Music;   // 音量ボタンで、いつもゲームの音量を変える
         Prepare();
         // NativeActivity が libraylib.so を読んで動かし始める前に、ゲーム本体を登録しておく
         Java.Lang.JavaSystem.LoadLibrary("raylib");
@@ -120,6 +121,10 @@ public abstract class TakeActivity : NativeActivity
         });
         return uri != null;
     }
+
+    // メディアの音量（ログ用。0 なら音は出ない）
+    internal static string Volume() => current?.GetSystemService(AudioService) is AudioManager audio
+        ? $"スマホの音量 {audio.GetStreamVolume(Android.Media.Stream.Music)}/{audio.GetStreamMaxVolume(Android.Media.Stream.Music)}" : "";
 
     // 文字入力の窓を出す（日本語も入れられる）。［決定］で入れた文字、やめたら null を渡す（画面のスレッドから呼ばれる）
     internal static void AskText(Action<string?> done)

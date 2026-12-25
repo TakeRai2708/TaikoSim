@@ -101,7 +101,7 @@ public class StartActivity : Activity
                 try
                 {
                     // 全部移せたときだけ、置いてあったものを消す
-                    if (isFolder) { CopyFolder(path, Path.Combine(to, name), name); Directory.Delete(path, true); }
+                    if (isFolder) { CopyFolder(path, Path.Combine(to, name), name, move: true); Directory.Delete(path, true); }
                     else
                     {
                         using (FileStream file = File.OpenRead(path)) Extract(file, to, name, Path.GetFileNameWithoutExtension(path));
@@ -117,6 +117,14 @@ public class StartActivity : Activity
         }
     }
 
+    // S25 Ultra で、1回目だけ「もうある」と断られて、開き直したら通った。少し待って、残りを消してからやり直す
+    private static bool Retry(string path)
+    {
+        Thread.Sleep(200);
+        try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return true;
+    }
+
     // 0.1.1 までは受け取り口がゲームのデータだった。設定と記録を1回だけ持ってきて、アプリに入っている素材の残りは消す
     private static void MoveOldData(string inbox, string folder)
     {
@@ -130,7 +138,8 @@ public class StartActivity : Activity
         }
     }
 
-    private static void CopyFolder(string from, string to, string label)
+    // move：1つ移すたびに元を消す（何GBもある曲でも、空きが2倍いらない。途中で閉じても、次に開いたときに続きから移る）
+    private static void CopyFolder(string from, string to, string label, bool move = false)
     {
         string[] files = Directory.GetFiles(from, "*", SearchOption.AllDirectories);
         for (int i = 0; i < files.Length; i++)
@@ -138,6 +147,7 @@ public class StartActivity : Activity
             string path = Path.Combine(to, Path.GetRelativePath(from, files[i]));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.Copy(files[i], path, overwrite: true);
+            if (move) File.Delete(files[i]);
             percent = (i + 1) * 100 / files.Length;
             status = $"{label} を移しています　{percent}%";
         }
@@ -156,7 +166,8 @@ public class StartActivity : Activity
             if (!path.StartsWith(root, StringComparison.Ordinal)) throw new InvalidDataException("外のフォルダに書こうとしている zip です");
             if (entry.Name.Length == 0) { Directory.CreateDirectory(path); continue; }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            entry.ExtractToFile(path, overwrite: true);
+            try { entry.ExtractToFile(path, overwrite: true); }
+            catch (IOException) when (Retry(path)) { entry.ExtractToFile(path, overwrite: true); }
             done += entry.Length;
             percent = (int)(done * 100 / total);
             status = $"{label} を取り出しています　{percent}%";

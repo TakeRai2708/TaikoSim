@@ -7,7 +7,7 @@ namespace TakeTaiko.Mobile;
 internal struct Touch
 {
     public long EventNs;
-    public int Action, Id;   // Action：1 触れた・0 離した・2 スマホの「戻る」
+    public int Action, Id;   // Action：1 触れた・0 離した・2 スマホの「戻る」・3 動いた
     public float X, Y;       // 画面の本当の大きさでの位置
 }
 
@@ -19,7 +19,9 @@ internal static unsafe class Native
     [DllImport("raylib")] public static extern int TakeDroppedTouches();
     [DllImport("raylib")] public static extern void TakeWindowSize(int* width, int* height);
     [DllImport("raylib")] public static extern int TakeVisible();
-    [DllImport("raylib")] public static extern void TakeSetBlocks(float* rects, int count);
+    [DllImport("raylib")] public static extern void TakeMouse(float x, float y, int down, float wheel);
+    [DllImport("raylib")] public static extern void TakeOwnMouse(int on);
+    [DllImport("raylib")] public static extern int TakeFlushes();
     [DllImport("raylib")] public static extern void TakeKey(int key, int down);
     [DllImport("raylib")] public static extern long TakeNowNs();
 }
