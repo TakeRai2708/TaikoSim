@@ -2170,3 +2170,14 @@
   - 効果音が出ないのはシンプルスキンだけ（たけらい「simpleskinが悪いかもしれない」のとおり）：素材 243 個のうち 13 個目で取り出しが止まって、225 個目からの音 16 個が無かった。0.1.4 で直っているはず（実機は未確認）。
   - 演奏の背景が真っ黒：zip を作る道具が `.aup2` を編集用とまちがえて外していた（Claude のミス）。本体は背景・演出の動きに使う。`スキンの背景を直す.cmd` で足りない分だけ送る。
   - 録音の最大が 0dB にはりついている所がある（全体の約1.5%）。音の割れは未確認。
+
+## PDCA-20261225-20 macOS 版の1歩目：platform-split を今の master に入れ直す（作業ブランチ claude/macos-app）
+
+- たけらい「mac で作業中だから iOS と mac 版作るぞ」。順番は Mac 版が先、Mac での作業は Mac の Claude Code、iPhone は無料の Apple ID（自分の iPhone だけ・7日ごとに入れ直し）。
+- **D**：`claude/platform-split`（11/26 の2コミット）を master（997ee0e）に入れ直した。ぶつかった所：
+  - `DataPaths`：master の「exe の横に置く・前の保存先からコピー」はそのまま。Mac（Root ≠ exe の横）は、アプリのスキン・音色をコピーするだけで、前の保存先からの引きつぎはしない。`WriteBundled` は Root へ、`MenuSounds` の自作の音は Root から読む。
+  - `DiscordPresence`：master の「パイプが無いときは Connect を呼ばない」（12/22）を、Windows の分かれ道に入れた。Mac・Linux はソケット。
+  - csproj：ANGLE の説明は master のまま（Electron 43.10.0）、Windows だけの条件を付けた。`.gitignore` は両方。
+  - `build-app.sh` に `-p:EnableEosSdk=false`。`fast-check` が Mac だけの `.dylib` を「ZIP に入らない」と数えていたのを直した。
+- **C**：osx-arm64 のビルド エラー0 PASS／osx-arm64 の publish（libraylib.dylib・Skins・HitSounds あり）PASS／Windows 向けビルド エラー0 PASS／`fast-check` 65 PASS。Mac での起動・.app・音・AOT は NOT RUN（Mac が要る）。
+- **A**：Mac の Claude Code で `tools/macos/README.md` の「Mac の Claude Code で続きをやるとき」を上から。iOS は Mac 版が動いてから、お試しアプリ（絵・音・タッチ）で始める。

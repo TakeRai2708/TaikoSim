@@ -54,3 +54,25 @@ Mac（Hackintosh でもOK）で `TakeTaiko.app` を作る手順です。
 - **起動してすぐ落ちる**：`書類/TakeTaiko/Logs` の一番新しいフォルダの `System/TaikoSim.log` を見る
 - **`libraylib.dylib` が見つからない**：Raylib-cs のパッケージに Mac 用が入っていない可能性がある（未確認）。ログを送ってくれれば対応する
 - **Hackintosh で画面がおかしい**：グラボのドライバーが公式じゃないので、ふつうの Mac と違う動きになることがある。ふつうの Mac（MacBook Air など）でも確かめる
+
+## Mac の Claude Code で続きをやるとき（12/25）
+
+ブランチ `claude/macos-app`。11/26 の `claude/platform-split` を今の master（Android 版の入ったもの）に入れ直したもの。
+
+**クラウド（Linux）で確かめたこと**
+- `dotnet build -c Release -r osx-arm64 -p:EnableEosSdk=false`：エラー0
+- `dotnet publish -r osx-arm64 --self-contained true -p:PublishAot=false`：`TakeTaiko`・`libraylib.dylib`（Raylib-cs 8.1.0 の osx-arm64）・`Assets`・`Skins`・`HitSounds` ができる
+- Windows 向けのビルド（`-p:OS=Windows_NT`）もエラー0。`fast-check` 65項目 PASS
+
+**Mac でまだ確かめていないこと（上から順に）**
+1. `./tools/macos/build-app.sh` で `work/macos/TakeTaiko.app` ができるか
+2. 起動して、名前 → モード → 選曲 → 演奏 → 結果まで行けるか。画面・キー・音（BASS の `libbass.dylib`・`libbassmix.dylib` を置いたとき）
+3. データが `~/Documents/TakeTaiko` にでき、Simple スキン・音色・`Assets/SkinSounds`・`Global/PuchiChara/もちリーフ` が最初の起動でそこへコピーされるか
+4. 設定画面：出力方式は BASS だけ、描画方式は OpenGL だけになっているか。フォルダ選択（Mac は osascript）
+5. Discord の「プレイ中」（Discord を起動しておく）
+6. `AOT=1 ./tools/macos/build-app.sh`（Xcode のコマンドラインツールが要る）
+
+**気をつけること**
+- master で、データの場所が「exe の横」に変わった（12/24）。Mac だけは .app の中に書けないので `DataPaths.Root` = 書類/TakeTaiko にしている。exe の中から取り出すファイル（`DataPaths.WriteBundled`）も Root へ出す。`MenuSounds` の自作の音は Root の `Assets/SkinSounds` から読む（Windows は Root = exe の横なので変わらない）。
+- EOS（オンライン）は Windows だけ。`build-app.sh` は `-p:EnableEosSdk=false` を付けている。
+- 1つ直したら PDCA-LOG に PASS / FAIL / NOT RUN を書く。master に入れるのは、たけらいの OK のあと。

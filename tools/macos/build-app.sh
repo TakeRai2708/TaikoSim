@@ -41,7 +41,8 @@ rm -rf "$PUBLISH"
 AOT_FLAG="-p:PublishAot=false"
 if [ "${AOT:-0}" = "1" ]; then AOT_FLAG="-p:PublishAot=true"; fi
 echo "▶ ビルド中（$RID、${AOT_FLAG#-p:}）…"
-dotnet publish "$PROJECT" -c Release -r "$RID" --self-contained true $AOT_FLAG -o "$PUBLISH"
+# EOS（オンライン）は Windows だけ。External/EOS があっても Mac では入れない
+dotnet publish "$PROJECT" -c Release -r "$RID" --self-contained true $AOT_FLAG -p:EnableEosSdk=false -o "$PUBLISH"
 
 # ----- TakeTaiko.app の形にまとめる -----
 echo "▶ TakeTaiko.app を作っています…"

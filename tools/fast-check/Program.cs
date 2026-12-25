@@ -67,6 +67,8 @@ static void Check(bool ok, string name)
             .GetField("RuntimeFiles", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         string[] lost = System.Xml.Linq.XDocument.Load(Path.Combine(source, "TakeTaikoSimulator.csproj")).Descendants("None")
             .Where(n => n.Attribute("CopyToOutputDirectory") != null || n.Element("CopyToOutputDirectory") != null)
+            // macOS だけで入れる物（libbass.dylib など）は Windows の ZIP に入らなくていい
+            .Where(n => n.Parent?.Attribute("Condition")?.Value.Contains("!= 'Windows_NT'") != true)
             .Select(n => (n.Attribute("Update") ?? n.Attribute("Include"))!.Value.Replace('\\', '/'))
             .Where(f => !allowed.Contains(f) && !f.StartsWith("HitSounds/") && !f.StartsWith("Skins/TaikoSim-Simple/")).ToArray();
         Check(lost.Length == 0, "配布の ZIP に入らないファイル：" + string.Join("、", lost));
