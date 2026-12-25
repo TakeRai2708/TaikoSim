@@ -28,6 +28,9 @@ if ($b -ne 'A-Style/Image/x.png|A-Style/SkinConfig.json') { throw 'スキンの�
 if (@(Get-ChildItem "$root\Out2" -Recurse -File).Count -ne 3) { throw 'all で3つできない' }
 # スマホに入れる道具：Windows の PowerShell で読めて、スマホが無いときに落ち着いて止まるか
 $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+# 先に裏の adb を起こしておく（道具の中で起こすと、出力を受け取っているこの試験が終わらなくなる。ふつうに使う分には関係ない）
+$server = Start-Process $adb 'start-server' -WindowStyle Hidden -PassThru; [void]$server.WaitForExit(30000)
 powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\Send-Phone.ps1" -From "$root\Out" -Adb $adb -Pick all | Tee-Object -Variable said
 if ($LASTEXITCODE -ne 1 -or ($said -join '') -notmatch 'スマホが見つかりません') { throw 'スマホが無いときの止まり方がちがう' }
+Start-Process $adb 'kill-server' -WindowStyle Hidden
 Write-Host 'OK：PC の zip 作り'
