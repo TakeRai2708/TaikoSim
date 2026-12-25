@@ -59,6 +59,7 @@ public class StartActivity : Activity
         if (job is not { IsCompleted: true }) { timer!.PostDelayed(Tick, 100); return; }
         shown = true;
         if (job.Exception?.InnerException is { } error) problems.Add($"準備に失敗しました：{error.Message}");
+        foreach (string problem in problems) Android.Util.Log.Info(TakeActivity.Tag, "[Android] 準備のお知らせ：" + problem.Replace('\n', ' '));
         job = null;
         if (problems.Count == 0) { Begin(); return; }
         string message = string.Join("\n\n", problems); problems.Clear();
@@ -98,20 +99,34 @@ public class StartActivity : Activity
                 string name = Path.GetFileName(path);
                 bool isFolder = Directory.Exists(path);
                 if (name.StartsWith('.') || name == "TaikoSim-Simple" || !isFolder && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-                try
+                // 置き場所（Android/media）は、Android のファイル管理の部品を通る。それが落ちて作り直されている間は、読むのも消すのも断られるので、
+                //   少し待って続きからやる（12/25 エミュレーターで 4 回中 2 回。1 つずつ元を消しているので、とちゅうからでも同じ結果になる）
+                for (int attempt = 1; ; attempt++)
                 {
-                    // 全部移せたときだけ、置いてあったものを消す
-                    if (isFolder) { CopyFolder(path, Path.Combine(to, name), name, move: true); Directory.Delete(path, true); }
-                    else
+                    try
                     {
-                        using (FileStream file = File.OpenRead(path)) Extract(file, to, name, Path.GetFileNameWithoutExtension(path));
-                        File.Delete(path);
+                        // 全部移せたときだけ、置いてあったものを消す
+                        if (isFolder) { if (Directory.Exists(path)) { CopyFolder(path, Path.Combine(to, name), name, move: true); Directory.Delete(path, true); } }
+                        else
+                        {
+                            using (FileStream file = File.OpenRead(path)) Extract(file, to, name, Path.GetFileNameWithoutExtension(path));
+                            File.Delete(path);
+                        }
+                        Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {(isFolder ? "フォルダを移した" : "zip を取り出した")}：{name}{(attempt > 1 ? $"（{attempt} 回目）" : "")}");
+                        break;
                     }
-                    Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {(isFolder ? "フォルダを移した" : "zip を取り出した")}：{name}");
-                }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
-                {
-                    problems.Add($"{name}\n{(ex is InvalidDataException ? "zip がこわれているか、コピーの途中です" : ex.Message)}（元のファイルは残してあります）");
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+                    {
+                        Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {name} の {attempt} 回目がだめだった：{ex.GetType().Name} {ex.Message}");
+                        if (attempt < 6 && ex is not (InvalidDataException or NotSupportedException))
+                        {
+                            status = $"{name} をもう一度ためしています（{attempt}）";
+                            Thread.Sleep(1000 * attempt);
+                            continue;
+                        }
+                        problems.Add($"{name}\n{(ex is InvalidDataException ? "zip がこわれているか、コピーの途中です" : ex.Message)}（元のファイルは残してあります）");
+                        break;
+                    }
                 }
             }
         }

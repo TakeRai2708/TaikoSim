@@ -55,6 +55,7 @@ to_mode() {
 don() { tap 1060 900; }; ka_left() { tap 170 700; }; ka_right() { tap 1750 700; }
 
 wait_scene EntryScene 120 || bad '最初の画面まで行かない'
+notes | grep -E '回目|お知らせ|移した|取り出した' | cut -c1-300
 sleep 3; shot 1-entry
 adb shell "ls $INBOX/Songs $DIR/Songs"; adb shell ls "$INBOX/Songs" | grep -qE 'zip|フォルダ' && bad '置いたものが残っている'
 adb shell ls -R "'$DIR/Songs/02 フォルダのまま'" | grep -q a.tja || bad 'フォルダのまま置いた曲が移っていない'
