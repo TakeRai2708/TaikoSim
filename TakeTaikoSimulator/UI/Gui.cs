@@ -231,6 +231,9 @@ namespace TakeTaikoSimulator.UI
             if (!Raylib.IsMouseButtonDown(MouseButton.Left)) draggingId = null;
         }
 
+        // 途中で倍率を変えたとき（Screen.BeginZoom）に、マウスの位置を読み直す
+        public static void RefreshMouse() => mouse = Screen.GetMousePosition();
+
         // クリックできる範囲を決める(スクロールする場所で使う)
         public static void SetClip(Rectangle area) => clip = area;
         public static void ResetClip() => clip = FullScreen();
@@ -593,7 +596,7 @@ namespace TakeTaikoSimulator.UI
             Rectangle list = new Rectangle(popupAnchor.X, popupAnchor.Y + popupAnchor.Height, popupAnchor.Width, itemHeight * popupRows);
 
             // 下にはみ出すなら上に出す
-            if (list.Y + list.Height > Screen.Height)
+            if (list.Y + list.Height > Screen.ViewHeight)
             {
                 list.Y = popupAnchor.Y - list.Height;
             }

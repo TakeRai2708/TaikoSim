@@ -1,0 +1,86 @@
+# Android 版（mobile/Game）と、お試しアプリ（mobile/Probe）を作って、エミュレーターで動かす（12/25）
+#   できた APK は、この実行の Artifacts「TakeTaiko-Android」「TakeTaiko-Probe」に入る。Release には上げない
+name: Android
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/android-**']
+    paths: ['mobile/**', 'tools/phone/**', 'TakeTaikoSimulator/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    name: Android 版
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android 用の部品を入れる
+        run: dotnet workload install android
+      # 毎回ちがう鍵で署名すると、スマホで上書きインストールできないので、お試し用の鍵を取っておく（本番の署名鍵とは別もの）
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/Xamarin/Mono for Android/debug.keystore
+          key: probe-debug-keystore-1
+      - name: raylib と BASS
+        run: bash mobile/native/build-native.sh && bash mobile/native/pack-assets.sh
+      - name: APK を作る
+        run: |
+          dotnet build mobile/Probe/TakeTaiko.Probe.csproj -c Release -t:InstallAndroidDependencies -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=true
+          dotnet publish mobile/Probe/TakeTaiko.Probe.csproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -o out
+          ls -l out; cp out/*-Signed.apk TakeTaiko-Probe.apk
+          unzip -l TakeTaiko-Probe.apk | grep -E '\.so$' | grep -E 'raylib|bass'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TakeTaiko-Probe
+          path: TakeTaiko-Probe.apk
+      - name: 本体の APK を作る
+        run: |
+          dotnet publish mobile/Game/TakeTaiko.Android.csproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -o out-game
+          ls -l out-game; cp out-game/*-Signed.apk TakeTaiko.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TakeTaiko-Android
+          path: TakeTaiko.apk
+      - name: エミュレーターを使えるようにする
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: 起動して、太鼓を叩いてみる
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: bash mobile/game-test.sh && bash mobile/smoke-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator
+          path: shots
+  phone-zip:
+    name: PC の zip 作り
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: まねのフォルダで動かす
+        shell: powershell
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/phone/Test-PhoneZip.ps1
+          exit $LASTEXITCODE

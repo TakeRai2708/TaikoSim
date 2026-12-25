@@ -58,6 +58,30 @@ namespace TakeTaikoSimulator.Graphics
         }
         public static void EndScissorMode() => Raylib.EndScissorMode();
 
+        // Android の設定画面を大きく出す：左上を動かさずに z 倍で描く。その間はマウスの位置も z 倍の座標で返す
+        private static float uiZoom = 1f;
+        public static float ViewHeight => Height / uiZoom;   // 今の倍率で、画面に入る高さ
+        public static void BeginZoom(float z)
+        {
+            EndZoom();
+            if (z == 1f || !IsDrawingCanvas) return;
+            SetZoom(z);
+        }
+        public static void EndZoom() { if (uiZoom != 1f) SetZoom(1f); }
+        private static void SetZoom(float z)
+        {
+            Raylib.EndMode2D();
+            canvasScale *= z / uiZoom;
+            uiZoom = z;
+            Raylib.BeginMode2D(new Camera2D { Offset = new(canvasX, canvasY), Target = Vector2.Zero, Rotation = 0, Zoom = canvasScale });
+        }
+
+        // スクロールする所で、上下にはみ出して見えない図形と文字を描かない（1つ描くごとに GPU へ送るので、見えない分も重い。12/25 S25 Ultra の設定が 22 FPS）
+        private static float cullTop = float.NegativeInfinity, cullBottom = float.PositiveInfinity;
+        public static void BeginCull(float top, float bottom) { cullTop = top; cullBottom = bottom; }
+        public static void EndCull() { cullTop = float.NegativeInfinity; cullBottom = float.PositiveInfinity; }
+        public static bool IsCulled(float top, float bottom) => bottom < cullTop || top > cullBottom;
+
         // ウィンドウ設定を反映する予約(描画中に大きさを変えると危ないので、次のフレームの最初にやる)
         private static bool applyRequested = false;
 
@@ -146,6 +170,7 @@ namespace TakeTaikoSimulator.Graphics
         {
             Vector2 mouse = Raylib.GetMousePosition();
             GetViewport(out float x, out float y, out float scale);
+            scale *= uiZoom;
             return new Vector2((mouse.X - x) / scale, (mouse.Y - y) / scale);
         }
 
@@ -178,6 +203,7 @@ namespace TakeTaikoSimulator.Graphics
         //   OpenTaiko（Silk.NET + GLFW）にも自前のボーダーレスは無い。
         public static void ApplyWindowMode()
         {
+            if (Platform.MobileHost.Active) return;   // スマホは、いつも画面いっぱい
             GameConfig game = ConfigManager.Game;
             Diagnostics.DebugLog.Event("画面の設定", $"ウィンドウ {game.WindowWidth}×{game.WindowHeight}　フルスクリーン {game.Fullscreen}");
 
@@ -231,6 +257,7 @@ namespace TakeTaikoSimulator.Graphics
         // 垂直同期と目標フレームレートを反映する
         public static void ApplyFrameSettings()
         {
+            if (Platform.MobileHost.Active) { Raylib.SetTargetFPS(0); return; }   // スマホは画面の速さ（120Hz など）に合わせて待つ
             GameConfig game = ConfigManager.Game;
 
             if (game.VSync) Raylib.SetWindowState(ConfigFlags.VSyncHint);
@@ -285,6 +312,7 @@ namespace TakeTaikoSimulator.Graphics
         public static Vector2 CanvasToWindow(Vector2 point)
         {
             GetViewport(out float x, out float y, out float scale);
+            scale *= uiZoom;
             return new Vector2(x + point.X * scale, y + point.Y * scale);
         }
 

@@ -135,7 +135,7 @@ namespace TakeTaikoSimulator.Audio
         {
             Generation++;
             SoundConfig sound = ConfigManager.Sound;
-            AppliedType = sound.OutputType;
+            AppliedType = Platform.MobileHost.Active ? AudioOutputType.Bass : sound.OutputType;   // スマホで使えるのは BASS だけ
             AudioOutputType wanted = AppliedType;
             int bufferMs = GetBufferMs(sound, wanted);
 
@@ -265,7 +265,9 @@ namespace TakeTaikoSimulator.Audio
             DeviceInitFlags flags = DeviceInitFlags.Latency;
             if (directSound) flags |= DeviceInitFlags.DirectSound;
 
-            if (!Bass.Init(-1, 44100, flags))
+            // スマホは 48000Hz が本来の速さ。ちがう速さだと、Android の変換が入って遅れが増える
+            int rate = Platform.MobileHost.Active ? 48000 : 44100;
+            if (!Bass.Init(-1, rate, flags))
             {
                 error = Bass.LastError.ToString();
                 return false;
@@ -284,12 +286,12 @@ namespace TakeTaikoSimulator.Audio
             //   （ふつうの BASS の曲は 500ms ためる。ミキサーでそれをやると、叩いた音がその分遅れる）
             int playbackDefault = Bass.GetConfig(Configuration.PlaybackBufferLength);
             Bass.Configure(Configuration.PlaybackBufferLength, Math.Max(BassBufferMs, UpdatePeriodMs * 2));
-            int mixer = BassMix.CreateMixerStream(44100, 2, BassFlags.MixerNonStop | BassFlags.Float);
+            int mixer = BassMix.CreateMixerStream(rate, 2, BassFlags.MixerNonStop | BassFlags.Float);
             Bass.Configure(Configuration.PlaybackBufferLength, playbackDefault);
             if (mixer != 0 && Bass.ChannelPlay(mixer))
             {
                 Mixer = mixer;
-                mixerBytesPerSecond = 44100L * 2 * sizeof(float);
+                mixerBytesPerSecond = (long)rate * 2 * sizeof(float);
                 bassMixerMode = true;
                 // 叩いた音はミキサーに入れず、前と同じくサンプルで直接鳴らす（11/27 たけらい「やっぱり音ズレまくり過ぎ」）：
                 //   ミキサーは自分でも先に音をためておく（上の PlaybackBufferLength。30ms くらい）ので、

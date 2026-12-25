@@ -58,6 +58,8 @@ namespace TakeTaikoSimulator.Overlays
         private float SidebarWidth => fullScreen ? 280 : 176;
         private float HintHeight => fullScreen ? 88 : 80;
         private float CurrentWidth => fullScreen ? Screen.Width : PanelWidth;
+        // スマホは指で押せるように大きく出す（12/25 たけらい「設定も押しづらい」）。確認の小窓は元から大きいので、そのまま
+        public static float TouchZoom => Platform.MobileHost.Active ? 1.5f : 1f;
 
         // 中身の並び
         private float SectionX => fullScreen ? 340 : 198;
@@ -99,8 +101,8 @@ namespace TakeTaikoSimulator.Overlays
         private bool restartOpen;   // 描画方式を変えて適用したあとの「再起動しますか？」
         private GameConfig ActiveGame => fullScreen ? draftGame! : ConfigManager.Game;
         // 右の中身のパネル（グラデーションの基準の四角。上に重ねる帯もこの四角の続きの色でぬる）
-        private Rectangle PanelArea => new Rectangle(SidebarWidth, HeaderHeight, CurrentWidth - SidebarWidth, Screen.Height - HeaderHeight - HintHeight);
-        private Rectangle BackArea => new Rectangle(0, 0, CurrentWidth, Screen.Height);   // 背景のグラデーションの基準
+        private Rectangle PanelArea => new Rectangle(SidebarWidth, HeaderHeight, CurrentWidth - SidebarWidth, Screen.ViewHeight - HeaderHeight - HintHeight);
+        private Rectangle BackArea => new Rectangle(0, 0, CurrentWidth, Screen.ViewHeight);   // 背景のグラデーションの基準
         private static readonly string[] UiThemeNames = { "ダーク", "さくら", "くれない" };   // 11/26 さくら色に作り直したので名前も（設定ファイルの値は Pink のまま）   // UiThemeKind の順
         private SoundConfig ActiveSound => fullScreen ? draftSound! : ConfigManager.Sound;
         private KeyConfig ActiveKey => fullScreen ? draftKey! : ConfigManager.Key;
@@ -553,12 +555,14 @@ namespace TakeTaikoSimulator.Overlays
         public void Draw()
         {
             bool helpWasOpen = ShowingFastHelp;
+            bool modal = TouchZoom != 1f && (ShowingFastHelp || confirmOpen || unsavedOpen || restartOpen || applyProblems != null || resetStep != 0 || presetNaming >= 0);
             bool animating = IsAnimating || waitingFastQuit != null;
             if (animating) Gui.SetMouseInputEnabled(false); // すべっている間はマウスにも反応しない
+            Screen.BeginZoom(TouchZoom);
             Gui.BeginFrame();
 
             Rectangle content = new Rectangle(SidebarWidth + 18, HeaderHeight + 16,
-                CurrentWidth - SidebarWidth - 42, Screen.Height - HeaderHeight - HintHeight - 32);
+                CurrentWidth - SidebarWidth - 42, Screen.ViewHeight - HeaderHeight - HintHeight - 32);
             if (!ShowingFastHelp && !confirmOpen && !unsavedOpen && !restartOpen && applyProblems == null && resetStep == 0 && !animating) UpdateScroll(content);
 
             // 後ろを暗くする(開き具合に合わせて)。全画面は開ききったら後ろが見えないので、動いている間だけ
@@ -574,7 +578,7 @@ namespace TakeTaikoSimulator.Overlays
             UiTheme.FillBackground(BackArea);   // 11/26 背景も斜めのグラデーション（全画面は画面全体、パネルはパネルの幅）
             UiTheme.FillPanel(PanelArea, 0f);   // 11/26 パネルは斜めのグラデーション（UiTheme）
             Raylib.DrawLine((int)SidebarWidth, (int)HeaderHeight, (int)SidebarWidth,
-                Screen.Height - (int)HintHeight, Gui.BorderColor);
+                (int)(Screen.ViewHeight - HintHeight), Gui.BorderColor);
 
             // はみ出しを切る範囲は、横にずらした分も足す(切る範囲は Translatef の影響を受けないので)
             Screen.BeginScissorMode((int)(content.X + slideX), (int)content.Y, (int)content.Width, (int)content.Height);
@@ -584,6 +588,7 @@ namespace TakeTaikoSimulator.Overlays
             float swEase = Math.Clamp((switchTime - SwitchDelay) / SwitchSeconds, 0f, 1f);   // #057：中身は等速でじわっと
             switchShift = SwitchShift * (1f - swEase);   // 下から上がる
 
+            Screen.BeginCull(content.Y, content.Y + content.Height);
             cursorY = 18;
             tips.Clear();
             hoveredTip = -1;
@@ -612,6 +617,7 @@ namespace TakeTaikoSimulator.Overlays
                 if (ConfigManager.Game.DebugMenu) DrawDebugSection();
             }
             EndCard();
+            Screen.EndCull();
             contentHeight = cursorY + 40;
             switchShift = 0f;
 
@@ -632,6 +638,13 @@ namespace TakeTaikoSimulator.Overlays
 
             DrawMessage();
 
+            if (modal)
+            {
+                Rlgl.PopMatrix();
+                Screen.EndZoom();
+                Rlgl.PushMatrix();
+                Gui.RefreshMouse();
+            }
             if (ShowingFastHelp)
             {
                 if (helpWasOpen) DrawFastHelp(); // ON を押したクリックで OK が押されないようにする
@@ -645,6 +658,7 @@ namespace TakeTaikoSimulator.Overlays
             else Gui.DrawPopups();
 
             Rlgl.PopMatrix();
+            Screen.EndZoom();
             DrawToast();
             if (animating) Gui.SetMouseInputEnabled(true);
         }
@@ -2010,7 +2024,7 @@ namespace TakeTaikoSimulator.Overlays
             if (messageTimer <= 0f) return;
 
             // 操作説明の1段上に出す
-            Rectangle bar = new Rectangle(SidebarWidth, Screen.Height - HintHeight - 64, CurrentWidth - SidebarWidth, 64);
+            Rectangle bar = new Rectangle(SidebarWidth, Screen.ViewHeight - HintHeight - 64, CurrentWidth - SidebarWidth, 64);
             UiTheme.FillPanelPart(PanelArea, bar);
             FontManager.Draw(FitText(message, CurrentWidth - LabelX - 20, 26), LabelX, bar.Y + 18, 26, messageColor);
         }
@@ -2029,7 +2043,7 @@ namespace TakeTaikoSimulator.Overlays
             else if (Gui.IsSliderFocused) hint = "←→：±1　Shift＋←→：±10　数字クリック：直接入力";
             else hint = fullScreen ? "Esc：戻る　スライダーは←→でも調整できます" : "Esc：閉じる　スライダーは←→でも調整できます";
 
-            Rectangle bar = new Rectangle(0, Screen.Height - HintHeight, CurrentWidth, HintHeight);
+            Rectangle bar = new Rectangle(0, Screen.ViewHeight - HintHeight, CurrentWidth, HintHeight);
             UiTheme.FillBackgroundPart(BackArea, bar);
             Raylib.DrawLine(0, (int)bar.Y, (int)CurrentWidth, (int)bar.Y, Gui.BorderColor);
             FontManager.Draw(hint, fullScreen ? LabelX : 24, bar.Y + 26, 20, Gui.SubTextColor);
@@ -2383,7 +2397,7 @@ namespace TakeTaikoSimulator.Overlays
 
         private void DrawSidebar()
         {
-            UiTheme.FillBackgroundPart(BackArea, new Rectangle(0, HeaderHeight, SidebarWidth, Screen.Height - HeaderHeight - HintHeight));
+            UiTheme.FillBackgroundPart(BackArea, new Rectangle(0, HeaderHeight, SidebarWidth, Screen.ViewHeight - HeaderHeight - HintHeight));
             FontManager.Draw("カテゴリ", 28, HeaderHeight + 20, 19, Gui.SubTextColor);
             Category current = GetCurrentCategory();
             Category[] categories = VisibleCategories;
@@ -2440,7 +2454,7 @@ namespace TakeTaikoSimulator.Overlays
             // 終了操作は残す。装飾アイコンの代わりに文字で明示する
             if (!fullScreen)
             {
-                Rectangle quit = new Rectangle(12, Screen.Height - HintHeight - 74, SidebarWidth - 24, 52);
+                Rectangle quit = new Rectangle(12, Screen.ViewHeight - HintHeight - 74, SidebarWidth - 24, 52);
                 if (Gui.Button(quit, "終了")) Game.ShouldExit = true;
             }
         }

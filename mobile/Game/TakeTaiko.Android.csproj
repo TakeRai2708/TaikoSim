@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- TakeTaiko の Android 版。本体（TakeTaikoSimulator）のコードをそのまま入れて、タッチと置き場所だけここで足す。オンラインはまだ無し -->
+	<PropertyGroup>
+		<TargetFramework>net10.0-android</TargetFramework>
+		<SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
+		<OutputType>Exe</OutputType>
+		<AssemblyName>TakeTaiko</AssemblyName>
+		<RootNamespace>TakeTaikoSimulator</RootNamespace>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+		<ApplicationId>io.github.takerai2708.taketaiko</ApplicationId>
+		<ApplicationTitle>TakeTaiko</ApplicationTitle>
+		<ApplicationVersion>5</ApplicationVersion>
+		<ApplicationDisplayVersion>0.1.4</ApplicationDisplayVersion>
+		<RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+		<AndroidPackageFormats>apk</AndroidPackageFormats>
+		<!-- 全部のコードを先に機械語にしておく（遊んでいる途中の変換で遅くならないように） -->
+		<RunAOTCompilation>true</RunAOTCompilation>
+		<AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+		<!-- 本体は Windows 用の部品も入ったままコンパイルする（使う所は OperatingSystem で分けてある） -->
+		<NoWarn>$(NoWarn);CA1416;CA1422;CS0618;CS8632</NoWarn>
+		<SrcDir>$(MSBuildThisFileDirectory)../../TakeTaikoSimulator/</SrcDir>
+	</PropertyGroup>
+	<ItemGroup>
+		<!-- 本体の Color・Button などと名前がぶつからないように -->
+		<Using Remove="Android.App" />
+		<Using Remove="Android.Widget" />
+		<Using Remove="Android.OS.Bundle" />
+		<Compile Include="$(SrcDir)**/*.cs" Exclude="$(SrcDir)obj/**;$(SrcDir)bin/**" LinkBase="Core" />
+		<Compile Include="../Shared/*.cs" LinkBase="Shared" />
+		<ProjectReference Include="../../tools/takeaudio/Engine/TakeAudio.Engine.csproj" />
+		<PackageReference Include="Raylib-cs" Version="8.1.0" ExcludeAssets="native" />
+		<PackageReference Include="ManagedBass" Version="3.1.1" />
+		<PackageReference Include="ManagedBass.Mix" Version="3.1.1" />
+		<PackageReference Include="ManagedBass.Wasapi" Version="3.1.1" />
+		<PackageReference Include="ManagedBass.Asio" Version="3.1.1" />
+	</ItemGroup>
+	<ItemGroup>
+		<AndroidNativeLibrary Include="../native/libs/arm64-v8a/*.so" Abi="arm64-v8a" />
+		<AndroidNativeLibrary Include="../native/libs/x86_64/*.so" Abi="x86_64" />
+		<!-- フォント・シンプルスキン・打音・ライセンス（mobile/native/pack-assets.sh で作る。最初の起動で取り出す） -->
+		<AndroidAsset Include="../native/libs/bundle.zip" LogicalName="bundle.zip" />
+		<AndroidResource Include="$(SrcDir)Assets/Branding/AppIcon.png" Link="Resources/mipmap-xxhdpi/appicon.png" />
+		<EmbeddedResource Include="$(SrcDir)Assets/Branding/AppIcon.png" LogicalName="TakeTaikoSimulator.AppIcon.png" />
+		<EmbeddedResource Include="$(SrcDir)Assets/Branding/Logo.png" LogicalName="TakeTaikoSimulator.Logo.png" />
+		<EmbeddedResource Include="$(SrcDir)Global/PuchiChara/もちリーフ/**/*" LogicalName="Bundled/Global/PuchiChara/もちリーフ/%(RecursiveDir)%(Filename)%(Extension)" />
+		<EmbeddedResource Include="$(SrcDir)Assets/SkinSounds/**/*" LogicalName="Bundled/Assets/SkinSounds/%(RecursiveDir)%(Filename)%(Extension)" />
+	</ItemGroup>
+</Project>

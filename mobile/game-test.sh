@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# エミュレーターで、本体の Android 版を通しで動かす：起動 → 名前 → モード → 選曲 → 演奏 → 結果 → ログを出す
+set -uo pipefail
+python3 -m pip install -q --break-system-packages pillow
+APP=io.github.takerai2708.taketaiko
+DIR=/sdcard/Android/data/$APP/files     # ゲームのデータ
+INBOX=/sdcard/Android/media/$APP       # PC から置く所
+mkdir -p shots; failed=0
+bad() { echo "まちがい：$1"; failed=1; }
+notes() { adb logcat -d -s TakeTaiko:I; }
+scene() { notes | grep -oE '画面 [A-Za-z]+Scene' | tail -1 | cut -d' ' -f2; }
+wait_scene() { for _ in $(seq 1 "$2"); do [ "$(scene)" = "$1" ] && return 0; sleep 1; done; return 1; }
+shot() { adb exec-out screencap -p > "shots/game-$1.png"; }
+adb shell settings put secure immersive_mode_confirmations confirmed
+
+# 試し用の曲（ピッという音と、簡単な譜面）
+python3 - <<'PY'
+import math, os, struct, wave
+os.makedirs('song/01', exist_ok=True)
+w = wave.open('song/01/a.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
+w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(i * 2 * math.pi * 880 / 44100) * math.exp(-(i % 22050) / 1500))) for i in range(44100 * 22))); w.close()
+open('song/01/a.tja', 'w', encoding='utf-8-sig').write('TITLE:ためしの曲\nBPM:120\nWAVE:a.wav\nOFFSET:-1\n\nCOURSE:Oni\nLEVEL:5\n\n#START\n' + '1020102010201120,\n' * 8 + '#END\n')
+PY
+# 曲は zip で置く（開いたときに取り出して、zip は消えるはず）
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile('曲_ためし.zip', 'w') as z:
+    z.writestr('01 ためし/box.def', '#TITLE:ためし\n'.encode('utf-8-sig'))
+    for n in ('a.wav', 'a.tja'): z.write('song/01/' + n, '01 ためし/ためしの曲/' + n)
+PY
+# PC から入れる道具（tools/phone/Send-Phone.ps1）を、このエミュレーターで本当に動かす：アプリを入れる → zip をコピー → 開く
+mkdir -p "phone/Songs" "phone/Skins"; mv 曲_ためし.zip "phone/Songs/05 ためし's ～曲～.zip"
+adb install -r TakeTaiko.apk | tail -1; adb shell mkdir -p "'$INBOX/Songs/02 フォルダのまま/あ'" "$INBOX/Skins/TaikoSim-Simple/Image/01.Entry"   # 入れる前だと、置く所を作れない
+# S25 Ultra で起きた形：前から置いてあって、アプリのものではない絵がある／フォルダのまま置いた曲もある
+adb push TakeTaikoSimulator/Skins/TaikoSim-Simple/Image/01.Entry/CreditBar.png "$INBOX/Skins/TaikoSim-Simple/Image/01.Entry/CreditBar.png" | tail -1
+adb push song/01/. "$INBOX/Songs/02 フォルダのまま/あ/" | tail -1
+adb shell ls "'$INBOX/Songs/02 フォルダのまま/あ'" | grep -q a.tja || { echo 'まちがい：試験の準備で、曲を置けていない'; exit 1; }
+adb logcat -c
+pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone" -Apk "$PWD/TakeTaiko.apk" -Adb "$(command -v adb)" -Pick all || { echo 'まちがい：PC から入れる道具が止まった'; exit 1; }
+
+SIZE="$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+')"; S="${SIZE%x*}"; L="${SIZE#*x}"
+tap() { adb shell input tap $(((L - S * 16 / 9) / 2 + S * $1 / 1080)) $((S * $2 / 1080)); }   # 1920×1080 の座標
+don() { tap 1060 900; }; ka_left() { tap 170 700; }; ka_right() { tap 1750 700; }
+
+wait_scene EntryScene 120 || bad '最初の画面まで行かない'
+sleep 3; shot 1-entry
+adb shell "ls $INBOX/Songs $DIR/Songs"; adb shell ls "$INBOX/Songs" | grep -qE 'zip|フォルダ' && bad '置いたものが残っている'
+adb shell ls -R "'$DIR/Songs/02 フォルダのまま'" | grep -q a.tja || bad 'フォルダのまま置いた曲が移っていない'
+notes | grep -q '取り出せなかった\|移せなかった' && bad '移せないものがあった'
+adb shell ls "'$DIR/Songs/01 ためし/ためしの曲'" | grep -q a.tja || bad 'zip の中身が出ていない'
+# 設定：右上の「設定」で開いて、なぞってスクロールして、「もどる」で閉じる
+tap 2025 100; sleep 7; shot 1b-settings
+adb shell input swipe $((L / 2 - 200)) $((S * 80 / 100)) $((L / 2 - 200)) $((S * 30 / 100)) 300; sleep 2; shot 1c-scrolled
+notes | grep -q '設定.* FPS' || bad '設定が開いていない'
+tap -105 100; sleep 2
+for n in $(seq 1 40); do
+  [ "$(scene)" = EntryScene ] || break
+  if notes | grep -q '文字入力の窓' && [ -z "${named:-}" ]; then named=1; sleep 2; shot 2-name; adb shell input text Take; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 3; fi
+  if [ $((n % 2)) = 1 ]; then don; else ka_left; fi; sleep 2
+done
+wait_scene ModeSelectScene 20 || bad 'モード選択まで行かない'
+sleep 3; shot 3-mode; don
+wait_scene SongSelectScene 30 || bad '選曲まで行かない'
+sleep 4; shot 4-songs
+for _ in 1 2 3; do
+  don; sleep 4; [ "$(scene)" = SongSelectScene ] || break
+  don; sleep 4; shot 5-course
+  for _ in 1 2 3 4 5; do ka_right; sleep 1; done
+  don; wait_scene PlayScene 20 && break
+done
+wait_scene PlayScene 5 || bad '演奏まで行かない'
+sleep 2; for n in $(seq 1 60); do if [ $((n % 2)) = 1 ]; then don; else ka_right; fi; [ $n = 12 ] && shot 6-play; [ "$(scene)" = PlayScene ] || break; done
+wait_scene ResultScene 60 || bad '結果まで行かない'
+sleep 5; shot 7-result
+
+# 上書きで入れ直しても（アプリの更新）、また始められるか
+adb install -r TakeTaiko.apk | tail -1; adb logcat -c
+# スキンの「足りない分だけ」の zip も送る：入っているスキンには足して、入っていないスキンのは送らない
+mkdir -p phone2/Skins; python3 -c "
+import zipfile
+for n in ('TaikoSim-Simple', 'Nai'): zipfile.ZipFile(f'phone2/Skins/{n}_追加.zip', 'w').writestr(n + '/Image/Anime.aup2', 'x')"
+pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone2" -Adb "$(command -v adb)" -Pick fix || bad '足りない分を送れない'
+wait_scene EntryScene 60 || { bad '更新したあと始まらない'; adb shell dumpsys window | grep mCurrentFocus; }; shot 8-update
+adb shell ls "$DIR/Skins/TaikoSim-Simple/Image" | grep -q Anime.aup2 || bad '足りない分が入っていない'
+adb shell ls "$DIR/Skins" | grep -q Nai && bad '入っていないスキンの分まで入った'
+
+echo '--- ゲームのログ（TakeTaiko）'; notes | cut -c1-400 | tail -30
+echo '--- ゲームのログのファイル'; adb shell "ls -R $DIR/Logs | head; cat $DIR/Logs/*/System/TaikoSim.log" > shots/game-log.txt; grep -vE '重さ' shots/game-log.txt | cut -c1-250 | head -90
+python3 - <<'PY' || bad 'なぞってもスクロールしていない'
+from PIL import Image, ImageChops, ImageStat
+a, b = (Image.open(f'shots/game-{n}.png').convert('L') for n in ('1b-settings', '1c-scrolled'))
+w, h = a.size; box = (w // 3, h // 5, w // 2, h * 4 // 5)
+d = ImageStat.Stat(ImageChops.difference(a.crop(box), b.crop(box))).mean[0]; print('スクロールの前と後の差', d); raise SystemExit(d < 3)
+PY
+echo '--- 落ちた記録'; adb logcat -d > shots/game-logcat.txt; grep -E 'FATAL|AndroidRuntime: [^>]|Fatal signal|DllNotFound|UnsatisfiedLink|ANR in|raylib *: (WARN|ERR)|WARNING:|止まった' shots/game-logcat.txt | grep -v 'monkey' | tail -30
+adb shell pidof "$APP" >/dev/null || bad '落ちた'
+grep -q 'エラー\]' shots/game-log.txt && bad 'ログにエラーがある'
+[ $failed = 0 ] && echo 'OK：起動から結果まで通った'
+exit $failed

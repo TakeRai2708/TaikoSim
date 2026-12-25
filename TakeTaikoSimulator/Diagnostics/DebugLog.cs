@@ -170,7 +170,7 @@ namespace TakeTaikoSimulator.Diagnostics
         }
 
         // 測り始め(返した値を End に渡す)。記録も表示もしていないときは 0 を返して、何もしない
-        public static long Begin() => Active || ConfigManager.Game.ShowPerfOverlay ? Stopwatch.GetTimestamp() : 0;
+        public static long Begin() => Active || ConfigManager.Game.ShowPerfOverlay || Platform.MobileHost.Active ? Stopwatch.GetTimestamp() : 0;
 
         public static void End(PerfSection section, long started)
         {

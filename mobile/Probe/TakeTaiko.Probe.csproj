@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- Android のお試しアプリ（12/25）：絵・音・タッチが、本当にスマホで動くかだけを確かめる。ゲーム本体はまだ入れない -->
+	<PropertyGroup>
+		<TargetFramework>net10.0-android</TargetFramework>
+		<SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
+		<OutputType>Exe</OutputType>
+		<RootNamespace>TakeTaiko.Mobile</RootNamespace>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<ApplicationId>io.github.takerai2708.taketaiko.probe</ApplicationId>
+		<ApplicationTitle>TakeTaiko おためし</ApplicationTitle>
+		<ApplicationVersion>2</ApplicationVersion>
+		<ApplicationDisplayVersion>0.0.2</ApplicationDisplayVersion>
+		<RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+		<AndroidPackageFormats>apk</AndroidPackageFormats>
+	</PropertyGroup>
+	<ItemGroup>
+		<Compile Include="../Shared/*.cs" LinkBase="Shared" />
+	</ItemGroup>
+	<ItemGroup>
+		<!-- 中に入っている Linux 用の libraylib.so は使わない（native/build-native.sh で作ったものを入れる） -->
+		<PackageReference Include="Raylib-cs" Version="8.1.0" ExcludeAssets="native" />
+		<PackageReference Include="ManagedBass" Version="3.1.1" />
+	</ItemGroup>
+	<ItemGroup>
+		<AndroidNativeLibrary Include="../native/libs/arm64-v8a/*.so" Abi="arm64-v8a" />
+		<AndroidNativeLibrary Include="../native/libs/x86_64/*.so" Abi="x86_64" />
+		<AndroidAsset Include="../../TakeTaikoSimulator/Assets/Fonts/NotoSansJP-Regular.ttf" LogicalName="NotoSansJP-Regular.ttf" />
+	</ItemGroup>
+</Project>

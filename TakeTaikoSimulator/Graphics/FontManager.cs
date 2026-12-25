@@ -95,6 +95,7 @@ namespace TakeTaikoSimulator.Graphics
         // 文字を表示する(Raylib.DrawText の代わりに使う)
         public static void Draw(string text, float x, float y, float size, Color color)
         {
+            if (Screen.IsCulled(y - size, y + size * 2 * (1 + text.AsSpan().Count('\n')))) return;
             if (systemFont != null)
             {
                 systemFont.DrawSharp(text, new Vector2(x, y), size, color);

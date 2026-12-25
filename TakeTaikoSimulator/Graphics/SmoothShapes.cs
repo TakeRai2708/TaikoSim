@@ -153,7 +153,7 @@ void main()
 
     private static void Draw(Rectangle area, float radius, float stroke, Color color)
     {
-        if (color.A == 0 || area.Width <= 0 || area.Height <= 0) return;
+        if (color.A == 0 || area.Width <= 0 || area.Height <= 0 || !turned && Screen.IsCulled(area.Y - 2, area.Y + area.Height + 2)) return;
         radius = Math.Clamp(radius, 0, Math.Min(area.Width, area.Height) / 2);
         if (!Prepare())
         {
@@ -221,14 +221,18 @@ void main()
 
     public static void Line(Vector2 start, Vector2 end, float width, Color color)
     {
-        if (width <= 0) return;
+        if (width <= 0 || Screen.IsCulled(Math.Min(start.Y, end.Y) - width, Math.Max(start.Y, end.Y) + width)) return;
         Vector2 direction = end - start;
         Rlgl.PushMatrix();
         Rlgl.Translatef(start.X, start.Y, 0);
         Rlgl.Rotatef(MathF.Atan2(direction.Y, direction.X) * 180 / MathF.PI, 0, 0, 1);
+        turned = true;   // 回して描くので、中の座標では見えるかどうかを決められない（上で決めた）
         Rectangle(new(-width / 2, -width / 2, direction.Length() + width, width), width / 2, color);
+        turned = false;
         Rlgl.PopMatrix();
     }
+
+    private static bool turned;
 
     private static void Quad(Rectangle area, Color color)
     {

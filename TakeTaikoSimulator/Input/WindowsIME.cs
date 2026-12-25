@@ -148,6 +148,7 @@ namespace TakeTaikoSimulator.Input
         {
             if (!IsActive)
             {
+                TouchWanted = requested;
                 requested = false;
                 return;
             }
@@ -156,6 +157,10 @@ namespace TakeTaikoSimulator.Input
             if (requested) PlaceCandidateWindow();
             requested = false;
         }
+
+        // Android 版：文字の入力欄にいるか。いたら、スマホの文字入力の窓を出して、入れた文字を AddText で渡してもらう（mobile/Game/TouchDrum.cs）
+        internal static bool TouchWanted { get; private set; }
+        internal static void AddText(string text) => resultText += text;
 
         // 確定した文字を取り出す(取り出したら空になる)
         public static string TakeResultText()
