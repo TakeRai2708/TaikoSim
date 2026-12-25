@@ -220,6 +220,7 @@ namespace TakeTaikoSimulator.UI
             mouse = Screen.GetMousePosition();
             mousePressed = mouseInputEnabled && Raylib.IsMouseButtonPressed(MouseButton.Left);
             mouseDown = mouseInputEnabled && Raylib.IsMouseButtonDown(MouseButton.Left);
+            clip = FullScreen();   // 前の画面・前のフレームのクリック範囲を引き継がない（しぼる画面は、このあとに SetClip する。12/25）
             blocked = popupId != null;
             popupJustOpened = false;
             caretTimer += Raylib.GetFrameTime();

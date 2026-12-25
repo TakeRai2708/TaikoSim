@@ -18,6 +18,10 @@ namespace TakeTaikoSimulator.Audio
     //   Update は Game が毎フレーム呼ぶ（画面の切り替え中も）。
     public static class MenuVoice
     {
+        /// <summary>案内の声をくり返す間隔（秒）。鳴り始めから次の鳴り始めまで。エントリー・モード選択・選曲で同じ</summary>
+        //   12/24 たけらい「エントリーとモード選択、曲を選ぶドンの音声、5秒に一回にしよう」（モード選択だけ、鳴り終わったらすぐだった）
+        public const double GuidePeriod = 5.0;
+
         private sealed class Voice
         {
             public required SoundEffect Sound;
@@ -73,14 +77,14 @@ namespace TakeTaikoSimulator.Audio
             if (Start(file)) left = Math.Max(left, loopPeriod);
         }
 
-        /// <summary>first を鳴らして、鳴り終わったら loopFile をくり返す</summary>
-        public static void PlayThenLoop(string first, string loopFile)
+        /// <summary>first を鳴らして、鳴り終わったら loopFile を periodSeconds 秒ごとにくり返す</summary>
+        public static void PlayThenLoop(string first, string loopFile, double periodSeconds = 0)
         {
             pending = null;
             loop = null;
-            loopPeriod = 0;
+            loopPeriod = periodSeconds;
             nextLoop = loopFile;
-            if (!Start(first)) Loop(loopFile);   // 1つめが無いスキンなら、すぐくり返しへ
+            if (!Start(first)) Loop(loopFile, periodSeconds);   // 1つめが無いスキンなら、すぐくり返しへ
         }
 
         /// <summary>くり返しをやめる（今鳴っている声は最後まで鳴らす）</summary>
@@ -127,7 +131,7 @@ namespace TakeTaikoSimulator.Audio
                 string file = nextLoop;
                 nextLoop = null;
                 loop = file;
-                Start(file);
+                if (Start(file)) left = Math.Max(left, loopPeriod);
             }
             else if (loop != null)
             {

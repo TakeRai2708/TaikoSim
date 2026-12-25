@@ -105,6 +105,9 @@ public partial class PlayScene
             return true;
         }
 
+        // クリックを受け取る準備。これが無くて、特訓のボタン・メニュー・小節のクリックが全部効かなかった（12/24 たけらい）
+        Gui.BeginFrame();
+        Gui.ResetClip();
         trainingScroll.Update(dt);
         if (UpdateTrainingExit(dt)) return true;
         // 演奏オプションの板・メニュー・譜面の流れが出ている間は、キーはそちらで使う
@@ -251,7 +254,13 @@ public partial class PlayScene
         if (trainingOptions.IsOpen) trainingOptions.Close();
         else if (trainingFlowOpen) CloseTrainingFlow();
         else if (trainingMenuOpen) { trainingMenuOpen = false; MenuSounds.Ka(); }
-        else if (!trainingPaused) PauseTraining();
+        else
+        {
+            if (!trainingPaused) PauseTraining();
+            // ここから押し続けたら終わる。Esc を押したコマは、本体（Game.Update）が「戻る」に使って Update を呼ばないので、
+            //   UpdateTrainingExit では「押された」を見つけられない（12/24 たけらい「長押しで終わるができない」）
+            trainingExitHold = 0f;
+        }
     }
 
     private bool UpdateTrainingExit(float dt)

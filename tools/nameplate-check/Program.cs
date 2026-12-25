@@ -56,6 +56,27 @@ try
     using (var doc = JsonDocument.Parse(File.ReadAllText(PlayerDataStore.AppearancePath(1))))
         Check(!doc.RootElement.GetProperty("isShowScore").GetBoolean(), "他アプリのプレイヤー設定を削除しない");
     Check(!PlayerDataStore.Appearance(2).IsUsePuchiChara, "別プレイヤーへ着せ替えが漏れない");
+    // 12/25：前に読めた控えがあれば、壊れた名前・着せ替え・設定をそこから戻す
+    {
+        string name3 = PlayerDataStore.NamePath(3), wear1 = PlayerDataStore.AppearancePath(1);
+        string before = File.ReadAllText(name3);
+        File.WriteAllText(name3, new string('\0', 200));   // 停電のときによくある、中身が全部 0 のファイル
+        File.WriteAllText(wear1, "{\"donchan");
+        PlayerDataStore.Reload();
+        Check(PlayerDataStore.NamePlate(3).Name == "3番目" && File.ReadAllText(name3) == before
+            && File.ReadAllText(name3 + ".bak")[0] == '\0', "壊れた名前を控えから戻し、壊れたほうも残す");
+        Check(PlayerDataStore.Appearance(1).DonchanType == 1, "壊れた着せ替えを控えから戻す（控えは、起動して最初に読めたときの中身）");
+        PlayerSettingsFile own = PlayerSettings.ForNewData();
+        own.HiSpeed = 2.5f;
+        PlayerSettings.Save(3, own);
+        PlayerSettings.Load(3);
+        File.WriteAllText(PlayerSettings.PathFor(3), "null");
+        Check(PlayerSettings.Load(3).HiSpeed == 2.5f, "壊れた設定を控えから戻す");
+        PlayerDataReset.Run(3, PlayerDataParts.Name | PlayerDataParts.Settings);
+        Check(!PlayerDataStore.HasName(3) && !File.Exists(name3 + ".good") && !File.Exists(PlayerSettings.PathFor(3) + ".good"),
+            "初期化したデータは控えからも消す");
+        PlayerDataStore.Save(3, new NamePlateConfig { Name = "3番目" });
+    }
     File.WriteAllText(PlayerDataStore.NamePath(3), "{invalid");
     PlayerDataStore.Reload();
     bool rejected = false;

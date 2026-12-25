@@ -146,6 +146,15 @@ try
         && !SongHistory.SaveRecord("x.tja", CourseType.Oni, SongClearType.Cleared, 1, 1).Saved, "読めなかった記録を上書きしない");
     File.Delete(SongHistory.ProfilePath(2) + ".bak");
     File.WriteAllText(SongHistory.ProfilePath(2), "{}");
+    // 12/25：ゲストの記録は、ほかのデータを選んで戻っても残り（2人プレイのあと）、エントリーに戻ると消える
+    SongHistory.SelectProfile(PlayerDataStore.GuestSlot);
+    SongHistory.SaveRecord("guest.tja", CourseType.Oni, SongClearType.Cleared, 555, 1);
+    SongHistory.SelectProfile(3);
+    SongHistory.SelectProfile(PlayerDataStore.GuestSlot);
+    Check(SongHistory.GetRecord("guest.tja", CourseType.Oni).Score == 555, "ゲストの記録が、2人プレイのあとも残る");
+    PlayerSettings.Deactivate();
+    Check(SongHistory.GetRecord("guest.tja", CourseType.Oni).Score == 0 && SongHistory.Recent.Count == 0, "エントリーに戻るとゲストの記録は消える");
+    SongHistory.SelectProfile(2);
     // 設定：書きかけで切れたら控えから戻す。ほかのソフトが使っている間は、落ちずに、上書きもしない
     {
         var configs = TakeTaikoSimulator.Configs.ConfigManager.ConfigFolder;

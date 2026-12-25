@@ -125,6 +125,7 @@ namespace TakeTaikoSimulator.Overlays
         private void KeepApplyProblems()
         {
             applyProblems = null;
+            if (!fullScreen && savedSound != null) CopyOutput(ConfigManager.Sound, savedSound);   // 閉じるときに、もう一度聞かない
             ShowMessage("反映できなかった設定も、選んだ値のまま保存しました（次の起動でもう一度試します）", SuccessColor);
             CloseIfWaiting();
         }
@@ -182,7 +183,9 @@ namespace TakeTaikoSimulator.Overlays
             else
             {
                 // F1：すぐ反映されるものは聞かない。［適用］が要る音の出力とスキンだけ
-                if (AudioOutputPending(ConfigManager.Sound))
+                //   音の出力は、このパネルで変えたときだけ。機器が無くてほかの方式で鳴っているだけなら聞かない
+                //   （12/25：何も変えていないのに、閉じるたびに「BASS → BASS」と聞いていた）
+                if (AudioOutputPending(ConfigManager.Sound) && (savedSound == null || !SameOutput(savedSound, ConfigManager.Sound)))
                     lines.Add($"音の出力：{AudioManager.GetTypeName(AudioManager.CurrentType)} → {AudioManager.GetTypeName(ConfigManager.Sound.OutputType)}");
                 if (!InPlay && !SameSkinPath(ConfigManager.Skin.GetCurrentSkinPath(), SkinManager.CurrentPath))
                     lines.Add($"スキン：{SkinManager.CurrentName} → {ConfigManager.Skin.SkinName}");
@@ -204,6 +207,9 @@ namespace TakeTaikoSimulator.Overlays
         }
 
         private static string OnOff(bool value) => value ? "オン" : "オフ";
+
+        private static bool SameOutput(SoundConfig a, SoundConfig b) => a.OutputType == b.OutputType
+            && a.BassBufferMs == b.BassBufferMs && a.WasapiBufferMs == b.WasapiBufferMs && a.AsioDevice == b.AsioDevice;
 
         // 音の出力の項目（方式・バッファ・ASIO の機器）だけを写す
         private static void CopyOutput(SoundConfig from, SoundConfig to)

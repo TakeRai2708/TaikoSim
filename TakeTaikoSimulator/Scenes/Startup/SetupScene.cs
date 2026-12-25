@@ -194,7 +194,14 @@ namespace TakeTaikoSimulator.Scenes
                     break;
 
                 case Step.Keys:
-                    if (keyIndex >= partsToAsk.Length) step = Step.Done; // 全部決まったときだけ進める
+                    if (keyIndex < partsToAsk.Length) break; // 全部決まったときだけ進める
+                    // 札を押して外したまま進むと、その場所をたたけない（12/25）
+                    if (ConfigManager.Key.GetEmptyParts() is { Count: > 0 } empty)
+                    {
+                        ShowMessage($"{KeyConfig.GetDrumPartName(empty[0])}のキーがありません。［追加］で入れてください", ErrorColor);
+                        break;
+                    }
+                    step = Step.Done;
                     break;
 
                 case Step.Done:

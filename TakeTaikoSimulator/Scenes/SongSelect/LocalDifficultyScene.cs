@@ -52,8 +52,6 @@ public sealed class LocalDifficultyScene(SongEntry song) : Scene
         chara.Update(dt);
         preview.Update(dt);
         if (leaving || Game.IsSettingsOpen) return;
-        NamePlate.DrawPlayers();
-        PuchiChara.DrawPlayers("songSelect");
         if (optionPlayer >= 0)
         {
             if (InputManager.IsSystemPressed(SystemAction.QuickOption))
@@ -116,6 +114,8 @@ public sealed class LocalDifficultyScene(SongEntry song) : Scene
         Gui.BeginFrame();
         Raylib.ClearBackground(new Color(12, 20, 33, 255));
         if (CharaBaker.Config is CharaConfig cc) chara.DrawPlayers(cc.SongSelectX, cc.SongSelectY, cc.SongSelectScale, LocalSession.Players);
+        PuchiChara.DrawPlayers("songSelect");
+        NamePlate.DrawPlayers();
         Outlined(song.Title, new(80, 50, 1760, 110), 56, Color.White, Color.Black);
         for (int p = 0; p < 2; p++)
         {

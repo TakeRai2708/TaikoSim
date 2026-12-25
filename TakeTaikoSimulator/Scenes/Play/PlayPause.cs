@@ -173,6 +173,8 @@ public partial class PlayScene
     {
         float open = Math.Clamp(pauseAge / PauseOpenSeconds, 0f, 1f);
         float ease = 1f - MathF.Pow(1f - open, 3f);   // easeOutCubic
+        // スキンの絵のメニューでもマウスを使うので、先に呼ぶ（12/25：後ろにあって、A-Style ではクリックが全部効かなかった）
+        Gui.BeginFrame();
         if (DrawPauseImages(ease, open >= 1f)) return;
         Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, new Color(0, 0, 0, (int)(165 * ease)));
 
@@ -181,8 +183,6 @@ public partial class PlayScene
         float height = pad + titleHeight + items.Length * itemHeight + (items.Length - 1) * gap + pad;
         Rectangle panel = new Rectangle((Screen.Width - width) / 2f, (Screen.Height - height) / 2f + 8f * (1f - ease), width, height);
 
-        Gui.BeginFrame();
-        Gui.ResetClip();
         SmoothShapes.Rectangle(new Rectangle(panel.X, panel.Y + 8f, panel.Width, panel.Height), 24f, new Color(0, 0, 0, (int)(90 * ease)));   // 影
         UiTheme.FillPanel(panel, 24f, ease);
         SmoothShapes.Border(panel, 24f, 1.5f, Gui.WithAlpha(Gui.BorderColor, ease));

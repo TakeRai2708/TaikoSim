@@ -475,6 +475,17 @@ namespace TakeTaikoSimulator.Graphics
                 if (width <= 0 || height <= 0 || fps <= 0 || fps > 240)
                     throw new FormatException("キャンバスまたはフレームレートが不正です");
                 List<TimelineObject> objects = new();
+                // 効果 [番号.n] を、部品 [番号] ごとに1回でまとめる
+                //   12/25：部品ごとに全部の行を探し直していて、A-Style の「上の背景4」（94万文字）で、曲の始まりが約1秒止まっていた
+                Dictionary<string, List<(int Order, Dictionary<string, string> Values)>> effectsOf = new(StringComparer.Ordinal);
+                foreach (var (name, values) in sections)
+                {
+                    int dot = name.IndexOf('.');
+                    if (dot <= 0 || !int.TryParse(name.AsSpan(0, dot), NumberStyles.None, CultureInfo.InvariantCulture, out _)) continue;
+                    string owner = name[..dot];
+                    if (!effectsOf.TryGetValue(owner, out var list)) effectsOf[owner] = list = new();
+                    list.Add((int.Parse(name.AsSpan(dot + 1), CultureInfo.InvariantCulture), values));
+                }
                 foreach (var (name, values) in sections)
                 {
                     if (!int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out int id)) continue;
@@ -485,28 +496,28 @@ namespace TakeTaikoSimulator.Graphics
                     int last = int.Parse(ends[1], CultureInfo.InvariantCulture);
                     if (first < 0 || last < first || last >= 36000)
                         throw new FormatException("フレーム範囲が大きすぎるか不正です");
-                    var effects = sections.Where(pair => pair.Key.StartsWith(name + ".", StringComparison.Ordinal))
-                        .OrderBy(pair => int.Parse(pair.Key[(name.Length + 1)..], CultureInfo.InvariantCulture))
-                        .Select(pair => pair.Value).ToArray();
+                    var effects = effectsOf.TryGetValue(name, out var found)
+                        ? found.OrderBy(e => e.Order).Select(e => e.Values).ToArray() : Array.Empty<Dictionary<string, string>>();
                     TimelineObject item = TimelineObject.Parse(id, (int)Number(values, "layer", 0), first, last,
                         effects, relative[..relative.LastIndexOf('/')]);
                     objects.Add(item);
                 }
                 int length = objects.Count == 0 ? 1 : objects.Max(item => item.Last) + 1;
                 objects.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : a.Id.CompareTo(b.Id));
-                Command[][] frames = new Command[length][];
-                for (int frame = 0; frame < length; frame++)
+                // 部品ごとに、出ているコマだけを見る（objects の順に足すので、重なる順は変わらない）
+                List<Command>?[] building = new List<Command>?[length];
+                TimelineObject[] groups = objects.Where(item => item.IsGroup).ToArray();
+                foreach (TimelineObject item in objects)
                 {
-                    List<Command> commands = new();
-                    foreach (TimelineObject item in objects)
+                    if (item.Texture is not Texture2D texture) continue;
+                    for (int frame = item.First; frame <= item.Last; frame++)
                     {
-                        if (!item.Active(frame) || item.Texture is not Texture2D texture) continue;
                         Matrix3x2 transform = item.Transform(frame);
                         // 下の番号の制御から外側に重ねる。対象レイヤー数=0は、その下の全レイヤー。
-                        for (int i = objects.Count - 1; i >= 0; i--)
+                        for (int i = groups.Length - 1; i >= 0; i--)
                         {
-                            TimelineObject group = objects[i];
-                            if (group.IsGroup && group.Active(frame) && group.Layer < item.Layer
+                            TimelineObject group = groups[i];
+                            if (group.Active(frame) && group.Layer < item.Layer
                                 && (group.TargetLayers == 0 || item.Layer <= group.Layer + group.TargetLayers))
                                 transform *= group.Transform(frame);
                         }
@@ -523,11 +534,11 @@ namespace TakeTaikoSimulator.Graphics
                         // クリッピング後も画像の元の中心を保ち、残った部分だけを描く。
                         Vector2 origin = new((texture.Width / 2f - source.X) * scaleX,
                             (texture.Height / 2f - source.Y) * scaleY);
-                        commands.Add(new Command(texture, source, new Rectangle(center.X, center.Y, w, h),
+                        (building[frame] ??= new()).Add(new Command(texture, source, new Rectangle(center.X, center.Y, w, h),
                             origin, angle, Raylib.ColorAlpha(Color.White, opacity)));
                     }
-                    frames[frame] = commands.ToArray();
                 }
+                Command[][] frames = building.Select(commands => commands?.ToArray() ?? Array.Empty<Command>()).ToArray();
                 return new Aup2Clip(frames, fps, loopStart);
             }
 
@@ -540,6 +551,7 @@ namespace TakeTaikoSimulator.Graphics
                 public bool IsGroup;
                 public Texture2D? Texture;
                 public Curve X, Y, CenterX, CenterY, Rotation, Transparency, Scale = new(100), Aspect;
+                public Curve TiltX, TiltY;   // X軸・Y軸の回転（度）
                 public Curve ExtraScale = new(100), ExtraX = new(100), ExtraY = new(100);
                 public Curve CropTop, CropBottom, CropLeft, CropRight;
                 public bool Active(int frame) => frame >= First && frame <= Last;
@@ -550,8 +562,8 @@ namespace TakeTaikoSimulator.Graphics
                     float t = Progress(frame);
                     float scale = Scale.At(t) * ExtraScale.At(t) / 10000f;
                     float aspect = Math.Clamp(Aspect.At(t) / 100f, -1f, 1f);
-                    float sx = scale * ExtraX.At(t) / 100f * (aspect < 0 ? 1f + aspect : 1f);
-                    float sy = scale * ExtraY.At(t) / 100f * (aspect > 0 ? 1f - aspect : 1f);
+                    float sx = scale * ExtraX.At(t) / 100f * (aspect < 0 ? 1f + aspect : 1f) * Flat(TiltY, t);
+                    float sy = scale * ExtraY.At(t) / 100f * (aspect > 0 ? 1f - aspect : 1f) * Flat(TiltX, t);
                     // 「中心」：絵の真ん中から (中心X, 中心Y) の所を軸にして、そこを (X, Y) に置く。
                     //   12/22 たけらい「踊り子の出かたがおかしい」：これを読んでいなくて、A-Style の魚の踊り子（中心Y=315＝足もと）が
                     //   着地してつぶれる所だけ 315px 下に出て、頭しか見えなかった
@@ -560,6 +572,8 @@ namespace TakeTaikoSimulator.Graphics
                         * Matrix3x2.CreateRotation(Rotation.At(t) * MathF.PI / 180f)
                         * Matrix3x2.CreateTranslation(X.At(t), Y.At(t));
                 }
+
+                private static float Flat(Curve tilt, float t) => tilt.IsZero ? 1f : Math.Abs(MathF.Cos(tilt.At(t) * MathF.PI / 180f));
 
                 public Rectangle Source(int frame, Texture2D texture)
                 {
@@ -608,6 +622,12 @@ namespace TakeTaikoSimulator.Graphics
                                 result.CropLeft = Track(effect, "左", 0);
                                 result.CropRight = Track(effect, "右", 0);
                                 break;
+                            case "反転":
+                                // 色の反転（輝度・色相）は出せないので、そのまま描く。A-Style の「上の背景5」が一瞬だけ使う。
+                                //   12/25：前は読めない効果として、この部品の絵が全部出ていなかった
+                                if (Number(effect, "左右反転", 0) != 0 || Number(effect, "上下反転", 0) != 0 || Number(effect, "透明度反転", 0) != 0)
+                                    throw new NotSupportedException("左右・上下・透明度の反転は未対応です");
+                                break;
                             default:
                                 throw new NotSupportedException($"未対応の背景効果: {effect.GetValueOrDefault("effect.name")}");
                         }
@@ -617,8 +637,9 @@ namespace TakeTaikoSimulator.Graphics
 
                 private static void ReadTransform(TimelineObject target, Dictionary<string, string> effect)
                 {
-                    if (!Track(effect, "X軸回転", 0).IsZero || !Track(effect, "Y軸回転", 0).IsZero)
-                        throw new NotSupportedException("3D回転は未対応です");
+                    // 3D回転は、奥行きなしで「縦・横に縮む」形にする（A-Style の「下の背景4」の桜がひらひら回る。12/25）
+                    target.TiltX = Track(effect, "X軸回転", 0);
+                    target.TiltY = Track(effect, "Y軸回転", 0);
                     target.X = Track(effect, "X", 0);
                     target.Y = Track(effect, "Y", 0);
                     target.CenterX = Track(effect, "中心X", 0);

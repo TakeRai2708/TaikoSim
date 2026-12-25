@@ -199,11 +199,13 @@ namespace TakeTaikoSimulator.Overlays
             scrollDragging = false;
             unsavedOpen = false;
             savedSkin = ConfigManager.Copy(ConfigManager.Skin);
+            // F1 でも控える：「適用しないで閉じる」で音の出力を戻す・［適用］で使えなかったら聞くのに使う
+            //   （12/25：前は全画面のときだけで、F1 では戻らず、次の起動でその方式に変わっていた）
+            savedSound = ConfigManager.Copy(ConfigManager.Sound);
             visibleSkinNames = ConfigManager.Skin.GetSkinList();
             if (fullScreen)
             {
                 savedGame = ConfigManager.Copy(ConfigManager.Game);
-                savedSound = ConfigManager.Copy(ConfigManager.Sound);
                 savedKey = ConfigManager.Copy(ConfigManager.Key);
                 draftGame = ConfigManager.Copy(savedGame);
                 draftSound = ConfigManager.Copy(savedSound);

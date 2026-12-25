@@ -1360,9 +1360,10 @@ namespace TakeTaikoSimulator.Scenes
                         double elapsedMs = Stopwatch.GetElapsedTime(pressedAt, frameClockAt).TotalMilliseconds;
                         // 同じフレームのうち少し後に採れた時刻は未来にしない。
                         double eventGameMs = gameMs - Math.Max(0, elapsedMs) * PlaybackRate;
-                        inputScheduler.Enqueue(new DrumInputEvent(part, pressed, eventGameMs,
-                            collectedAt, native), InputTimingMode.HighPrecision,
-                            DrumInputScheduler.LimitTo60PerSecond, PlaybackRate);
+                        if (!inputScheduler.Enqueue(new DrumInputEvent(part, pressed, eventGameMs,
+                                collectedAt, native), InputTimingMode.HighPrecision,
+                                DrumInputScheduler.LimitTo60PerSecond, PlaybackRate, dt * 1000)
+                            && !BatonIdle(KeyConfig.IsDon(part), eventGameMs)) effects.OnDrumLight(part);
                     }
                 }
                 key = NextLocalKey();
@@ -1374,7 +1375,7 @@ namespace TakeTaikoSimulator.Scenes
                 return; // 手動入力のキューと見逃し処理はオートに混ぜない。
             }
 
-            // 60Hzの場合は次の16.67ms境界まで待つ。制限がONなら1枠につき最大1打。
+            // 制限がONなら16.67msに最大1打（入りきらない打は Enqueue が捨てている）。
             // モード切替直前の未処理入力もキューに残り、消さずに最後まで処理する。
             inputScheduler.ProcessReady(gameMs, HandleScheduledHit);
             // 将来の枠を待つ入力があっても、今の譜面時刻まで見逃しと分岐を進める。
@@ -2549,7 +2550,7 @@ namespace TakeTaikoSimulator.Scenes
             NotesRoot + "0/", NotesRoot + "1/", NotesRoot + "2/",
             "Image/04.EnsoGame/Popup/", "Image/04.EnsoGame/Effects/", "Image/04.EnsoGame/Lane/",
             "Image/04.EnsoGame/Gauge/", "Image/04.EnsoGame/MiniTaiko/", "Image/04.EnsoGame/Genre/",
-            "Image/04.EnsoGame/Scoreboard/", "Image/04.EnsoGame/End/",
+            "Image/04.EnsoGame/Scoreboard/", "Image/04.EnsoGame/End/", "Image/04.EnsoGame/Pause/",
         };
         private static void PreloadPlayImages()
         {

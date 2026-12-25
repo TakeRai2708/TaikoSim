@@ -20,6 +20,7 @@ namespace TakeTaikoSimulator
 
             // 黒い画面(コンソール)に出す内容を、ファイルにも残す
             StartLogFile();
+            Configs.DataPaths.WriteBundled(Configs.DataPaths.AppFolder);
 
             // ゲームを起動する(中身は Game.cs)
             new Game().Run();

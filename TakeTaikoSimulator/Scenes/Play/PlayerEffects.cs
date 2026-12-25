@@ -246,6 +246,9 @@ namespace TakeTaikoSimulator.Scenes
             else blueFlash = 0f;
         }
 
+        // 60打/秒制限で捨てた打：ミニ太鼓だけ光らせる（押したのに光らないと、カクついて見えるため。12/24）
+        public void OnDrumLight(DrumPart part) => drumLight[(int)part] = MiniTaikoSeconds;
+
         // 音符を良・可で叩けた：光の輪・大音符の光の線・顔のマーク・レーンの黄色の光
         public void OnNoteHit(bool good, bool big)
         {

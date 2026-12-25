@@ -57,6 +57,7 @@ namespace TakeTaikoSimulator.Scenes
             this.training = training;
             if (fromMode) startAtFirstCategory = true;
             this.returningFromDifficulty = returningFromDifficulty || afterPlay;
+            if (!returningFromDifficulty) randomFrom = RandomFrom.None;
             // 演奏・リザルトのあとは、開いていたジャンルを閉じて、ジャンルの一覧(そのジャンルを選んだまま)に戻る
             //   11/26 TaikøNauts の録画：リザルトのあとは J-POP の中ではなく、閉じた J-POP の箱に戻っていた(特訓から戻ったときも同じ)
             //   選んでいた曲(lastSongKey)は覚えたままなので、もう一度開くと同じ曲にカーソルがある
@@ -281,7 +282,7 @@ namespace TakeTaikoSimulator.Scenes
         //   ・難易度を決める → すぐ DecideDifficulty（どんちゃんのジャンプと同時）
         //   ・「とじる」を決める → Cancel.ogg（効果音）
         private const string SelectStartVoice = "Sound/SongSelect/SelectStart.ogg";
-        private const double SelectStartVoicePeriod = 5.0;
+        private const double SelectStartVoicePeriod = MenuVoice.GuidePeriod;
         private const string DecideSongVoice = "Sound/SongSelect/DecideSong.ogg";
         private const string DecideDifficultyVoice = "Sound/SongSelect/DecideDifficulty.ogg";
         private const double GenreVoiceDelay = 0.95, DecideSongVoiceDelay = 0.5;
@@ -321,6 +322,7 @@ namespace TakeTaikoSimulator.Scenes
             wasScanning = SongList.IsScanning;
             searchFocused = false;
             if (!SongList.IsScanning) Rebuild(keepPlace: true);
+            BackToRandom();   // 2人の難易度画面から戻ってきたとき
             // 最初の Update は暗転解除後になる。曲名のフォントは黒幕中の Enter で準備する。
             PreloadListText();
             list.Reset(CurrentPos);
@@ -1021,6 +1023,7 @@ namespace TakeTaikoSimulator.Scenes
                         lastSongKey = pick.Song!.Key;
                         list.Reset(songPos);
                         list.OpenNow(); // 選んだ曲の板を開いた状態で点滅させる
+                        randomFrom = RandomFrom.Songs;
                         OpenDifficulty(pick);
                     });
                     break;
@@ -1033,6 +1036,7 @@ namespace TakeTaikoSimulator.Scenes
                         return;
                     }
                     MenuSounds.Don();
+                    randomFrom = RandomFrom.None;
                     OpenDifficulty(item);
                     break;
             }
@@ -1065,6 +1069,7 @@ namespace TakeTaikoSimulator.Scenes
                 lastSongKey = song.Key;
                 list.Reset(songPos);
                 list.OpenNow();
+                randomFrom = RandomFrom.Genres;
                 if (songs[Mod(songPos, songs.Count)] is { Kind: Kind.Song } pick) OpenDifficulty(pick);
             });
         }
@@ -1238,6 +1243,32 @@ namespace TakeTaikoSimulator.Scenes
             if (!courseChosenThisRun && RoomSong == null) diffCursor = 0;
         }
 
+        // 「ランダムにえらぶ」で難易度へ進んだときは、戻ったら、押した「ランダムにえらぶ」にカーソルを戻す
+        //   12/24 たけらい「ランダムで選んで難易度画面から戻るとき、またランダムにカーソル行ったままにしてほしい」
+        private enum RandomFrom { None, Genres, Songs }   // どこの「ランダムにえらぶ」か：ジャンルの一覧・開いたジャンルの中
+        private static RandomFrom randomFrom;             // 2人のときは別の画面へ行って戻るので、画面をまたいで覚える
+
+        private void BackToRandom()
+        {
+            RandomFrom from = randomFrom;
+            randomFrom = RandomFrom.None;
+            if (from == RandomFrom.Genres)
+            {
+                int at = genres.FindIndex(g => g.Kind == Kind.Random);
+                if (at < 0) return;
+                inSongs = false;
+                genrePos = at;
+            }
+            else if (from == RandomFrom.Songs)
+            {
+                int at = inSongs ? songs.FindIndex(s => s.Kind == Kind.Random) : -1;
+                if (at < 0) return;
+                songPos = at;
+            }
+            else return;
+            list.Reset(CurrentPos);
+        }
+
         // 難易度の板を閉じて、曲の一覧へ(曲は流したまま)
         private void CloseDifficulty()
         {
@@ -1250,6 +1281,7 @@ namespace TakeTaikoSimulator.Scenes
             diffOpen = false;
             diffSong = null;
             list.EndDecide();
+            BackToRandom();
             if (SceneManager.SkipTransitions) list.OpenNow();
             else list.CollapseAfterDifficulty();
         }

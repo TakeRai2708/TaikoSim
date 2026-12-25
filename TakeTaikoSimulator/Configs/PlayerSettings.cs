@@ -78,10 +78,8 @@ public static class PlayerSettings
         {
             string path = PathFor(slot);
             if (File.Exists(path))
-            {
-                PlayerSettingsFile? file = JsonSerializer.Deserialize(File.ReadAllText(path), AppJsonContext.Default.PlayerSettingsFile);
-                if (file != null) return file;
-            }
+                return SafeFile.ReadJson(path, text => JsonSerializer.Deserialize(text, AppJsonContext.Default.PlayerSettingsFile)
+                    ?? throw new JsonException("設定が空です"), $"データ{slot} の設定");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -95,11 +93,7 @@ public static class PlayerSettings
         if (PlayerDataStore.IsGuest(slot)) { guest = file; return true; }
         try
         {
-            string path = PathFor(slot);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            string temporary = path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(file, AppJsonContext.Default.PlayerSettingsFile));
-            File.Move(temporary, path, overwrite: true);
+            SafeFile.Write(PathFor(slot), JsonSerializer.Serialize(file, AppJsonContext.Default.PlayerSettingsFile));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -133,11 +127,12 @@ public static class PlayerSettings
         Scenes.SceneManager.Current?.ApplyVolume();   // 今鳴っている曲に、その人の音量をかける
     }
 
-    /// <summary>エントリーに戻ったとき：だれのファイルにも書かない。ゲストの設定も忘れる</summary>
+    /// <summary>エントリーに戻ったとき：だれのファイルにも書かない。ゲストの設定・記録も忘れる</summary>
     public static void Deactivate()
     {
         ActiveSlot = -1;
         guest = null;
+        SongHistory.ForgetGuest();
     }
 
     /// <summary>設定を保存するとき（ConfigManager から）：持ち主のファイル（ゲストなら覚えているだけ）にも書く</summary>
@@ -156,8 +151,7 @@ public static class PlayerSettings
     public static void Delete(int slot)
     {
         if (PlayerDataStore.IsGuest(slot)) return;
-        string path = PathFor(slot);
-        if (File.Exists(path)) File.Delete(path);
+        SafeFile.Delete(PathFor(slot));
         if (ActiveSlot == slot) ActiveSlot = -1;
     }
 
@@ -250,17 +244,12 @@ public static class PlayerDataReset
     /// <summary>選んだ物を消す。失敗したら例外（IOException・UnauthorizedAccessException・JsonException）</summary>
     public static void Run(int slot, PlayerDataParts parts)
     {
-        if (parts.HasFlag(PlayerDataParts.Name)) DeleteFile(PlayerDataStore.NamePath(slot));
-        if (parts.HasFlag(PlayerDataParts.Appearance)) DeleteFile(PlayerDataStore.AppearancePath(slot));
+        if (parts.HasFlag(PlayerDataParts.Name)) SafeFile.Delete(PlayerDataStore.NamePath(slot));
+        if (parts.HasFlag(PlayerDataParts.Appearance)) SafeFile.Delete(PlayerDataStore.AppearancePath(slot));
         if (parts.HasFlag(PlayerDataParts.Settings)) PlayerSettings.Delete(slot);
         SongHistory.ClearProfile(slot,
             parts.HasFlag(PlayerDataParts.SongRecords), parts.HasFlag(PlayerDataParts.DanRecords),
             parts.HasFlag(PlayerDataParts.Favorites), parts.HasFlag(PlayerDataParts.Recent));
         PlayerDataStore.Reload();
-    }
-
-    private static void DeleteFile(string path)
-    {
-        if (File.Exists(path)) File.Delete(path);
     }
 }

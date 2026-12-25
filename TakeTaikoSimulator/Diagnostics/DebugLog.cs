@@ -93,6 +93,11 @@ namespace TakeTaikoSimulator.Diagnostics
         private static long allocatedAtFrameStart;
         private static readonly int[] gcCountAtStart = new int[3];
         private static bool shutdown;
+        private static volatile bool failed;   // ファイルに書けなかった（設定を一度 OFF にするまで、記録しない）
+
+        // frames.csv はここまで。FPS の上限なしだと 1時間で 1GB を超えていた（12/25 実機：1.4GB）。
+        //   いっぱいになっても、重いフレームは events.csv に内訳つきで残る
+        public const long FramesLimitBytes = 100L * 1024 * 1024;
 
         // 画面に出す用(1秒ごとの平均・最大)
         private static readonly double[] windowSum = new double[SectionCount];
@@ -150,7 +155,8 @@ namespace TakeTaikoSimulator.Diagnostics
         public static void BeginFrame()
         {
             bool want = ConfigManager.Game.DebugLog && !shutdown;
-            if (want && !Active) StartSession();
+            if (!want) failed = false;
+            if (want && !Active && !failed) StartSession();
             else if (!want && Active) StopSession("設定で OFF にした");
 
             frameStart = Stopwatch.GetTimestamp();
@@ -385,8 +391,24 @@ namespace TakeTaikoSimulator.Diagnostics
             }
         }
 
-        // 裏のスレッド：届いた行を3つのファイルに書く(0.5秒ごとにファイルへ流す)
+        // 書けなくなったら（容量がいっぱい・フォルダが消えたなど）、記録だけやめる。
+        //   前は、受け取る人がいないまま行がメモリにたまり続け、ファイルを閉じるときの失敗ではゲームごと落ちた（12/25）
         private static void WriterLoop(Channel<Item> source, string folder, string inputFolder, string stamp)
+        {
+            try { WriteFiles(source, folder, inputFolder, stamp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+            {
+                failed = true;
+                Active = false;
+                source.Writer.TryComplete();
+                while (source.Reader.TryRead(out Item item))
+                    if (item.Frame.Sections != null) ArrayPool<double>.Shared.Return(item.Frame.Sections);
+                Console.WriteLine($"[DebugLog] 書き込めなくなったので、デバッグ記録をやめました: {ex.Message}");
+            }
+        }
+
+        // 裏のスレッド：届いた行を3つのファイルに書く(0.5秒ごとにファイルへ流す)
+        private static void WriteFiles(Channel<Item> source, string folder, string inputFolder, string stamp)
         {
             var utf8 = new UTF8Encoding(true); // Excel で文字化けしにくいように BOM つき
             using var frames = new StreamWriter(Path.Combine(folder, $"frames_{stamp}.csv"), false, utf8, 1 << 16);
@@ -401,35 +423,37 @@ namespace TakeTaikoSimulator.Diagnostics
             var reader = source.Reader;
             var flushWatch = Stopwatch.StartNew();
             var sb = new StringBuilder(512);
-            try
+            long frameBytes = 0;
+            while (true)
             {
-                while (true)
+                bool more = reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult();
+                while (reader.TryRead(out Item item))
                 {
-                    bool more = reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult();
-                    while (reader.TryRead(out Item item))
+                    switch (item.File)
                     {
-                        switch (item.File)
-                        {
-                            case 0:
-                                sb.Clear();
-                                AppendFrame(sb, item.Frame);
-                                frames.WriteLine(sb);
+                        case 0:
+                            if (frameBytes >= FramesLimitBytes)
+                            {
+                                if (item.Frame.Sections != null) ArrayPool<double>.Shared.Return(item.Frame.Sections);
                                 break;
-                            case 1: events.WriteLine(item.Line); break;
-                            default: input.WriteLine(item.Line); break;
-                        }
+                            }
+                            sb.Clear();
+                            AppendFrame(sb, item.Frame);
+                            frames.WriteLine(sb);
+                            frameBytes += sb.Length + 2;
+                            if (frameBytes >= FramesLimitBytes)
+                                events.WriteLine($"{Format(ElapsedMs())},{item.Frame.Index},\"\",\"記録\",\"frames が {FramesLimitBytes / 1024 / 1024}MB になったので、ここからは重いフレームだけ（このファイルに）書く\",,");
+                            break;
+                        case 1: events.WriteLine(item.Line); break;
+                        default: input.WriteLine(item.Line); break;
                     }
-                    if (flushWatch.ElapsedMilliseconds >= 500 || !more)
-                    {
-                        frames.Flush(); events.Flush(); input.Flush();
-                        flushWatch.Restart();
-                    }
-                    if (!more) break;
                 }
-            }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
-            {
-                System.Diagnostics.Debug.WriteLine($"[DebugLog] 書き込みに失敗しました: {ex.Message}");
+                if (flushWatch.ElapsedMilliseconds >= 500 || !more)
+                {
+                    frames.Flush(); events.Flush(); input.Flush();
+                    flushWatch.Restart();
+                }
+                if (!more) break;
             }
         }
 
