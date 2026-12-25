@@ -18,5 +18,6 @@ internal static unsafe class Native
     [DllImport("raylib")] public static extern int TakeNextTouch(Touch* touch);
     [DllImport("raylib")] public static extern int TakeDroppedTouches();
     [DllImport("raylib")] public static extern void TakeWindowSize(int* width, int* height);
+    [DllImport("raylib")] public static extern int TakeVisible();
     [DllImport("raylib")] public static extern long TakeNowNs();
 }

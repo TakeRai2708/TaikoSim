@@ -59,15 +59,23 @@ internal static unsafe class ProbeApp
         ProbeAudio.Start();
         Log.Info(MainActivity.Tag, $"準備OK 字 {font.GlyphCount} / シェーダー {Raylib.IsShaderValid(circle)} / 絵 {Raylib.IsRenderTextureValid(canvas)} / {ProbeAudio.Status}");
 
-        bool logged = false;
+        int seconds = 0; bool visible = false;
         while (!quit && !Raylib.WindowShouldClose())
         {
+            // raylib は、通知を引き下げただけでも（手前の窓でなくなると）止まる。見えている間は動かし続けて、裏に回ったら止める
+            bool now = Native.TakeVisible() != 0;
+            if (now != visible)
+            {
+                visible = now;
+                if (now) Raylib.SetWindowState(ConfigFlags.AlwaysRunWindow); else Raylib.ClearWindowState(ConfigFlags.AlwaysRunWindow);
+                Log.Info(MainActivity.Tag, now ? "見えている" : "裏に回った");
+            }
             float dt = Raylib.GetFrameTime();
             worst = Math.Max(worst, dt); second += dt;
             if (second >= 1)
             {
                 worstShown = worst; worst = 0; second = 0;
-                if (!logged) { logged = true; Log.Info(MainActivity.Tag, $"動いてる FPS {Raylib.GetFPS()}"); }
+                if (++seconds <= 60) Log.Info(MainActivity.Tag, $"動いてる FPS {Raylib.GetFPS()} いちばん遅いコマ {worstShown * 1000:0}ms");
             }
             for (int i = 0; i < 4; i++) light[i] = Math.Max(0, light[i] - dt * 7);
 

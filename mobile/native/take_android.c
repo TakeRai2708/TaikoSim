@@ -87,6 +87,13 @@ EXPORT void TakeWindowSize(int *width, int *height)
     *height = app && app->window ? ANativeWindow_getHeight(app->window) : 0;
 }
 
+// 画面に見えているか（手前の窓でなくても、見えていれば 1。ほかのアプリに切り替えたら 0）
+EXPORT int TakeVisible(void)
+{
+    struct android_app *app = GetAndroidApp();
+    return app && app->window && app->activityState == APP_CMD_RESUME;
+}
+
 // タッチの時刻と同じ時計（CLOCK_MONOTONIC）の今
 EXPORT int64_t TakeNowNs(void)
 {
