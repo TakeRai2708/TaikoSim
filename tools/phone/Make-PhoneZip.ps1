@@ -2,7 +2,7 @@
 #   元のファイルは読むだけで、変えない。できた zip は「ダウンロード\TakeTaiko-スマホ用」に入る
 #   Songs・Skins：場所がちがうときに指定する。Pick：選ぶ番号（"all" で全部。空ならその場で聞く）
 param(
-    [string]$Songs = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'TaikoNauts-latest\Songs'),
+    [string]$Songs = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'TaikoSongsANDdannidoujyou'),
     [string]$Skins = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'TakeTaiko\Skins'),
     [string]$Out = (Join-Path $env:USERPROFILE 'Downloads\TakeTaiko-スマホ用'),
     [string]$Pick = ''
