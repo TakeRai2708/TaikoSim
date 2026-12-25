@@ -151,7 +151,7 @@ public class StartActivity : Activity
             foreach (StartItem item in now.Items.Where(i => i.Kind == kind))
             {
                 string name = item.Name, path = Path.Combine(from, name);
-                bool isFolder = Directory.Exists(path);
+                bool isFolder = item.IsFolder;   // 並べたときに調べたもの（部品が落ちている間は、フォルダも「無い」と返ってくる）
                 item.State = StartState.Now;
                 // 置き場所（Android/media）は、Android のファイル管理の部品を通る。それが落ちて作り直されている間は、読むのも消すのも断られるので、
                 //   少し待って続きからやる（12/25 エミュレーターで 4 回中 2 回。1 つずつ元を消しているので、とちゅうからでも同じ結果になる）
@@ -160,6 +160,7 @@ public class StartActivity : Activity
                     try
                     {
                         // 全部移せたときだけ、置いてあったものを消す
+                        if (!Directory.Exists(from)) throw new IOException("置き場所が、今は読めません");
                         if (isFolder) { if (Directory.Exists(path)) { CopyFolder(path, Path.Combine(to, name), item, move: true); Directory.Delete(path, true); } }
                         else
                         {
@@ -201,7 +202,7 @@ public class StartActivity : Activity
                 string name = Path.GetFileName(path);
                 bool isFolder = Directory.Exists(path);
                 if (name.StartsWith('.') || name == "TaikoSim-Simple" || !isFolder && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-                now.Add(name, kind, isFolder ? new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : new FileInfo(path).Length);
+                now.Add(name, kind, isFolder ? new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : new FileInfo(path).Length, isFolder);
             }
         }
     }

@@ -4,9 +4,10 @@ namespace TakeTaiko.Mobile;
 //   Android の部品は使わずに書いて、手元の試しでも同じ絵が見られるようにしてある（つなぐのは StartActivity.ScreenView）
 internal enum StartState { Waiting, Now, Done, Failed }
 
-internal sealed class StartItem(string name, string kind, long size)
+internal sealed class StartItem(string name, string kind, long size, bool isFolder = false)
 {
     public readonly string Name = name, Kind = kind;   // Kind：Songs・Skins（ゲームの素材は空）
+    public readonly bool IsFolder = isFolder;
     public readonly long Size = Math.Max(1, size);
     public volatile StartState State;
     public volatile float Part;                        // 0〜1
@@ -24,9 +25,9 @@ internal sealed class StartProgress
     private readonly long started = System.Diagnostics.Stopwatch.GetTimestamp();
     public double Seconds => System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds;
 
-    public StartItem Add(string name, string kind, long size)
+    public StartItem Add(string name, string kind, long size, bool isFolder = false)
     {
-        var item = new StartItem(name, kind, size);
+        var item = new StartItem(name, kind, size, isFolder);
         Items = [.. Items, item];
         return item;
     }

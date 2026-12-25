@@ -111,7 +111,7 @@ pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone2" -Adb "$(com
 told() { adb logcat -d -s TakeTaiko:I | grep -c '準備のお知らせ：06 こわれた'; }
 W=$((1080 * L / S)); BW=$(((W - 850) / 2)); press() { adb shell input tap $((S * $1 / 1080)) $((S * 903 / 1080)); }
 for _ in $(seq 1 60); do [ "$(told)" -ge 1 ] && break; sleep 1; done; [ "$(told)" -ge 1 ] || bad 'こわれた zip のお知らせが出ない'
-sleep 2; shot 7a-problem; press $((710 + BW / 2)); sleep 5; [ "$(told)" -ge 2 ] || bad '「もう一度」が効かない'
+sleep 2; shot 7a-problem; press $((710 + BW / 2)); for _ in $(seq 1 60); do [ "$(told)" -ge 2 ] && break; sleep 1; done; sleep 2; [ "$(told)" -ge 2 ] || bad '「もう一度」が効かない'
 press $((740 + BW * 3 / 2)); adb shell rm -f "'/sdcard/Android/media/$APP/Songs/06 こわれた.zip'"
 wait_scene EntryScene 60 || { bad '更新したあと始まらない'; adb shell dumpsys window | grep mCurrentFocus; }; shot 8-update
 adb shell ls "$DIR/Skins/TaikoSim-Simple/Image" | grep -q Anime.aup2 || bad '足りない分が入っていない'
@@ -134,7 +134,7 @@ sleep 3; ka_right; sleep 2; don; wait_scene DressingScene 20 || bad '着せ替�
 sleep 4; shot 10-dressing; for n in 1 2 3; do tap 165 $((118 + 160 * n)); sleep 2; shot "10-dressing$n"; done
 tap 1141 116; sleep 4; adb shell input text Taro; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 10a-name
 tap 2025 150; sleep 3; pressed Apply; shot 10b-applied
-adb shell "grep -rh '\"Name\"' $DIR/Config" | grep -q '"Taro"' || { bad '着せ替えの名前が保存されていない'; adb shell "grep -rh '\"Name\"' $DIR/Config"; }
+adb shell "find $DIR -name NamePlateConfig.json -exec grep -H '\"Name\"' {} \;" > names.txt; cat names.txt; grep -q '"Taro"' names.txt || bad '着せ替えの名前が保存されていない'
 back; wait_scene ModeSelectScene 20 || bad '着せ替えから戻れない'
 
 notes | grep -E '振動' || bad '振動の準備をしていない'
