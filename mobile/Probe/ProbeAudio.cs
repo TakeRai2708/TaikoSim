@@ -31,7 +31,9 @@ internal static class ProbeAudio
     public static void NextBuffer()
     {
         bufferIndex = (bufferIndex + 1) % Buffers.Length;
+        bool ticking = Ticking;
         Stop(); Start();
+        if (ticking) ToggleTick();
     }
 
     public static void Hit(bool isDon)

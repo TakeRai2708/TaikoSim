@@ -10,8 +10,8 @@
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<ApplicationId>io.github.takerai2708.taketaiko.probe</ApplicationId>
 		<ApplicationTitle>TakeTaiko おためし</ApplicationTitle>
-		<ApplicationVersion>1</ApplicationVersion>
-		<ApplicationDisplayVersion>0.0.1</ApplicationDisplayVersion>
+		<ApplicationVersion>2</ApplicationVersion>
+		<ApplicationDisplayVersion>0.0.2</ApplicationDisplayVersion>
 		<RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
 		<AndroidPackageFormats>apk</AndroidPackageFormats>
 	</PropertyGroup>

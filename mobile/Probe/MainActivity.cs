@@ -2,7 +2,9 @@ using System.Runtime.InteropServices;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.Media;
 using Android.OS;
+using Android.Provider;
 using Android.Util;
 using Android.Views;
 using ManagedBass;
@@ -20,7 +22,7 @@ public class MainActivity : NativeActivity
 {
     internal const string Tag = "TakeTaiko";
     internal static byte[] Font = [];
-    internal static string Device = "", DisplayModes = "";
+    internal static string Device = "", DisplayModes = "", AudioInfo = "";
     private static MainActivity? current;
 
     protected override unsafe void OnCreate(Bundle? state)
@@ -29,6 +31,11 @@ public class MainActivity : NativeActivity
         Device = $"{Build.Manufacturer} {Build.Model} / Android {Build.VERSION.Release}";
         using (Stream from = Assets!.Open("NotoSansJP-Regular.ttf"))
         using (var to = new MemoryStream()) { from.CopyTo(to); Font = to.ToArray(); }
+
+        // 音の遅れに関係する、この端末の値
+        if (GetSystemService(AudioService) is AudioManager audio)
+            AudioInfo = $"音 {audio.GetProperty(AudioManager.PropertyOutputSampleRate)}Hz・1回 {audio.GetProperty(AudioManager.PropertyOutputFramesPerBuffer)}コマ"
+                + $"・低遅延 {(PackageManager!.HasSystemFeature(PackageManager.FeatureAudioLowLatency) ? "あり" : "なし")}・プロ向け {(PackageManager.HasSystemFeature(PackageManager.FeatureAudioPro) ? "あり" : "なし")}";
 
         // カメラの穴の横まで使う・画面を消さない
         if (Window is Window window)
@@ -50,7 +57,7 @@ public class MainActivity : NativeActivity
     private static void Entry()
     {
         try { ProbeApp.Run(); }
-        catch (Exception ex) { Log.Error(Tag, "止まった: " + ex); }
+        catch (Exception ex) { ProbeLog.Add("止まった: " + ex); SaveLog(ProbeLog.Text()); }
         Java.Lang.JavaSystem.Exit(0);   // C# と raylib の状態が残ったまま開き直さないように、アプリごと終わる
     }
 
@@ -71,6 +78,45 @@ public class MainActivity : NativeActivity
             at.PreferredDisplayModeId = best.ModeId;
             me.Window.Attributes = at;
         });
+    }
+
+    // ログを「ダウンロード」に保存する（Android 10 以上は、自分のファイルを置くだけなら許可はいらない）
+    private static Android.Net.Uri? SaveLog(string text)
+    {
+        try
+        {
+            if (current?.ContentResolver is not { } files) return null;
+            using var about = new ContentValues();
+            about.Put("_display_name", $"TakeTaiko-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            about.Put("mime_type", "text/plain");
+            if (files.Insert(MediaStore.Downloads.ExternalContentUri, about) is not { } uri) return null;
+            using Stream? to = files.OpenOutputStream(uri);
+            if (to == null) return null;
+            to.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            return uri;
+        }
+        catch (Exception ex) { Log.Error(Tag, "ログを保存できない: " + ex); return null; }
+    }
+
+    // ログを、ダウンロードに保存・コピー・共有画面を開く。保存できたら true
+    internal static bool ShareLog()
+    {
+        string text = ProbeLog.Text();
+        Android.Net.Uri? uri = SaveLog(text);
+        if (current is not MainActivity me) return false;
+        me.RunOnUiThread(() =>
+        {
+            try
+            {
+                if (me.GetSystemService(ClipboardService) is ClipboardManager clip) clip.PrimaryClip = ClipData.NewPlainText("TakeTaiko log", text);
+                var send = new Intent(Intent.ActionSend).SetType("text/plain");
+                if (uri == null) send.PutExtra(Intent.ExtraText, text);
+                else { send.PutExtra(Intent.ExtraStream, uri); send.AddFlags(ActivityFlags.GrantReadUriPermission); }
+                me.StartActivity(Intent.CreateChooser(send, "ログを送る"));
+            }
+            catch (Exception ex) { Log.Error(Tag, "共有画面を開けない: " + ex); }
+        });
+        return uri != null;
     }
 
     private void HideBars()
@@ -94,7 +140,7 @@ public class MainActivity : NativeActivity
     {
         if (IsChangingConfigurations || !ProbeApp.WindowReady)
         {
-            Log.Info(Tag, "画面の作り直し：アプリごと開き直す");
+            ProbeLog.Add("画面の作り直し：アプリごと開き直す");
             // 先に「もう一度開いて」と頼んでおく（終わるだけだと、閉じたままになる）。ユーザーが自分で閉じたときは頼まない
             if (IsChangingConfigurations && PackageManager?.GetLaunchIntentForPackage(PackageName!) is { } again)
                 StartActivity(again.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTask));

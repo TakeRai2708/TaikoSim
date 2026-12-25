@@ -36,6 +36,15 @@ SIZE="$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+')"; S="${SIZE%x*}"
 adb shell input tap $((L * 45 / 100)) $((S * 90 / 100)); adb shell input tap $((L * 55 / 100)) $((S * 90 / 100)); adb shell input tap $((L * 22 / 100)) $((S * 75 / 100))
 sleep 1; adb exec-out screencap -p > shots/2-hit.png
 
+# ログを出す：ダウンロードに保存されて、共有画面が開くか（ボタンは 1920×1080 の (1510, 70)）
+adb shell rm -f '/sdcard/Download/TakeTaiko-log-*'
+adb shell input tap $(((L - S * 16 / 9) / 2 + S * 1510 / 1080)) $((S * 70 / 1080)); sleep 4
+echo "ログを出した　$(focus)"; adb exec-out screencap -p > shots/4-share.png
+adb shell 'cat /sdcard/Download/TakeTaiko-log-*.txt' > shots/exported.txt; echo '--- 出てきたログ'; head -40 shots/exported.txt
+grep -q 'まとめ' shots/exported.txt || bad 'ログが保存されていない'
+adb shell dumpsys window | grep mCurrentFocus | grep -qiE 'chooser|resolver' || bad '共有画面が開いていない'
+adb shell input keyevent KEYCODE_BACK; sleep 2
+
 a=$(frames); adb shell cmd statusbar expand-notifications; sleep 4; echo "通知を引き下げた　$(focus)"; b=$(frames)
 adb shell cmd statusbar collapse; [ "$b" -gt "$a" ] || bad '通知を引き下げたら止まった'
 
