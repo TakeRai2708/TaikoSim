@@ -263,7 +263,29 @@ namespace TakeTaikoSimulator.Graphics
             if (game.VSync) Raylib.SetWindowState(ConfigFlags.VSyncHint);
             else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
 
-            Raylib.SetTargetFPS(game.TargetFps); // 0 は無制限
+            appliedFps = FrameLimit(game.TargetFps, game.VSync);
+            Raylib.SetTargetFPS(appliedFps); // 0 は無制限
+        }
+
+        private static int appliedFps;
+
+        // Mac で「無制限」のときは、モニターの速さに合わせて上限をかける（60Hz → 2倍の 120、120Hz 以上 → 同じ数）。
+        //   Mac は、画面に出せる速さより多く描くと、EndDrawing の中で不規則に待たされる。60Hz の画面では平均 119 FPS のまま、
+        //   間隔が 7ms と 14ms を行ったり来たりしていた（PDCA-20261226-02）。先に上限をかけると、同じ 119 FPS で 8.3ms にそろう。
+        //   165Hz の画面で2倍（330）にすると、出し切れずに無制限と同じようにばらついた。
+        //   数字を自分で決めているとき・垂直同期のとき・Mac 以外は、設定のまま。
+        private static int FrameLimit(int target, bool vsync)
+        {
+            if (!OperatingSystem.IsMacOS() || target != 0 || vsync) return target;
+            int hz = Math.Max(0, Raylib.GetMonitorRefreshRate(Raylib.GetCurrentMonitor()));   // 分からないとき（0）は無制限のまま
+            return hz < 120 ? hz * 2 : hz;
+        }
+
+        // 窓を別のモニターに動かしたら、上限も合わせる（Mac だけ。Game が1秒ごとに呼ぶ）
+        public static void FollowMonitor()
+        {
+            if (!OperatingSystem.IsMacOS()) return;
+            if (FrameLimit(ConfigManager.Game.TargetFps, ConfigManager.Game.VSync) != appliedFps) ApplyFrameSettings();
         }
 
         // スクリーンショットを予約する
