@@ -15,13 +15,13 @@ internal sealed record PublicRoom(string Id, int Count, int Max, int State, stri
 //   見本にあってまだ動かないもの：LAN と段位道場は「準備中」の札で出す。観戦・背景の動画の設定は、できてから足す
 internal sealed partial class RoomPanel
 {
-    static readonly Rectangle Dialog = new(420, 110, 1080, 870), SmallDialog = new(420, 250, 1080, 560);
+    static readonly Rectangle Dialog = new(420, 213, 1080, 654), SmallDialog = new(420, 250, 1080, 560);
 
     // 文字を打つ欄の場所（hidden：合言葉の欄）。描く所と、日本語入力の候補を出す所で使う
     Rectangle FieldArea(bool hidden) => page switch
     {
         Page.Home => new(104, 700, 556, 70),
-        Page.Create => hidden ? new(600, 826, 850, 56) : new(470, 482, 980, 62),
+        Page.Create => hidden ? new(600, 713, 850, 56) : new(470, 369, 980, 62),
         _ => hidden ? new(470, 560, 980, 62) : new(470, 410, 980, 62),
     };
 
@@ -191,49 +191,34 @@ internal sealed partial class RoomPanel
 
     // ===== ルームを作る =====
 
+    // 遊ぶもの（仲良く演奏・バトンタッチ・段位道場）は、ルームの中で選ぶ（12/24 たけらい「ここで選べるなら、最初に選ぶ欄はなくす」）
     void DrawCreate()
     {
         Panel(Dialog, 40);
-        FontManager.Draw("ルームを作る", 470, 148, 46, Gui.TextColor);
-        DrawMessage(800, 168, 650);
+        FontManager.Draw("ルームを作る", 470, 251, 46, Gui.TextColor);
+        DrawMessage(800, 271, 650);
 
-        FontManager.Draw("遊ぶもの（ルームの中でも変えられます）", 470, 230, 24, Gui.SubTextColor);
-        if (PlayKind(new(470, 266, 480, 150), "通常演奏", "曲を選んで、みんなで同じ曲を叩く", !createDan)) createDan = false;
-        if (PlayKind(new(970, 266, 480, 150), "段位道場", "みんなで段位に挑戦する", createDan)) createDan = true;
-
-        FontManager.Draw("ルーム名（24文字まで）", 470, 446, 24, Gui.SubTextColor);
+        FontManager.Draw("ルーム名（24文字まで）", 470, 333, 24, Gui.SubTextColor);
         Field(false);
-        FontManager.Draw("最大人数", 470, 574, 24, Gui.SubTextColor);
-        createMax = 2 + Gui.Segmented("roomMax", new(470, 610, 980, 62), ["2", "3", "4", "5", "6", "7", "8"], createMax - 2);
-        FontManager.Draw("入れる人", 470, 702, 24, Gui.SubTextColor);
-        int chosen = Gui.Segmented("roomMode", new(470, 738, 980, 62), Labels, mode);
+        FontManager.Draw("最大人数", 470, 461, 24, Gui.SubTextColor);
+        createMax = 2 + Gui.Segmented("roomMax", new(470, 497, 980, 62), ["2", "3", "4", "5", "6", "7", "8"], createMax - 2);
+        FontManager.Draw("入れる人", 470, 589, 24, Gui.SubTextColor);
+        int chosen = Gui.Segmented("roomMode", new(470, 625, 980, 62), Labels, mode);
         if (chosen != mode) { mode = chosen; secret = mode == 1; }
         if (mode == 1)
         {
-            FontManager.Draw("合言葉", 490, 838, 26, Gui.SubTextColor);
+            FontManager.Draw("合言葉", 490, 725, 26, Gui.SubTextColor);
             Field(true, "入る人に教える言葉");
         }
         else
         {
             secret = false;
             FontManager.Draw(mode == 2 ? "ルームの中で出す「招待コード」を渡した人だけ入れます（1人に1つ）"
-                : connector?.CanList == true ? "公開ルームの一覧に出て、だれでも入れます" : "ルーム ID を知っている人なら、だれでも入れます", 490, 838, 24, Gui.MutedTextColor);
+                : connector?.CanList == true ? "公開ルームの一覧に出て、だれでも入れます" : "ルーム ID を知っている人なら、だれでも入れます", 490, 725, 24, Gui.MutedTextColor);
         }
 
-        if (Gui.Button(new(860, 900, 260, 60), "やめる（Esc）", 24)) { Back(); return; }
-        if (Gui.PrimaryButton(new(1140, 900, 310, 60), "作る", 30)) Submit(true);
-    }
-
-    static bool PlayKind(Rectangle area, string title, string text, bool on)
-    {
-        SmoothShapes.Rectangle(area, 26, on ? Gui.Lerp(Gui.BoxColor, Gui.AccentColor, 0.14f) : Gui.BoxColor);
-        SmoothShapes.Border(area, 26, on ? 3f : 1.5f, on ? Gui.AccentColor : Gui.BorderColor);
-        FitText(title, area.X + 30, area.Y + 28, area.Width - 110, 38, on ? Gui.TextColor : Gui.MutedTextColor);
-        FontManager.Draw(text, area.X + 30, area.Y + 92, 22, on ? Gui.SubTextColor : Gui.MutedTextColor);
-        System.Numerics.Vector2 at = new(area.X + area.Width - 36, area.Y + 38);
-        SmoothShapes.Ring(at, 12, 15, on ? Gui.AccentColor : Gui.BorderColor);
-        if (on) SmoothShapes.Circle(at, 7, Gui.AccentColor);
-        return Gui.Clicked(area);
+        if (Gui.Button(new(860, 787, 260, 60), "やめる（Esc）", 24)) { Back(); return; }
+        if (Gui.PrimaryButton(new(1140, 787, 310, 60), "作る", 30)) Submit(true);
     }
 
     // ===== 合言葉のいるルームに入る =====

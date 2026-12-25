@@ -19,7 +19,6 @@ internal sealed partial class RoomPanel
     bool secret;
     static readonly string[] Modes = ["public", "password", "invite"];
     static readonly string[] Labels = ["公開", "合言葉", "招待制"];
-    bool createDan;   // 段位道場のルームを作るか
     int mode, offset, createMax = RoomCore.MaxMembers;
     string[] offer = [];
     PublicRoom[] rooms = [];
@@ -647,7 +646,6 @@ internal sealed partial class RoomPanel
                 client = entering;
                 Form(Page.Inside);
                 count = ""; digest = ""; next = 0; ResetRoom();
-                if (create && createDan) SetStyle(style.WithDan(DanMode.Shared));
                 message = create ? "ルーム作成完了" : "ルームに参加しました";
             };
         });

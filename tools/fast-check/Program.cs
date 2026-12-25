@@ -15,6 +15,38 @@ static void Check(bool ok, string name)
     Console.WriteLine("PASS " + name);
 }
 
+// 初回のデータのコピー（12/24）
+{
+    var paths = typeof(DataPaths);
+    var import = paths.GetMethod("ImportLegacy", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var progressType = paths.GetNestedType("ImportProgress", BindingFlags.NonPublic)!;
+    string root = Directory.CreateTempSubdirectory("taketaiko-import").FullName, from = Path.Combine(root, "old"), to = Path.Combine(root, "new");
+    try
+    {
+        for (int i = 0; i < 300; i++)
+        {
+            string dir = Directory.CreateDirectory(Path.Combine(from, "Songs", $"曲{i % 40}", "中")).FullName;
+            File.WriteAllText(Path.Combine(dir, $"{i}.tja"), new string('a', i));
+        }
+        foreach (string name in new[] { "Config", "Logs", "Skins" })
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(from, name)).FullName, "a.txt"), "old");
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(to, "Skins")).FullName, "a.txt"), "new");
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(to, ".take-taiko-import-abc")).FullName, "half"), "x");
+        object progress = Activator.CreateInstance(progressType, true)!;
+        long Value(string name) => (long)progressType.GetProperty(name)!.GetValue(progress)!;
+        Check(import.Invoke(null, [from, to, progress]) == null && Enumerable.Range(0, 300).All(i =>
+            new FileInfo(Path.Combine(to, "Songs", $"曲{i % 40}", "中", $"{i}.tja")).Length == i), "初回コピー：曲が全部そろう");
+        Check(Value("Copied") == Value("Total") && Value("Total") == 300 * 299 / 2 + 3, "初回コピー：進み具合が 100% で終わる");
+        Check(File.ReadAllText(Path.Combine(to, "Config", "a.txt")) == "old" && File.ReadAllText(Path.Combine(to, "Skins", "a.txt")) == "new"
+            && !Directory.Exists(Path.Combine(to, "Logs")), "初回コピー：設定は引き継ぎ、今あるスキンは変えず、ログは持ってこない");
+        Check(Directory.GetDirectories(to, ".take*").Length == 0 && Directory.GetFiles(Path.Combine(from, "Songs"), "*", SearchOption.AllDirectories).Length == 300,
+            "初回コピー：作りかけを片付け、元のデータは残す");
+        Directory.Delete(Path.Combine(to, "Songs"), true);
+        Check(import.Invoke(null, [from, to, null]) == null && !Directory.Exists(Path.Combine(to, "Songs")), "初回コピー：2回目はしない");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
 var hold = new EscapeHold();
 Check(hold.Update(false, true, true, true, 0) == EscapeAction.Back &&
       hold.Update(false, true, false, true, 5) == EscapeAction.None, "OFF は押した瞬間だけ戻る");

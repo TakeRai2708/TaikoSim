@@ -33,41 +33,79 @@ public static class DataPaths
         return match.Groups[1].Value + (typed ? value.Replace("\\", "\\\\") : value) + match.Groups[3].Value;
     });
 
-    private static readonly string[] LegacyFolders = ["Config", "Songs", "Skins", "Cache", "Logs", "Screenshots", "HitSounds"];
+    // ログは引き継がない（前のフォルダーに残っている。12/24）
+    private static readonly string[] LegacyFolders = ["Config", "Songs", "Skins", "Cache", "Screenshots", "HitSounds"];
+    private const string StagePrefix = ".take-taiko-import-";
 
+    // コピーの進み具合（画面に出すのは Updates/UpdateDialog.Copying）
+    internal sealed class ImportProgress
+    {
+        private long copied, total;
+        public long Copied => Interlocked.Read(ref copied);
+        public long Total => Interlocked.Read(ref total);
+        public void SetTotal(long bytes) => Interlocked.Exchange(ref total, bytes);
+        public void Add(long bytes) => Interlocked.Add(ref copied, bytes);
+    }
+
+    // 新しいフォルダーで初めて起動したとき：前の保存先（ドキュメント）から曲・設定・記録をコピーする
+    //   曲が多いと長くかかる。前は何も出ず、固まって見えた（12/24 たけらい「初回起動長い」）→ すぐ終わらなければ進み具合を出す
     public static void Prepare()
     {
         string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        if (!string.IsNullOrEmpty(documents))
-            ImportLegacy(Path.Combine(documents, FolderName), AppFolder);
-    }
+        if (string.IsNullOrEmpty(documents)) return;
+        string source = Path.Combine(documents, FolderName);
+        if (!NeedsImport(source, AppFolder)) return;
 
-    internal static void ImportLegacy(string source, string destination)
-    {
-        const string markerName = ".documents-data-imported";
-        string marker = Path.Combine(destination, markerName);
-        if (File.Exists(marker) || !Directory.Exists(source) || string.Equals(
-            Path.TrimEndingDirectorySeparator(Path.GetFullPath(source)),
-            Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination)), StringComparison.OrdinalIgnoreCase))
-            return;
-
+        var progress = new ImportProgress();
+        Task<string?> copy = Task.Run(() => ImportLegacy(source, AppFolder, progress));
         try
         {
-            foreach (string name in LegacyFolders)
-            {
-                string oldFolder = Path.Combine(source, name);
-                string target = Path.Combine(destination, name);
-                if (!Directory.Exists(oldFolder) || Directory.Exists(target) || File.Exists(target))
-                    continue;
-                if ((File.GetAttributes(oldFolder) & FileAttributes.ReparsePoint) != 0)
-                    continue;
+            if (!copy.Wait(700)) Updates.UpdateDialog.Copying(copy, progress);
+        }
+        // 進み具合の窓を出せなくても、コピーが終わるまで待って起動する
+        catch (Exception ex) when (!copy.IsFaulted) { Console.WriteLine($"[データ] 進み具合の画面を出せませんでした: {ex.Message}"); }
+        if (copy.GetAwaiter().GetResult() is not { } error) return;
+        Console.WriteLine($"[データ] ドキュメントのデータをコピーできませんでした: {error}");
+        try
+        {
+            Updates.UpdateDialog.Notice("前のデータをコピーできませんでした",
+                $"{error}\n\n前のデータは {source} に残っています。このままゲームを始めます。次に起動したとき、もう一度コピーします。");
+        }
+        catch (Exception ex) { Console.WriteLine($"[データ] お知らせを出せませんでした: {ex.Message}"); }
+    }
 
+    private const string MarkerName = ".documents-data-imported";
+
+    internal static bool NeedsImport(string source, string destination) =>
+        !File.Exists(Path.Combine(destination, MarkerName)) && Directory.Exists(source) && !string.Equals(
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(source)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination)), StringComparison.OrdinalIgnoreCase);
+
+    // うまくいけば null、だめなら理由
+    internal static string? ImportLegacy(string source, string destination, ImportProgress? progress = null)
+    {
+        if (!NeedsImport(source, destination)) return null;
+        try
+        {
+            // 前にコピーの途中で強制終了したときの、作りかけを片付ける
+            foreach (string left in Directory.GetDirectories(destination, StagePrefix + "*"))
+                Directory.Delete(left, recursive: true);
+
+            var folders = LegacyFolders
+                .Select(name => (Old: Path.Combine(source, name), Target: Path.Combine(destination, name)))
+                .Where(f => Directory.Exists(f.Old) && !Directory.Exists(f.Target) && !File.Exists(f.Target)
+                    && (File.GetAttributes(f.Old) & FileAttributes.ReparsePoint) == 0)
+                .Select(f => (f.Old, f.Target, Files: FilesIn(f.Old))).ToArray();
+            progress?.SetTotal(folders.Sum(f => f.Files.Sum(file => file.Length)));
+
+            foreach (var (old, target, files) in folders)
+            {
                 // コピー途中のフォルダーを通常のデータとして読み込まない。
-                string staged = Path.Combine(destination, ".take-taiko-import-" + Guid.NewGuid().ToString("N"));
+                string staged = Path.Combine(destination, StagePrefix + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(staged);
                 try
                 {
-                    CopyFolder(oldFolder, staged);
+                    CopyFiles(old, staged, files, progress);
                     Directory.Move(staged, target);
                 }
                 finally
@@ -76,22 +114,31 @@ public static class DataPaths
                         Directory.Delete(staged, recursive: true);
                 }
             }
-            File.WriteAllText(marker, "");
+            File.WriteAllText(Path.Combine(destination, MarkerName), "");
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Console.WriteLine($"[データ] ドキュメントのデータをコピーできませんでした: {ex.Message}");
+            return ex.Message;
+        }
+        catch (AggregateException ex) when (ex.Flatten().InnerExceptions.All(e => e is IOException or UnauthorizedAccessException))
+        {
+            return ex.Flatten().InnerExceptions[0].Message;
         }
     }
 
-    private static void CopyFolder(string source, string destination)
+    private static FileInfo[] FilesIn(string folder) => new DirectoryInfo(folder).GetFiles("*", new EnumerationOptions
     {
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
-        foreach (string file in Directory.EnumerateFiles(source, "*", options))
+        RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false,
+    });
+
+    // 小さいファイルが何千個もあるので、4つずつ同時に
+    private static void CopyFiles(string source, string destination, FileInfo[] files, ImportProgress? progress) =>
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 4 }, file =>
         {
-            string target = Path.Combine(destination, Path.GetRelativePath(source, file));
+            string target = Path.Combine(destination, Path.GetRelativePath(source, file.FullName));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
-        }
-    }
+            file.CopyTo(target);
+            progress?.Add(file.Length);
+        });
 }
