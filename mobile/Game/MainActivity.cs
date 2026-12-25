@@ -36,11 +36,13 @@ public class MainActivity : TakeActivity
 #pragma warning restore CA1422, CS0618
     }
 
+    internal static string AppVersion(Context context) => context.PackageManager?.GetPackageInfo(context.PackageName!, (PackageInfoFlags)0)?.VersionName ?? "";
+
     protected override void Prepare() => SetFolder(this);
 
     protected override void RunGame()
     {
-        MobileHost.Version = PackageManager?.GetPackageInfo(PackageName!, (PackageInfoFlags)0)?.VersionName ?? "";
+        MobileHost.Version = AppVersion(this);
         MobileHost.SaveLog = ShareLog;
         MobileHost.ConfigLoaded = TouchDrum.FixConfig;
         MobileHost.BeforeUpdate = TouchDrum.Update;

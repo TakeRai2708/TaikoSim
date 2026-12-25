@@ -15,13 +15,13 @@ namespace TakeTaiko.Mobile;
 // 画面の太鼓とボタン。触れたら、本体の「太鼓のキー」を押したことにする
 //   どの画面でも、下にうすい太鼓を出す（12/25 たけらい「こういう下の太鼓を薄く表示してそれで操作でいいんじゃない？」）
 //   面がドン、面の外の下のほうは全部カッ。まん中で左右に分ける。太鼓より上は、そのままタップで押せる
-//   設定・文字の入力・演奏や特訓を止めている間は、下のほうもタップするので太鼓を出さない
+//   設定・着せ替え・文字の入力・演奏や特訓を止めている間は、下のほうもタップするので太鼓を出さない
 //   キーボードのファンクションキーの代わりは、左右の黒い所のボタン（12/25 たけらいが見本を見て OK）
 //   演奏中の「もどる」「やり直し」は 0.5秒の長押し（まちがってさわっても止まらないように）
 //   太鼓の大きさ・濃さ・高さは設定の「太鼓」。形と絵は Platform/TouchDrumView.cs
 internal static unsafe class TouchDrum
 {
-    private enum Pad { LeftKa, LeftDon, RightDon, RightKa, Back, Settings, Text, Enter, Erase, Search, Favorite, Option, Retry, Pause }
+    private enum Pad { LeftKa, LeftDon, RightDon, RightKa, Back, Settings, Text, Enter, Erase, Search, Favorite, Option, Retry, Pause, Apply }
 
     public static volatile bool Started;
     private static bool visible, hooked;
@@ -36,7 +36,7 @@ internal static unsafe class TouchDrum
     private const float PlayHold = 0.5f, TrainingHold = 0.8f;   // 特訓の「もどる」は、本体の長押し（0.8秒）と同じ
     private static Pad? holding; private static int holdFinger; private static float holdTime;
     private static bool stopped, wasStopped;   // 演奏・特訓を止めているか
-    private static bool favorite;
+    private static bool favorite, applyReady;   // 絵の色（お気に入りに入っている・着せ替えで変えたものがある）
     private static readonly Dictionary<int, KeyboardKey> held = [];       // 指 → 押しているキー
     private static readonly List<KeyboardKey> pressedNow = [], releaseNext = [];
     private static readonly float[] light = new float[4];
@@ -148,7 +148,7 @@ internal static unsafe class TouchDrum
         playing = now is PlayScene or LocalPlayScene && !settings;
         stopped = now is PlayScene && now.CanOpenSettings;   // 設定を開けるのは、止めているときだけ
         if (stopped != wasStopped) { wasStopped = stopped; Note(stopped ? "[Android] 止まっている" : "[Android] 動いている"); }
-        drum = !settings && !wantedText && !stopped && now is not (null or LoadingScene or FeedbackScene);
+        drum = !settings && !wantedText && !stopped && now is not (null or LoadingScene or FeedbackScene or DressingScene);
 
         float side = Math.Max((width - 1920 * Scale) / 2, width * 0.075f), gap = side * 0.06f, w = side - gap * 2, h = height;
         float right = width - side + gap, y = h * 0.03f;
@@ -176,6 +176,7 @@ internal static unsafe class TouchDrum
             if (now is PlayScene) Add(Pad.Retry, "やり直し", 0.178f, PlayHold);
             return;
         }
+        if (now is DressingScene { TouchApply: bool changed }) { applyReady = changed; Add(Pad.Apply, "適用", 0.222f); return; }
         if (now is null || !now.CanOpenSettings) return;
         Add(Pad.Settings, "設定");
         if (now is not SongSelectScene songs) return;
@@ -229,7 +230,7 @@ internal static unsafe class TouchDrum
     {
         scrolled += pixels;
         float canvas = pixels / Scale;
-        if (Game.IsSettingsOpen) { wheel += canvas / 100; return; }   // 設定は 1 で 100px 動く
+        if (Game.IsSettingsOpen || SceneManager.Current is DressingScene) { wheel += canvas / 100; return; }   // 設定は 1 で 100px 動く
         step += canvas;                                    // ほかは、1つずつ動く
         if (MathF.Abs(step) >= 90) { wheel += MathF.Sign(step); step = 0; }
     }
@@ -306,6 +307,7 @@ internal static unsafe class TouchDrum
         switch (pad)
         {
             case Pad.Back: Press(KeyConfig.BackKey, eventNs); return;
+            case Pad.Apply: (SceneManager.Current as DressingScene)?.TouchSave(); return;
             case Pad.Text: Ask(); return;
             case Pad.Enter: Press(KeyboardKey.Enter, eventNs); return;
             case Pad.Erase: Press(KeyboardKey.Backspace, eventNs); return;
@@ -368,7 +370,7 @@ internal static unsafe class TouchDrum
         foreach (var p in pads)
         {
             Rectangle box = p.Box;
-            bool main = p.Pad == Pad.Pause, icon = p.Pad is not (Pad.Text or Pad.Enter or Pad.Erase);
+            bool main = p.Pad == Pad.Pause || p.Pad == Pad.Apply && applyReady, icon = p.Pad is not (Pad.Text or Pad.Enter or Pad.Erase);
             float radius = 24 * s;
             SmoothShapes.Rectangle(box, radius, main ? new Color(196, 42, 80, 255) : new Color(35, 38, 45, 255));
             if (holding == p.Pad && p.Hold > 0)   // 押している間、下からたまる
@@ -380,7 +382,7 @@ internal static unsafe class TouchDrum
             }
             float x = box.X + box.Width / 2, size = 31 * s, wide = FontManager.Measure(p.Text, size).X;
             if (wide > box.Width - 12 * s) size *= (box.Width - 12 * s) / wide;
-            float small = p.Hold > 0 ? 24 * s : 0, iconSize = icon ? (main ? 60 : 48) * s : 0, between = icon ? 10 * s : 0;
+            float small = p.Hold > 0 ? 24 * s : 0, iconSize = icon ? (p.Pad is Pad.Pause or Pad.Apply ? 60 : 48) * s : 0, between = icon ? 10 * s : 0;
             float top = box.Y + (box.Height - iconSize - between - size - (small > 0 ? small + 6 * s : 0)) / 2;
             if (icon) Icon(p.Pad, new(x, top + iconSize / 2), iconSize / 24);
             Centered(p.Text, x, top + iconSize + between, size);
@@ -400,6 +402,7 @@ internal static unsafe class TouchDrum
         {
             case Pad.Back: Line(15, 5, 8, 12); Line(8, 12, 15, 19); break;
             case Pad.Settings: Line(4, 7, 13, 7); Line(19, 7, 20, 7); Ring(16, 7, 3); Line(4, 17, 5, 17); Line(11, 17, 20, 17); Ring(8, 17, 3); break;
+            case Pad.Apply: Line(5, 13, 10, 18); Line(10, 18, 19, 7); break;
             case Pad.Search: Ring(11, 11, 6); Line(15.5f, 15.5f, 20, 20); break;
             case Pad.Option: SmoothShapes.Border(new(P(4, 4).X, P(4, 4).Y, 16 * u, 16 * u), 3 * u, 2 * u, Color.White); Line(8, 9, 16, 9); Line(8, 12.5f, 16, 12.5f); Line(8, 16, 13, 16); break;
             case Pad.Retry: Ring(12, 12, 7, -30, 260); Line(18.5f, 3.5f, 18.5f, 8.5f); Line(18.5f, 8.5f, 13.5f, 8.5f); break;

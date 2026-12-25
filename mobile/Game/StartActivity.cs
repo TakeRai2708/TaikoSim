@@ -3,7 +3,6 @@ using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
-using Android.Widget;
 using System.IO.Compression;
 
 namespace TakeTaiko.Mobile;
@@ -20,33 +19,35 @@ public class StartActivity : Activity
 {
     // 画面が作り直されても続くように、取り出しは画面とは別に1つだけ動かす
     private static Task? job;
-    private static volatile string status = "準備しています";
-    private static volatile int percent;
-    private static readonly List<string> problems = [];
+    private static StartProgress progress = new();
     private Handler? timer;
-    private TextView? text;
-    private ProgressBar? bar;
+    private ScreenView? view;
     private bool shown;
 
     protected override void OnCreate(Bundle? state)
     {
         base.OnCreate(state);
         Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
-        var box = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        box.SetGravity(GravityFlags.Center);
-        box.SetBackgroundColor(Android.Graphics.Color.Rgb(20, 8, 14));
-        box.SetPadding(120, 40, 120, 40);
-        text = new TextView(this) { TextSize = 20, Gravity = GravityFlags.Center };
-        text.SetTextColor(Android.Graphics.Color.White);
-        bar = new ProgressBar(this, null, Android.Resource.Attribute.ProgressBarStyleHorizontal) { Max = 100 };
-        box.AddView(text); box.AddView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = 40 });
-        SetContentView(box);
+        MainActivity.SetFolder(this);
+        view = new ScreenView(this) { Again = Again, Begin = Begin };
+        SetContentView(view);
+        timer = new Handler(Looper.MainLooper!);
+        if (job == null) Again(); else Tick();
+    }
 
+    private void Again()
+    {
         string folder = MainActivity.SetFolder(this);
         string version = PackageManager!.GetPackageInfo(PackageName!, 0)!.LastUpdateTime.ToString();
         string? inbox = MainActivity.InboxFolder(this);
-        job ??= Task.Run(() => Work(folder, inbox, version));
-        timer = new Handler(Looper.MainLooper!);
+        StartProgress now = progress = new();
+        shown = false;
+        job = Task.Run(() =>
+        {
+            try { Work(now, folder, inbox, version); }
+            catch (Exception ex) { now.Problem("準備", ex.Message); }
+            foreach (string problem in now.Problems) Android.Util.Log.Info(TakeActivity.Tag, "[Android] 準備のお知らせ：" + problem);
+        });
         Tick();
     }
 
@@ -55,25 +56,73 @@ public class StartActivity : Activity
     private void Tick()
     {
         if (shown || IsFinishing) return;
-        text!.Text = status; bar!.Progress = percent;
-        if (job is not { IsCompleted: true }) { timer!.PostDelayed(Tick, 100); return; }
+        view!.Progress = progress;
+        view.Invalidate();
+        if (job is not { IsCompleted: true }) { timer!.PostDelayed(Tick, 50); return; }
         shown = true;
-        if (job.Exception?.InnerException is { } error) problems.Add($"準備に失敗しました：{error.Message}");
-        foreach (string problem in problems) Android.Util.Log.Info(TakeActivity.Tag, "[Android] 準備のお知らせ：" + problem.Replace('\n', ' '));
-        job = null;
-        if (problems.Count == 0) { Begin(); return; }
-        string message = string.Join("\n\n", problems); problems.Clear();
-        new AlertDialog.Builder(this).SetTitle("取り出せなかったものがあります")!.SetMessage(message)!.SetCancelable(false)!
-            .SetPositiveButton("このまま始める", (_, _) => Begin())!.Show();
+        progress.Finished = true;
+        if (progress.Problems.Count == 0) Begin();   // あるときは、「もう一度」か「このまま始める」を待つ
     }
 
     private void Begin()
     {
+        job = null;
         base.StartActivity(new Intent(this, typeof(MainActivity)));
         Finish();
     }
 
-    private void Work(string folder, string? inbox, string version)
+    // 絵は StartScreen.cs。ここは Android の描く道具につなぐだけ
+    private sealed class ScreenView(Context context) : View(context), StartScreen.IPainter
+    {
+        public StartProgress Progress = new();
+        public Action? Again, Begin;
+        private readonly Android.Graphics.Paint paint = new(Android.Graphics.PaintFlags.AntiAlias);
+        private readonly Android.Graphics.Bitmap? icon = Android.Graphics.BitmapFactory.DecodeResource(context.Resources, context.Resources!.GetIdentifier("appicon", "mipmap", context.PackageName));
+        private Android.Graphics.Canvas? canvas;
+
+        protected override void OnDraw(Android.Graphics.Canvas target)
+        {
+            canvas = target;
+            float scale = Height / 1080f;
+            if (scale <= 0) return;
+            target.Save(); target.Scale(scale, scale);
+            StartScreen.Draw(this, Progress, Width / scale, MainActivity.AppVersion(Context!));
+            target.Restore();
+        }
+
+        public override bool OnTouchEvent(MotionEvent? e)
+        {
+            if (e?.Action != MotionEventActions.Up) return true;
+            float scale = Height / 1080f;
+            int button = StartScreen.Hit(Progress, Width / scale, e.GetX() / scale, e.GetY() / scale);
+            if (button == 1) Again?.Invoke(); else if (button == 2) Begin?.Invoke();
+            return true;
+        }
+
+        public void Box(float x, float y, float w, float h, float radius, uint color)
+        {
+            paint.Color = new Android.Graphics.Color(unchecked((int)color));
+            canvas!.DrawRoundRect(x, y, x + w, y + h, radius, radius, paint);
+        }
+        public float Measure(string text, float size, bool bold) { Font(size, bold); return paint.MeasureText(text); }
+        public void Text(string text, float x, float y, float size, uint color, bool bold)
+        {
+            Font(size, bold);
+            paint.Color = new Android.Graphics.Color(unchecked((int)color));
+            canvas!.DrawText(text, x, y + size * 0.88f, paint);   // y は文字の上
+        }
+        public void Icon(float x, float y, float size)
+        {
+            if (icon != null) canvas!.DrawBitmap(icon, null, new Android.Graphics.RectF(x, y, x + size, y + size), paint);
+        }
+        private void Font(float size, bool bold)
+        {
+            paint.TextSize = size;
+            paint.SetTypeface(bold ? Android.Graphics.Typeface.DefaultBold : Android.Graphics.Typeface.Default);
+        }
+    }
+
+    private void Work(StartProgress now, string folder, string? inbox, string version)
     {
         // 最初の起動・アプリを更新したあと：フォント・シンプルスキン・打音（ユーザーの曲・記録・ほかのスキンは触らない）
         foreach (string name in new[] { "Songs", "Skins" }) Directory.CreateDirectory(Path.Combine(folder, name));
@@ -82,11 +131,16 @@ public class StartActivity : Activity
         {
             using var copy = new MemoryStream();
             using (Stream from = Assets!.Open("bundle.zip")) from.CopyTo(copy);
-            Extract(copy, folder, "ゲームの素材");
+            StartItem item = now.Add("ゲームの素材", "", copy.Length);
+            List(now, inbox);   // 曲やスキンも、先に全部並べておく
+            item.State = StartState.Now;
+            Extract(copy, folder, item);
             File.WriteAllText(mark, version);
+            item.State = StartState.Done;
         }
 
         if (inbox == null) return;
+        List(now, inbox);
         try { MoveOldData(inbox, folder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Android.Util.Log.Info(TakeActivity.Tag, "[Android] 前のデータを移せなかった：" + ex.Message); }
 
@@ -94,11 +148,11 @@ public class StartActivity : Activity
         {
             string from = Path.Combine(inbox, kind), to = Path.Combine(folder, kind);
             Directory.CreateDirectory(from);   // PC から置く場所が見えるように、いつも作っておく
-            foreach (string path in Directory.GetFileSystemEntries(from).Order())
+            foreach (StartItem item in now.Items.Where(i => i.Kind == kind))
             {
-                string name = Path.GetFileName(path);
+                string name = item.Name, path = Path.Combine(from, name);
                 bool isFolder = Directory.Exists(path);
-                if (name.StartsWith('.') || name == "TaikoSim-Simple" || !isFolder && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+                item.State = StartState.Now;
                 // 置き場所（Android/media）は、Android のファイル管理の部品を通る。それが落ちて作り直されている間は、読むのも消すのも断られるので、
                 //   少し待って続きからやる（12/25 エミュレーターで 4 回中 2 回。1 つずつ元を消しているので、とちゅうからでも同じ結果になる）
                 for (int attempt = 1; ; attempt++)
@@ -106,13 +160,14 @@ public class StartActivity : Activity
                     try
                     {
                         // 全部移せたときだけ、置いてあったものを消す
-                        if (isFolder) { if (Directory.Exists(path)) { CopyFolder(path, Path.Combine(to, name), name, move: true); Directory.Delete(path, true); } }
+                        if (isFolder) { if (Directory.Exists(path)) { CopyFolder(path, Path.Combine(to, name), item, move: true); Directory.Delete(path, true); } }
                         else
                         {
-                            using (FileStream file = File.OpenRead(path)) Extract(file, to, name, Path.GetFileNameWithoutExtension(path));
+                            using (FileStream file = File.OpenRead(path)) Extract(file, to, item, Path.GetFileNameWithoutExtension(path));
                             File.Delete(path);
                         }
                         Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {(isFolder ? "フォルダを移した" : "zip を取り出した")}：{name}{(attempt > 1 ? $"（{attempt} 回目）" : "")}");
+                        item.State = StartState.Done;
                         break;
                     }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
@@ -120,14 +175,33 @@ public class StartActivity : Activity
                         Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {name} の {attempt} 回目がだめだった：{ex.GetType().Name} {ex.Message}");
                         if (attempt < 6 && ex is not (InvalidDataException or NotSupportedException))
                         {
-                            status = $"{name} をもう一度ためしています（{attempt}）";
+                            item.Note = $"もう一度ためしています（{attempt}）";
                             Thread.Sleep(1000 * attempt);
                             continue;
                         }
-                        problems.Add($"{name}\n{(ex is InvalidDataException ? "zip がこわれているか、コピーの途中です" : ex.Message)}（元のファイルは残してあります）");
+                        item.State = StartState.Failed;
+                        now.Problem(name, ex is InvalidDataException ? "zip がこわれているか、コピーの途中です" : ex.Message);
                         break;
                     }
                 }
+            }
+        }
+    }
+
+    // 置いてある zip とフォルダを、入れる順に並べる（もう並べてあれば何もしない）
+    private static void List(StartProgress now, string? inbox)
+    {
+        if (inbox == null || now.Items.Any(i => i.Kind.Length > 0)) return;
+        foreach (string kind in new[] { "Songs", "Skins" })
+        {
+            string from = Path.Combine(inbox, kind);
+            if (!Directory.Exists(from)) continue;
+            foreach (string path in Directory.GetFileSystemEntries(from).Order())
+            {
+                string name = Path.GetFileName(path);
+                bool isFolder = Directory.Exists(path);
+                if (name.StartsWith('.') || name == "TaikoSim-Simple" || !isFolder && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+                now.Add(name, kind, isFolder ? new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : new FileInfo(path).Length);
             }
         }
     }
@@ -144,7 +218,7 @@ public class StartActivity : Activity
     private static void MoveOldData(string inbox, string folder)
     {
         string old = Path.Combine(inbox, "Config"), now = Path.Combine(folder, "Config");
-        if (Directory.Exists(old) && !Directory.Exists(now)) CopyFolder(old, now, "設定と記録");
+        if (Directory.Exists(old) && !Directory.Exists(now)) CopyFolder(old, now, new StartItem("設定と記録", "", 1));
         foreach (string name in new[] { "Assets", "HitSounds", "Global", Path.Combine("Skins", "TaikoSim-Simple") })
         {
             string path = Path.Combine(inbox, name);
@@ -154,7 +228,7 @@ public class StartActivity : Activity
     }
 
     // move：1つ移すたびに元を消す（何GBもある曲でも、空きが2倍いらない。途中で閉じても、次に開いたときに続きから移る）
-    private static void CopyFolder(string from, string to, string label, bool move = false)
+    private static void CopyFolder(string from, string to, StartItem item, bool move = false)
     {
         string[] files = Directory.GetFiles(from, "*", SearchOption.AllDirectories);
         for (int i = 0; i < files.Length; i++)
@@ -163,13 +237,13 @@ public class StartActivity : Activity
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.Copy(files[i], path, overwrite: true);
             if (move) File.Delete(files[i]);
-            percent = (i + 1) * 100 / files.Length;
-            status = $"{label} を移しています　{percent}%";
+            item.Part = (i + 1f) / files.Length;
+            item.Note = "";
         }
     }
 
     // single：zip の中がフォルダに入っていないとき（いきなり SkinConfig.json があるなど）、この名前のフォルダを作って入れる
-    private static void Extract(Stream from, string to, string label, string? single = null)
+    private static void Extract(Stream from, string to, StartItem item, string? single = null)
     {
         using var zip = new ZipArchive(from, ZipArchiveMode.Read);
         if (single != null && zip.Entries.Any(e => e.Name.Length > 0 && !e.FullName.Contains('/') && !e.FullName.Contains('\\'))) to = Path.Combine(to, single);
@@ -184,8 +258,8 @@ public class StartActivity : Activity
             try { entry.ExtractToFile(path, overwrite: true); }
             catch (IOException) when (Retry(path)) { entry.ExtractToFile(path, overwrite: true); }
             done += entry.Length;
-            percent = (int)(done * 100 / total);
-            status = $"{label} を取り出しています　{percent}%";
+            item.Part = (float)((double)done / total);
+            item.Note = "";
         }
     }
 }

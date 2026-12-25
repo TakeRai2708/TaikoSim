@@ -12,7 +12,7 @@ using TakeTaikoSimulator.UI;
 namespace TakeTaikoSimulator.Scenes;
 
 // 選んでいる間はプレビューだけ。段位は合格して獲得した状態から選ぶ。
-public sealed class DressingScene : Scene
+public sealed partial class DressingScene : Scene
 {
     private sealed class Draft
     {
@@ -130,6 +130,7 @@ public sealed class DressingScene : Scene
             }
             return;
         }
+        if (Platform.MobileHost.Active) return;   // スマホは、さわって選ぶ（DressingPhone.cs）
         if (Raylib.IsKeyPressed(KeyboardKey.Tab) && LocalSession.Count > 1)
         { side = 1 - side; SyncCursor(); }
         int tab = (Raylib.IsKeyPressed(KeyboardKey.Right) ? 1 : 0) - (Raylib.IsKeyPressed(KeyboardKey.Left) ? 1 : 0);
@@ -168,8 +169,8 @@ public sealed class DressingScene : Scene
     private void BeginNameEdit(bool title = false)
     {
         namingTitle = title;
-        if (title) nameInput.Open(Current.Plate.Title, "称号を入力", $"{NamePlateConfig.TitleLimit}文字まで。空にして Enter で、称号を消します", NamePlateConfig.TitleLimit, allowEmpty: true);
-        else nameInput.Open(Current.Plate.Name);
+        if (title) nameInput.Open(Platform.MobileHost.Active ? "" : Current.Plate.Title, "称号を入力", $"{NamePlateConfig.TitleLimit}文字まで。空にして Enter で、称号を消します", NamePlateConfig.TitleLimit, allowEmpty: true);
+        else nameInput.Open(Platform.MobileHost.Active ? "" : Current.Plate.Name);   // スマホの文字の窓は後ろに足すので、空から書く
         naming = true; appliedAge = -1;
     }
     private bool Apply()
@@ -220,6 +221,7 @@ public sealed class DressingScene : Scene
     }
     public override void Draw()
     {
+        if (Platform.MobileHost.Active) { DrawPhone(); return; }
         Gui.BeginFrame();
         Gui.ResetClip(); // 前の画面のクリック範囲を引き継がない
         Raylib.ClearBackground(Gui.BackgroundColor);
@@ -316,6 +318,11 @@ public sealed class DressingScene : Scene
             SmoothShapes.Border(toast, 12, 1.5f, Raylib.ColorAlpha(Gui.AccentColor, alpha));
             Gui.DrawCentered("適用しました", toast, 28, Raylib.ColorAlpha(Gui.TextColor, alpha));
         }
+        DrawPopup();
+    }
+    // 名前の入力と「保存していない設定があります」（スマホと共通）
+    private void DrawPopup()
+    {
         if (naming) { nameInput.Draw(); return; }
         if (!asking) return;
         Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(0, 0, 0, 190));

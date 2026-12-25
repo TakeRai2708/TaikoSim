@@ -12,8 +12,8 @@
 		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 		<ApplicationId>io.github.takerai2708.taketaiko</ApplicationId>
 		<ApplicationTitle>TakeTaiko</ApplicationTitle>
-		<ApplicationVersion>6</ApplicationVersion>
-		<ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
+		<ApplicationVersion>7</ApplicationVersion>
+		<ApplicationDisplayVersion>0.2.1</ApplicationDisplayVersion>
 		<RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
 		<AndroidPackageFormats>apk</AndroidPackageFormats>
 		<!-- 全部のコードを先に機械語にしておく（遊んでいる途中の変換で遅くならないように） -->

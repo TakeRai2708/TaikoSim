@@ -105,7 +105,14 @@ adb install -r TakeTaiko.apk | tail -1; adb logcat -c
 mkdir -p phone2/Skins; python3 -c "
 import zipfile
 for n in ('TaikoSim-Simple', 'Nai'): zipfile.ZipFile(f'phone2/Skins/{n}_追加.zip', 'w').writestr(n + '/Image/Anime.aup2', 'x')"
+# こわれた zip：お知らせが出る →「もう一度」→ また出る →「このまま始める」
+printf 'zip ではない' > broken.zip; adb push broken.zip "/sdcard/Android/media/$APP/Songs/06 こわれた.zip" >/dev/null
 pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone2" -Adb "$(command -v adb)" -Pick fix || bad '足りない分を送れない'
+told() { adb logcat -d -s TakeTaiko:I | grep -c '準備のお知らせ：06 こわれた'; }
+W=$((1080 * L / S)); BW=$(((W - 850) / 2)); press() { adb shell input tap $((S * $1 / 1080)) $((S * 903 / 1080)); }
+for _ in $(seq 1 60); do [ "$(told)" -ge 1 ] && break; sleep 1; done; [ "$(told)" -ge 1 ] || bad 'こわれた zip のお知らせが出ない'
+sleep 2; shot 7a-problem; press $((710 + BW / 2)); sleep 5; [ "$(told)" -ge 2 ] || bad '「もう一度」が効かない'
+press $((740 + BW * 3 / 2)); adb shell rm -f "'/sdcard/Android/media/$APP/Songs/06 こわれた.zip'"
 wait_scene EntryScene 60 || { bad '更新したあと始まらない'; adb shell dumpsys window | grep mCurrentFocus; }; shot 8-update
 adb shell ls "$DIR/Skins/TaikoSim-Simple/Image" | grep -q Anime.aup2 || bad '足りない分が入っていない'
 adb shell ls "$DIR/Skins" | grep -q Nai && bad '入っていないスキンの分まで入った'
@@ -120,6 +127,15 @@ tap 1381 700; sleep 1; tap 1381 700; sleep 1; tap 1324 850; sleep 1; tap 745 990
 tap 1650 990; sleep 2; shot 9c-menu; back; sleep 2
 tap 2025 130; sleep 3; [ "$(state)" = 動いている ] || bad '「つづける」で続かない'; shot 9d-go
 hold -105 100 2500; wait_scene SongSelectScene 20 || bad '特訓の「もどる」の長押しで終わらない'
+
+# 着せ替え：名前を書きかえて「適用」。前の名前の後ろにくっつかないこと
+sleep 3; back; wait_scene ModeSelectScene 20 || bad '特訓からモード選択に戻れない'
+sleep 3; ka_right; sleep 2; don; wait_scene DressingScene 20 || bad '着せ替えに入れない'
+sleep 4; shot 10-dressing; for n in 1 2 3; do tap 165 $((118 + 160 * n)); sleep 2; shot "10-dressing$n"; done
+tap 1141 116; sleep 4; adb shell input text Taro; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 10a-name
+tap 2025 150; sleep 3; pressed Apply; shot 10b-applied
+adb shell "grep -rh '\"Name\"' $DIR/Config" | grep -q '"Taro"' || { bad '着せ替えの名前が保存されていない'; adb shell "grep -rh '\"Name\"' $DIR/Config"; }
+back; wait_scene ModeSelectScene 20 || bad '着せ替えから戻れない'
 
 notes | grep -E '振動' || bad '振動の準備をしていない'
 adb shell dumpsys vibrator_manager 2>/dev/null | grep -i takerai | tail -3
