@@ -25,7 +25,17 @@ namespace TakeTaikoSimulator.Input
         private nint windowHandle;
 
         public bool CaptureEnabled { get; set; }
-        public bool IsActive => hookHandle != 0;
+        public bool IsActive => hookHandle != 0 || touchActive;
+
+        // Android 版：タッチの時刻を、Windows のキーの時刻と同じ道に流す（mobile/Game/TouchDrum.cs から）
+        private static readonly List<WindowsKeyCapture> touchTargets = new();
+        private bool touchActive;
+        internal static void AddTouch(KeyboardKey key, bool down, long at, double ageMs)
+        {
+            foreach (WindowsKeyCapture target in touchTargets)
+                if (target.CaptureEnabled && target.pendingEvents.Count < MaxBufferedEvents)
+                    target.pendingEvents.Add(new WindowsKeyEvent(0, 0, key, down, false, at, at, ageMs));
+        }
         public string Status { get; private set; } = "未開始";
         public int DroppedEvents { get; private set; }
 
@@ -40,6 +50,13 @@ namespace TakeTaikoSimulator.Input
         public bool Start()
         {
             if (IsActive) return true;
+            if (Platform.MobileHost.Active)
+            {
+                touchActive = true;
+                touchTargets.Add(this);
+                Status = "タッチの時刻：動作中";
+                return true;
+            }
             if (!OperatingSystem.IsWindows())
             {
                 Status = "Windows以外のため利用不可";
@@ -217,6 +234,8 @@ namespace TakeTaikoSimulator.Input
         public void Dispose()
         {
             CaptureEnabled = false;
+            touchActive = false;
+            touchTargets.Remove(this);
             if (hookHandle != 0)
             {
                 UnhookWindowsHookEx(hookHandle);

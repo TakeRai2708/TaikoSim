@@ -178,6 +178,7 @@ namespace TakeTaikoSimulator.Graphics
         //   OpenTaiko（Silk.NET + GLFW）にも自前のボーダーレスは無い。
         public static void ApplyWindowMode()
         {
+            if (Platform.MobileHost.Active) return;   // スマホは、いつも画面いっぱい
             GameConfig game = ConfigManager.Game;
             Diagnostics.DebugLog.Event("画面の設定", $"ウィンドウ {game.WindowWidth}×{game.WindowHeight}　フルスクリーン {game.Fullscreen}");
 
@@ -231,6 +232,7 @@ namespace TakeTaikoSimulator.Graphics
         // 垂直同期と目標フレームレートを反映する
         public static void ApplyFrameSettings()
         {
+            if (Platform.MobileHost.Active) { Raylib.SetTargetFPS(0); return; }   // スマホは画面の速さ（120Hz など）に合わせて待つ
             GameConfig game = ConfigManager.Game;
 
             if (game.VSync) Raylib.SetWindowState(ConfigFlags.VSyncHint);

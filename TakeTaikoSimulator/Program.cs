@@ -11,12 +11,17 @@ namespace TakeTaikoSimulator
             if (!Updates.StartupUpdate.TryStartGame(args, out var applicationLock))
                 return;
             using var gameLock = applicationLock;
+            Start();
+        }
 
+        // ゲームの起動（Android 版は、更新の確認をとばしてここから始める）
+        internal static void Start()
+        {
             // 予想していないエラーで落ちるとき、理由をログに残す
             Diagnostics.CrashLog.Install();
 
             // データは exe の横に置く。旧保存先からは必要なフォルダーだけ引き継ぐ。
-            Configs.DataPaths.Prepare();
+            if (!Platform.MobileHost.Active) Configs.DataPaths.Prepare();
 
             // 黒い画面(コンソール)に出す内容を、ファイルにも残す
             StartLogFile();

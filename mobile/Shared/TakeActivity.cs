@@ -1,0 +1,181 @@
+using System.Runtime.InteropServices;
+using Android.App;
+using Android.Content;
+using Android.Content.PM;
+using Android.Media;
+using Android.OS;
+using Android.Provider;
+using Android.Util;
+using Android.Views;
+using ManagedBass;
+using Stream = System.IO.Stream;
+
+namespace TakeTaiko.Mobile;
+
+// お試しアプリとゲームで共通の部分：画面の準備・120Hz・作り直しへの対応・ログを出す
+public abstract class TakeActivity : NativeActivity
+{
+    internal const string Tag = "TakeTaiko";
+    internal static string Device = "", DisplayModes = "", AudioInfo = "";
+    private static TakeActivity? current;
+
+    // ゲームの中身（ゲーム用のスレッドで呼ばれる）
+    protected abstract void RunGame();
+    // 起動の前に、画面のスレッドで1回だけ
+    protected virtual void Prepare() { }
+    // 「ログを出す」で出す文
+    protected abstract string LogText();
+    // raylib の窓ができたか（できる前に閉じられると、お互いに待って固まるので）
+    protected abstract bool WindowReady { get; }
+
+    protected override unsafe void OnCreate(Bundle? state)
+    {
+        current = this;
+        Device = $"{Build.Manufacturer} {Build.Model} / Android {Build.VERSION.Release}";
+
+        // 音の遅れに関係する、この端末の値
+        if (GetSystemService(AudioService) is AudioManager audio)
+            AudioInfo = $"音 {audio.GetProperty(AudioManager.PropertyOutputSampleRate)}Hz・1回 {audio.GetProperty(AudioManager.PropertyOutputFramesPerBuffer)}コマ"
+                + $"・低遅延 {(PackageManager!.HasSystemFeature(PackageManager.FeatureAudioLowLatency) ? "あり" : "なし")}・プロ向け {(PackageManager.HasSystemFeature(PackageManager.FeatureAudioPro) ? "あり" : "なし")}";
+
+        // カメラの穴の横まで使う・画面を消さない
+        if (Window is Window window)
+        {
+            window.AddFlags(WindowManagerFlags.KeepScreenOn);
+            if (window.Attributes is { } at) { at.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges; window.Attributes = at; }
+        }
+
+        Prepare();
+        // NativeActivity が libraylib.so を読んで動かし始める前に、ゲーム本体を登録しておく
+        Java.Lang.JavaSystem.LoadLibrary("raylib");
+        Native.TakeSetEntry(&Entry);
+        base.OnCreate(state);
+        HideBars();
+        SetHighRefresh(true);
+    }
+
+    // raylib の main()。ゲーム用のスレッドで呼ばれる
+    [UnmanagedCallersOnly]
+    private static void Entry()
+    {
+        try { current!.RunGame(); }
+        catch (Exception ex) { Log.Error(Tag, "止まった: " + ex); SaveLog(current!.LogText() + "\n止まった: " + ex); }
+        Java.Lang.JavaSystem.Exit(0);   // C# と raylib の状態が残ったまま開き直さないように、アプリごと終わる
+    }
+
+    // いちばん速い画面モード（120Hz など）か、60Hz に近いモードを頼む。選ぶのは Android なので、結果は実測で見る
+    internal static void SetHighRefresh(bool high)
+    {
+        if (current is not TakeActivity me) return;
+        me.RunOnUiThread(() =>
+        {
+#pragma warning disable CA1422
+            Display? display = OperatingSystem.IsAndroidVersionAtLeast(30) ? me.Display : me.WindowManager?.DefaultDisplay;
+#pragma warning restore CA1422
+            if (display?.GetMode() is not Display.Mode now || display.GetSupportedModes() is not { } modes || me.Window?.Attributes is not { } at) return;
+            var same = modes.Where(m => m.PhysicalWidth == now.PhysicalWidth && m.PhysicalHeight == now.PhysicalHeight).ToArray();
+            DisplayModes = string.Join("・", same.Select(m => $"{m.RefreshRate:0}").Distinct());
+            var best = high ? same.MaxBy(m => m.RefreshRate) : same.MinBy(m => Math.Abs(m.RefreshRate - 60));
+            if (best == null) return;
+            at.PreferredDisplayModeId = best.ModeId;
+            me.Window.Attributes = at;
+        });
+    }
+
+    // ログを「ダウンロード」に保存する（Android 10 以上は、自分のファイルを置くだけなら許可はいらない）
+    private static Android.Net.Uri? SaveLog(string text)
+    {
+        try
+        {
+            if (current?.ContentResolver is not { } files) return null;
+            using var about = new ContentValues();
+            about.Put("_display_name", $"TakeTaiko-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            about.Put("mime_type", "text/plain");
+            if (files.Insert(MediaStore.Downloads.ExternalContentUri, about) is not { } uri) return null;
+            using Stream? to = files.OpenOutputStream(uri);
+            if (to == null) return null;
+            to.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            return uri;
+        }
+        catch (Exception ex) { Log.Error(Tag, "ログを保存できない: " + ex); return null; }
+    }
+
+    // ログを、ダウンロードに保存・コピー・共有画面を開く。保存できたら true
+    internal static bool ShareLog()
+    {
+        string text = current?.LogText() ?? "";
+        Android.Net.Uri? uri = SaveLog(text);
+        if (current is not TakeActivity me) return false;
+        me.RunOnUiThread(() =>
+        {
+            try
+            {
+                if (me.GetSystemService(ClipboardService) is ClipboardManager clip) clip.PrimaryClip = ClipData.NewPlainText("TakeTaiko log", text);
+                var send = new Intent(Intent.ActionSend).SetType("text/plain");
+                if (uri == null) send.PutExtra(Intent.ExtraText, text);
+                else { send.PutExtra(Intent.ExtraStream, uri); send.AddFlags(ActivityFlags.GrantReadUriPermission); }
+                me.StartActivity(Intent.CreateChooser(send, "ログを送る"));
+            }
+            catch (Exception ex) { Log.Error(Tag, "共有画面を開けない: " + ex); }
+        });
+        return uri != null;
+    }
+
+    // 文字入力の窓を出す（日本語も入れられる）。［決定］で入れた文字、やめたら null を渡す（画面のスレッドから呼ばれる）
+    internal static void AskText(Action<string?> done)
+    {
+        if (current is not TakeActivity me) { done(null); return; }
+        me.RunOnUiThread(() =>
+        {
+            var box = new Android.Widget.EditText(me) { InputType = Android.Text.InputTypes.ClassText };
+            box.SetSingleLine(true);
+            box.ImeOptions = (Android.Views.InputMethods.ImeAction)Android.Views.InputMethods.ImeFlags.NoExtractUi | Android.Views.InputMethods.ImeAction.Done;
+            bool sent = false;
+            void Send(string? text) { if (sent) return; sent = true; done(text); }
+            AlertDialog? dialog = new AlertDialog.Builder(me)
+                .SetTitle("文字を入れる")!.SetView(box)!
+                .SetPositiveButton("決定", (_, _) => Send(box.Text ?? ""))!
+                .SetNegativeButton("やめる", (_, _) => Send(null))!.Create();
+            if (dialog == null) { Send(null); return; }
+            dialog.DismissEvent += (_, _) => { Send(null); me.HideBars(); };
+            box.EditorAction += (_, e) => { Send(box.Text ?? ""); e.Handled = true; dialog.Dismiss(); };
+            dialog.Window?.SetSoftInputMode(SoftInput.StateAlwaysVisible);
+            dialog.Show();
+            box.RequestFocus();
+        });
+    }
+
+    private void HideBars()
+    {
+        if (Window == null) return;
+#pragma warning disable CA1422, CS0618
+        Window.DecorView.SystemUiFlags = SystemUiFlags.ImmersiveSticky | SystemUiFlags.HideNavigation | SystemUiFlags.Fullscreen
+            | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation | SystemUiFlags.LayoutStable;
+#pragma warning restore CA1422, CS0618
+    }
+
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+        if (hasFocus) HideBars();
+    }
+
+    // テーマが変わったときなどに、Android が画面だけを作り直すことがある。raylib は作り直しに対応していなくて、
+    // 「ゲームの終わりを待つ Android」と「画面ができるのを待つ raylib」で固まる。固まる前にアプリごと終わって、開き直してもらう
+    protected override void OnDestroy()
+    {
+        if (IsChangingConfigurations || !WindowReady)
+        {
+            Log.Info(Tag, "画面の作り直し：アプリごと開き直す");
+            // 先に「もう一度開いて」と頼んでおく（終わるだけだと、閉じたままになる）。ユーザーが自分で閉じたときは頼まない
+            if (IsChangingConfigurations && PackageManager?.GetLaunchIntentForPackage(PackageName!) is { } again)
+                StartActivity(again.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTask));
+            Process.KillProcess(Process.MyPid());
+        }
+        base.OnDestroy();
+    }
+
+    // ほかのアプリに切り替えている間は音を止める
+    protected override void OnPause() { Bass.Pause(); base.OnPause(); }
+    protected override void OnResume() { base.OnResume(); Bass.Start(); }
+}

@@ -1,11 +1,11 @@
-# Android のお試しアプリ（mobile/Probe）を作って、エミュレーターで起動できるか確かめる（12/25）
-#   できた APK は、この実行の Artifacts「TakeTaiko-Probe」に入る。Release には上げない
+# Android 版（mobile/Game）と、お試しアプリ（mobile/Probe）を作って、エミュレーターで動かす（12/25）
+#   できた APK は、この実行の Artifacts「TakeTaiko-Android」「TakeTaiko-Probe」に入る。Release には上げない
 name: Android
 on:
   workflow_dispatch:
   push:
     branches: ['claude/android-**']
-    paths: ['mobile/**', '.github/workflows/android.yml']
+    paths: ['mobile/**', 'TakeTaikoSimulator/**', '.github/workflows/android.yml']
 permissions:
   contents: read
 concurrency:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   probe:
-    name: お試しアプリ
+    name: Android 版
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -35,7 +35,7 @@ jobs:
           path: ~/.local/share/Xamarin/Mono for Android/debug.keystore
           key: probe-debug-keystore-1
       - name: raylib と BASS
-        run: bash mobile/native/build-native.sh
+        run: bash mobile/native/build-native.sh && bash mobile/native/pack-assets.sh
       - name: APK を作る
         run: |
           dotnet build mobile/Probe/TakeTaiko.Probe.csproj -c Release -t:InstallAndroidDependencies -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=true
@@ -46,6 +46,14 @@ jobs:
         with:
           name: TakeTaiko-Probe
           path: TakeTaiko-Probe.apk
+      - name: 本体の APK を作る
+        run: |
+          dotnet publish mobile/Game/TakeTaiko.Android.csproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -o out-game
+          ls -l out-game; cp out-game/*-Signed.apk TakeTaiko.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TakeTaiko-Android
+          path: TakeTaiko.apk
       - name: エミュレーターを使えるようにする
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -56,7 +64,7 @@ jobs:
           api-level: 34
           arch: x86_64
           profile: pixel_6
-          script: bash mobile/smoke-test.sh
+          script: bash mobile/game-test.sh && bash mobile/smoke-test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

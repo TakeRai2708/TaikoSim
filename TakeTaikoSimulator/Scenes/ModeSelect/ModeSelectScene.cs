@@ -24,7 +24,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private sealed record Item(string Title, string Description, Color Color, bool Ready);
 
-        private static readonly Item[] Items =
+        private static readonly Item[] Items = new Item[]
         {
             new("演奏ゲーム", "すきな曲・むずかしさをえらんであそぶ", new Color(225, 70, 80, 255), true),
             // 説明は TaikøNauts と同じ3行（10/31 の動画 2026-10-31_01-44-20.mp4 の16秒あたり）
@@ -35,7 +35,7 @@ namespace TakeTaikoSimulator.Scenes
             new("設定", "音・キー・画面・スキンなどの設定", new Color(90, 100, 125, 255), true),
             new("フィードバック", "意見を書く・GitHubで送信する（ログインが必要）", new Color(170, 90, 120, 255), true),
             new("クレジット", "使っているソフト・フォント・ライセンス", new Color(60, 130, 150, 255), true),
-        };
+        }.Where(i => i.Title != "オンライン" || !Platform.MobileHost.Active).ToArray();   // Android 版は、まだオンラインなし
 
         // 選んでいる項目(ほかの画面から戻ってきても同じ場所)。先頭・末尾を越えない
         private static int cursor = 0;

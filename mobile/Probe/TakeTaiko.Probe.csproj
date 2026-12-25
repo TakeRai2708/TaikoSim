@@ -16,6 +16,9 @@
 		<AndroidPackageFormats>apk</AndroidPackageFormats>
 	</PropertyGroup>
 	<ItemGroup>
+		<Compile Include="../Shared/*.cs" LinkBase="Shared" />
+	</ItemGroup>
+	<ItemGroup>
 		<!-- 中に入っている Linux 用の libraylib.so は使わない（native/build-native.sh で作ったものを入れる） -->
 		<PackageReference Include="Raylib-cs" Version="8.1.0" ExcludeAssets="native" />
 		<PackageReference Include="ManagedBass" Version="3.1.1" />

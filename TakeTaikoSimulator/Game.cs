@@ -58,12 +58,13 @@ namespace TakeTaikoSimulator
         {
             // 設定を全部読み込む
             ConfigManager.LoadAll();
+            Platform.MobileHost.ConfigLoaded?.Invoke();
             PlayerDataStore.MigrateDefaultPlates();   // 一度だけ：ネームプレート "00" →「おまかせ」（11/26）
             PlayerSettings.Migrate();   // 前からあるプレイヤーデータに、今の設定を写す（最初の1回だけ）
 
             // 描画方式を決める（Raylib を初めて呼ぶ前。ANGLE のときは raylib_angle.dll を読ませる）
             GraphicsBackend.Select(ConfigManager.Game.GraphicsBackend);
-            RaylibLog.Start();   // raylib の INFO / WARNING もログファイルに残す（黒い画面がすぐ消えても後で見られる）
+            if (!Platform.MobileHost.Active) RaylibLog.Start();   // raylib の INFO / WARNING もログファイルに残す（黒い画面がすぐ消えても後で見られる）
 
             // 起動の段階ごとにかかった時間をログに出す（12/9：友達の PC で起動中に「応答なし」。どこで止まったか分かるように）
             long stepAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -75,7 +76,8 @@ namespace TakeTaikoSimulator
 
             // 設定の解像度でウィンドウを作る
             GraphicsBackend.WindowCreating();   // 最初の画面までの時間を測り始める
-            Raylib.InitWindow(ConfigManager.Game.WindowWidth, ConfigManager.Game.WindowHeight, "TakeTaiko");
+            if (Platform.MobileHost.Active) Raylib.InitWindow(0, 0, "TakeTaiko");   // スマホは画面の大きさそのまま
+            else Raylib.InitWindow(ConfigManager.Game.WindowWidth, ConfigManager.Game.WindowHeight, "TakeTaiko");
             if (!Raylib.IsWindowReady())
             {
                 // 窓を作れなかった（ANGLE の Vulkan など）。ANGLE なら OpenGL にもどして、もう一度起動する
@@ -116,6 +118,7 @@ namespace TakeTaikoSimulator
             while (!Raylib.WindowShouldClose() && !ShouldExit)
             {
                 DebugLog.BeginFrame();
+                Platform.MobileHost.BeforeUpdate?.Invoke();
                 float dt = Raylib.GetFrameTime(); // 前のフレームからの経過時間(秒)
                 MeasureFrame(dt);
 
@@ -176,7 +179,7 @@ namespace TakeTaikoSimulator
         // 同じ exe をもう一度起動する
         private static void StartAgain()
         {
-            if (Environment.ProcessPath is string exe)
+            if (!Platform.MobileHost.Active && Environment.ProcessPath is string exe)
             {
                 try
                 {
@@ -357,6 +360,7 @@ namespace TakeTaikoSimulator
             Raylib.BeginDrawing();
             Raylib.ClearBackground(Color.Black);
             Screen.DrawToWindow();
+            Platform.MobileHost.AfterCompose?.Invoke();
 
             // お知らせはウィンドウに直接描く(スクショに写らないように)
             if (toastTimer > 0f)

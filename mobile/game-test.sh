@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# エミュレーターで、本体の Android 版を通しで動かす：起動 → 名前 → モード → 選曲 → 演奏 → 結果 → ログを出す
+set -uo pipefail
+APP=io.github.takerai2708.taketaiko
+DIR=/sdcard/Android/media/$APP
+mkdir -p shots; failed=0
+bad() { echo "まちがい：$1"; failed=1; }
+notes() { adb logcat -d -s TakeTaiko:I; }
+scene() { notes | grep -oE '画面 [A-Za-z]+Scene' | tail -1 | cut -d' ' -f2; }
+wait_scene() { for _ in $(seq 1 "$2"); do [ "$(scene)" = "$1" ] && return 0; sleep 1; done; return 1; }
+shot() { adb exec-out screencap -p > "shots/game-$1.png"; }
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb install -r TakeTaiko.apk || exit 1
+
+# 試し用の曲（ピッという音と、簡単な譜面）
+python3 - <<'PY'
+import math, os, struct, wave
+os.makedirs('song/01', exist_ok=True)
+w = wave.open('song/01/a.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
+w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(i * 2 * math.pi * 880 / 44100) * math.exp(-(i % 22050) / 1500))) for i in range(44100 * 22))); w.close()
+open('song/01/a.tja', 'w', encoding='utf-8-sig').write('TITLE:ためしの曲\nBPM:120\nWAVE:a.wav\nOFFSET:-1\n\nCOURSE:Oni\nLEVEL:5\n\n#START\n' + '1020102010201120,\n' * 8 + '#END\n')
+PY
+adb shell mkdir -p "$DIR/Songs/test"; adb push song/01 "$DIR/Songs/test/" | tail -1
+adb logcat -c
+adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+
+SIZE="$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+')"; S="${SIZE%x*}"; L="${SIZE#*x}"
+tap() { adb shell input tap $(((L - S * 16 / 9) / 2 + S * $1 / 1080)) $((S * $2 / 1080)); }   # 1920×1080 の座標
+don() { tap 1060 900; }; ka_left() { tap 170 700; }; ka_right() { tap 1750 700; }
+
+wait_scene EntryScene 120 || bad '最初の画面まで行かない'
+sleep 3; shot 1-entry
+for n in $(seq 1 40); do
+  [ "$(scene)" = EntryScene ] || break
+  if notes | grep -q '文字入力の窓' && [ -z "${named:-}" ]; then named=1; sleep 2; shot 2-name; adb shell input text Take; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 3; fi
+  if [ $((n % 2)) = 1 ]; then don; else ka_left; fi; sleep 2
+done
+wait_scene ModeSelectScene 20 || bad 'モード選択まで行かない'
+sleep 3; shot 3-mode; don
+wait_scene SongSelectScene 30 || bad '選曲まで行かない'
+sleep 4; shot 4-songs
+for _ in 1 2 3; do
+  don; sleep 4; [ "$(scene)" = SongSelectScene ] || break
+  don; sleep 4; shot 5-course
+  for _ in 1 2 3 4 5; do ka_right; sleep 1; done
+  don; wait_scene PlayScene 20 && break
+done
+wait_scene PlayScene 5 || bad '演奏まで行かない'
+sleep 2; for n in $(seq 1 60); do if [ $((n % 2)) = 1 ]; then don; else ka_right; fi; [ $n = 12 ] && shot 6-play; [ "$(scene)" = PlayScene ] || break; done
+wait_scene ResultScene 60 || bad '結果まで行かない'
+sleep 5; shot 7-result
+
+echo '--- ゲームのログ（TakeTaiko）'; notes | cut -c1-400 | tail -30
+echo '--- ゲームのログのファイル'; adb shell "ls -R $DIR/Logs | head; cat $DIR/Logs/*/System/TaikoSim.log" > shots/game-log.txt; grep -vE '重さ' shots/game-log.txt | cut -c1-250 | head -90
+echo '--- 落ちた記録'; adb logcat -d > shots/game-logcat.txt; grep -E 'FATAL|AndroidRuntime: [^>]|Fatal signal|DllNotFound|UnsatisfiedLink|ANR in|raylib *: (WARN|ERR)|WARNING:|止まった' shots/game-logcat.txt | grep -v 'monkey' | tail -30
+adb shell pidof "$APP" >/dev/null || bad '落ちた'
+grep -q 'エラー\]' shots/game-log.txt && bad 'ログにエラーがある'
+[ $failed = 0 ] && echo 'OK：起動から結果まで通った'
+exit $failed

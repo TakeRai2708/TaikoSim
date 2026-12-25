@@ -18,7 +18,7 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
   mkdir -p "$LIBS/$abi" "$WORK/$abi"
   cc="$BIN/$arch-linux-android$API-clang"
   objs=()
-  for f in "$SRC"/{rcore,rshapes,rtextures,rtext,rmodels}.c "$GLUE/android_native_app_glue.c" "$HERE/take_android.c"; do
+  for f in "$SRC"/{rshapes,rtextures,rtext,rmodels}.c "$GLUE/android_native_app_glue.c" "$HERE/take_android.c"; do
     o="$WORK/$abi/$(basename "$f" .c).o"
     # -O2 -fno-strict-aliasing：-O3 だと描き先の画像を作れないことがあった（tools/angle-build/build.sh と同じ）
     "$cc" -c "$f" -o "$o" -std=gnu11 -O2 -fPIC -fno-strict-aliasing -w -D_GNU_SOURCE \
@@ -27,7 +27,7 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
   done
   # 16KB ページの端末でも読めるようにする（max-page-size）
   "$cc" -shared -o "$LIBS/$abi/libraylib.so" "${objs[@]}" -Wl,-soname,libraylib.so -u ANativeActivity_onCreate \
-    -Wl,--wrap=fopen -Wl,--no-undefined -Wl,-z,max-page-size=16384 -Wl,--build-id -llog -landroid -lEGL -lGLESv3 -lGLESv2 -lm
+    -Wl,--no-undefined -Wl,-z,max-page-size=16384 -Wl,--build-id -llog -landroid -lEGL -lGLESv3 -lGLESv2 -lm
   "$BIN/llvm-strip" --strip-unneeded "$LIBS/$abi/libraylib.so"
   "$BIN/llvm-nm" -D --defined-only "$LIBS/$abi/libraylib.so" > "$WORK/$abi/names.txt"
   for s in ANativeActivity_onCreate TakeSetEntry TakeNextTouch InitWindow LoadRenderTexture; do

@@ -32,7 +32,7 @@ internal static unsafe class ProbeApp
     private static readonly (Rectangle Box, Func<string> Text, Action Do)[] buttons =
     [
         (new(40, 380, 400, 90), () => "音の設定を変える", NextAudio),
-        (new(40, 490, 400, 90), () => high ? "画面：速い（120Hz）" : "画面：60Hz", () => { high = !high; ProbeLog.Add(high ? "画面を速いほうに" : "画面を60Hzに"); MainActivity.SetHighRefresh(high); }),
+        (new(40, 490, 400, 90), () => high ? "画面：速い（120Hz）" : "画面：60Hz", () => { high = !high; ProbeLog.Add(high ? "画面を速いほうに" : "画面を60Hzに"); TakeActivity.SetHighRefresh(high); }),
         (new(1480, 380, 400, 90), () => ProbeAudio.Ticking ? "リズムを止める" : "リズムを鳴らす", () => { Summary(); errors.Clear(); ProbeAudio.ToggleTick(); ProbeLog.Add(ProbeAudio.Ticking ? "リズム開始" : "リズム停止"); }),
         (new(1480, 490, 400, 90), () => "数字を消す", () => { Summary(); errors.Clear(); delays.Clear(); Array.Clear(counts); most = 0; worstShown = 0; }),
         (new(1390, 30, 240, 80), () => "ログを出す", SendLog),
@@ -62,7 +62,7 @@ internal static unsafe class ProbeApp
     {
         Summary();
         ProbeLog.Add($"数えた数 左カッ {counts[0]} 左ドン {counts[1]} 右ドン {counts[2]} 右カッ {counts[3]}");
-        bool saved = MainActivity.ShareLog();
+        bool saved = TakeActivity.ShareLog();
         notice = saved ? "ログを「ダウンロード」に保存して、コピーもしたよ" : "ファイルに保存できなかった（コピーはしたよ）";
         noticeLeft = 6;
         ProbeLog.Add(saved ? "ログを保存した" : "ログを保存できなかった");
@@ -75,7 +75,7 @@ internal static unsafe class ProbeApp
         WindowReady = true;
         Raylib.SetTargetFPS(0);
         Native.TakeHookTouch();
-        ProbeLog.Add($"画面 {Raylib.GetScreenWidth()}x{Raylib.GetScreenHeight()} / {MainActivity.Device}");
+        ProbeLog.Add($"画面 {Raylib.GetScreenWidth()}x{Raylib.GetScreenHeight()} / {TakeActivity.Device}");
 
         int[] codes = Enumerable.Range(32, 95).Concat(Enumerable.Range(0x3000, 0x100)).Concat(Kanji.Select(c => (int)c)).Distinct().ToArray();
         byte[] type = Encoding.ASCII.GetBytes(".ttf\0");
@@ -166,7 +166,7 @@ internal static unsafe class ProbeApp
         Raylib.DrawRectangleRec(new Rectangle(Drum.X - 2, Drum.Y - DrumRadius, 4, DrumRadius), new Color(0, 0, 0, 90));
 
         Text("TakeTaiko　Android おためし", 40, 28, 44, Color.White);
-        Text($"{MainActivity.Device}　画面 {Raylib.GetScreenWidth()}×{Raylib.GetScreenHeight()}　使える速さ {MainActivity.DisplayModes}Hz", 40, 92, 30, Soft);
+        Text($"{TakeActivity.Device}　画面 {Raylib.GetScreenWidth()}×{Raylib.GetScreenHeight()}　使える速さ {TakeActivity.DisplayModes}Hz", 40, 92, 30, Soft);
         Text($"FPS {Raylib.GetFPS()}　1秒でいちばん遅いコマ {worstShown * 1000:0.0}ms", 40, 140, 38, Color.White);
         Text(ProbeAudio.Status, 40, 196, 32, Soft);
         Text(delays.Count == 0 ? "太鼓を叩いてみて（面がドン、外がカッ）" : $"タッチを受け取るまで　平均 {delays.Average():0.0}ms・最大 {delays.Max():0.0}ms　同時押し 最大 {most}本　取りこぼし {Native.TakeDroppedTouches()}", 40, 244, 32, Soft);

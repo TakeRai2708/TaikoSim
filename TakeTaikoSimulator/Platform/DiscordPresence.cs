@@ -68,7 +68,7 @@ namespace TakeTaikoSimulator.Platform
         /// <summary>毎フレーム（Game から）。今の画面の Presence を見て、変わっていたら裏のスレッドに渡す</summary>
         public static void Update(Scene? scene)
         {
-            bool enabled = ConfigManager.Game.DiscordPresence && ApplicationId.Length > 0;
+            bool enabled = !MobileHost.Active && ConfigManager.Game.DiscordPresence && ApplicationId.Length > 0;
             Info? info = enabled ? scene?.Presence ?? new Info("メニュー") : null;
             if (hasLast && enabled == lastEnabled && Same(info, lastWanted)) return;
 

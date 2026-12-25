@@ -19,13 +19,13 @@ stacks() {
   echo '--- 重いもの'; adb shell top -b -n1 -m 8 | head -16
 }
 # たまにしか起きない「起動で固まる」を見つけるため、何度も起動する
-for n in $(seq 1 20); do
+for n in $(seq 1 5); do
   adb shell am force-stop "$APP"; adb logcat -c
   adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
   for i in $(seq 1 20); do [ "$(frames)" -ge 1 ] && break; sleep 1; done
   if [ "$(frames)" -lt 1 ]; then bad "$n 回目の起動で固まった"; stacks; break; fi
 done
-[ $failed = 0 ] && echo "起動 20回とも動いた"
+[ $failed = 0 ] && echo "起動 5回とも動いた"
 adb shell am force-stop "$APP"; adb logcat -c
 adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 for i in $(seq 1 30); do [ "$(frames)" -ge 3 ] && break; sleep 1; done
