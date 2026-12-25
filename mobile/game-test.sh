@@ -79,7 +79,7 @@ sleep 4; shot 4-songs
 # さがす：文字の窓が出る → 閉じて、選曲に戻る
 asked=$(notes | grep -c '文字入力の窓'); tap 2025 300; sleep 4; pressed Search; shot 4b-search
 [ "$(notes | grep -c '文字入力の窓')" -gt "$asked" ] || bad 'さがすで文字の窓が出ない'
-adb shell input keyevent KEYCODE_BACK; sleep 2; shot 4c-search; adb shell dumpsys window | grep -q 'mCurrentFocus.*MainActivity' || { adb shell input keyevent KEYCODE_BACK; sleep 2; }
+adb shell input text zz; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 4c-search   # 当てはまる曲が無いので、検索の板は開いたまま
 back; sleep 3; shot 4d-songs
 for _ in 1 2 3; do
   don; sleep 4; [ "$(scene)" = SongSelectScene ] || break
@@ -110,7 +110,6 @@ adb shell ls "$DIR/Skins/TaikoSim-Simple/Image" | grep -q Anime.aup2 || bad '足
 adb shell ls "$DIR/Skins" | grep -q Nai && bad '入っていないスキンの分まで入った'
 
 # 特訓モード：止める → 大きいボタン → つづける → 長押しで終わる
-notes | grep -q '振動を使う\|振動が無い' || echo '（振動の記録なし）'
 to_mode; sleep 3; ka_right; sleep 1; ka_right; sleep 2; shot 9-mode; don
 wait_scene SongSelectScene 30 || bad '特訓の選曲まで行かない'
 sleep 4; for _ in 1 2 3; do don; sleep 4; don; sleep 4; for _ in 1 2 3 4 5; do ka_right; sleep 1; done; don; wait_scene TrainingScene 20 && break; done
@@ -121,6 +120,8 @@ tap 1650 990; sleep 2; shot 9c-menu; back; sleep 2
 tap 2025 130; sleep 3; [ "$(state)" = 動いている ] || bad '「つづける」で続かない'; shot 9d-go
 hold -105 100 2500; wait_scene SongSelectScene 20 || bad '特訓の「もどる」の長押しで終わらない'
 
+notes | grep -E '振動' || bad '振動の準備をしていない'
+adb shell dumpsys vibrator_manager 2>/dev/null | grep -i takerai | tail -3
 echo '--- ゲームのログ（TakeTaiko）'; notes | cut -c1-400 | tail -30
 echo '--- ゲームのログのファイル'; adb shell "ls -R $DIR/Logs | head; cat $DIR/Logs/*/System/TaikoSim.log" > shots/game-log.txt; grep -vE '重さ' shots/game-log.txt | cut -c1-250 | head -90
 python3 - <<'PY' || bad 'なぞってもスクロールしていない'
