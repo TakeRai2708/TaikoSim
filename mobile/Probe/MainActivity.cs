@@ -8,6 +8,7 @@ using Android.Provider;
 using Android.Util;
 using Android.Views;
 using ManagedBass;
+using Stream = System.IO.Stream;
 
 namespace TakeTaiko.Mobile;
 
