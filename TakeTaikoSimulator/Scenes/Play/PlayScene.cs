@@ -1362,7 +1362,7 @@ namespace TakeTaikoSimulator.Scenes
                         double eventGameMs = gameMs - Math.Max(0, elapsedMs) * PlaybackRate;
                         if (!inputScheduler.Enqueue(new DrumInputEvent(part, pressed, eventGameMs,
                                 collectedAt, native), InputTimingMode.HighPrecision,
-                                DrumInputScheduler.LimitTo60PerSecond, PlaybackRate, dt * 1000)
+                                DrumInputScheduler.LimitTo60PerSecond, PlaybackRate)
                             && !BatonIdle(KeyConfig.IsDon(part), eventGameMs)) effects.OnDrumLight(part);
                     }
                 }
@@ -1375,7 +1375,7 @@ namespace TakeTaikoSimulator.Scenes
                 return; // 手動入力のキューと見逃し処理はオートに混ぜない。
             }
 
-            // 制限がONなら16.67msに最大1打（入りきらない打は Enqueue が捨てている）。
+            // 制限がONなら16.67msに最大1打（入りきらない打は、0.1秒まで次の枠を待つ）。
             // モード切替直前の未処理入力もキューに残り、消さずに最後まで処理する。
             inputScheduler.ProcessReady(gameMs, HandleScheduledHit);
             // 将来の枠を待つ入力があっても、今の譜面時刻まで見逃しと分岐を進める。

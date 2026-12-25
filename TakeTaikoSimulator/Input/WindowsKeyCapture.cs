@@ -139,7 +139,7 @@ namespace TakeTaikoSimulator.Input
                         double queueAgeMs = age <= 60000 ? age : 0;
                         long osTime = captured - (long)Math.Round(queueAgeMs * Stopwatch.Frequency / 1000.0);
                         var item = new WindowsKeyEvent(vk, scan, MapKey(vk, scan, extended), down,
-                            repeat, captured, osTime, queueAgeMs, msg.Time);
+                            repeat, captured, osTime, queueAgeMs);
                         if (pendingEvents.Count < MaxBufferedEvents) pendingEvents.Add(item);
                         else DroppedEvents++;
                     }
@@ -264,5 +264,5 @@ namespace TakeTaikoSimulator.Input
     // Windowsメッセージ1件。時刻はStopwatchと同じ時間軸（Tick）に直して保持する。
     public readonly record struct WindowsKeyEvent(
         uint VirtualKey, uint ScanCode, KeyboardKey? Key, bool IsDown, bool IsRepeat,
-        long CapturedAt, long OsEstimatedAt, double QueueAgeMs, uint MessageTime = 0);
+        long CapturedAt, long OsEstimatedAt, double QueueAgeMs);
 }
