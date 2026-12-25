@@ -134,7 +134,7 @@ sleep 3; ka_right; sleep 2; don; wait_scene DressingScene 20 || bad '着せ替�
 sleep 4; shot 10-dressing; for n in 1 2 3; do tap 165 $((118 + 160 * n)); sleep 2; shot "10-dressing$n"; done
 tap 1141 116; sleep 4; adb shell input text Taro; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 10a-name
 tap 2025 150; sleep 3; pressed Apply; shot 10b-applied
-adb shell "find $DIR -name NamePlateConfig.json -exec grep -H '\"Name\"' {} \;" > names.txt; cat names.txt; grep -q '"Taro"' names.txt || bad '着せ替えの名前が保存されていない'
+adb shell "find $DIR -name NamePlateConfig.json -exec grep -H '\"name\"' {} \;" > names.txt; cat names.txt; grep -q '"Taro"' names.txt || bad '着せ替えの名前が保存されていない'
 back; wait_scene ModeSelectScene 20 || bad '着せ替えから戻れない'
 
 notes | grep -E '振動' || bad '振動の準備をしていない'
