@@ -19,6 +19,8 @@ namespace TakeTaikoSimulator.Graphics
         public float[] EntryY { get; private set; } = { 0f, 0f };
         public float EntryScale { get; private set; } = 1f;
         public int EntryModeLoopTime { get; private set; } = 500;
+        public int EntryLoopPlaySideTime { get; private set; } = 750;     // 「どちらの太鼓で」の entry_loop の1周
+        public int EntryModeDecideLoopTime { get; private set; } = 1000;  // モードを決めたときの 10combomax の長さ
 
         // 選曲画面
         public float[] SongSelectX { get; private set; } = { 0f, 0f };
@@ -89,6 +91,8 @@ namespace TakeTaikoSimulator.Graphics
                     EntryY = Pair(r, "entryY"),
                     EntryScale = Num(r, "entryScale", 1f),
                     EntryModeLoopTime = Int(r, "entryModeLoopTime", 500),
+                    EntryLoopPlaySideTime = Int(r, "entryLoopPlaySideTime", 750),
+                    EntryModeDecideLoopTime = Int(r, "entryModeDecideLoopTime", 1000),
 
                     SongSelectX = Pair(r, "songSelectX"),
                     SongSelectY = Pair(r, "songSelectY"),

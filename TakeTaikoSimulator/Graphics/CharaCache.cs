@@ -236,7 +236,7 @@ namespace TakeTaikoSimulator.Graphics
         private static int LoopMsFor(CharaConfig config, string anim) => anim switch
         {
             "songselect_loop" => Math.Max(config.SongSelectLoopTime, config.DanSelectLoopTime),
-            "entry_loop" => config.EntryModeLoopTime,
+            "entry_loop" => config.EntryLoopPlaySideTime,
             "result_loop" => config.ResultLoopTime,
             "result_clear_loop" => config.ResultClearLoopTime,
             "result_failed_in" => config.ResultFailedInTime,
@@ -251,9 +251,15 @@ namespace TakeTaikoSimulator.Graphics
         //   Config.json の songSelectSongStartJumpIndex（66）と songSelectSongStartTime（360ms）は「10combo を 360ms で 66コマめまで進めて止める」という意味
         public const string SongStartAnim = "10combo";
 
+        // モード・曲を決めたときの、くるっと1回転するアニメ
+        //   12/25 の録画（TaikøNauts の R-Style。2026-12-25 13-26-53.mkv）を 1/60 秒ずつ素材と重ねた：
+        //     モード：entryModeDecideLoopTime（1秒）で最後のコマまで進めて、そのポーズで止まる
+        //     曲（難易度の板が開くとき）：songSelectDecideTime（1秒）で1回だけ → songselect_loop に戻る
+        public const string DecideAnim = "10combomax";
+
         // 焼く順：選曲のどんちゃん（起動してすぐ見る）→ 演奏 → リザルト
         private static IEnumerable<string> BakeOrder =>
-            new[] { "songselect_loop" }.Concat(PlayAnims).Concat(MenuAnims.Where(a => a != "songselect_loop"));
+            new[] { "songselect_loop", "entry_loop", DecideAnim }.Concat(PlayAnims).Concat(MenuAnims).Distinct();
 
 
         private sealed record Bake(CharaConfig Config, string Source, string Cache);
@@ -275,7 +281,7 @@ namespace TakeTaikoSimulator.Graphics
         public static float BakeScale(string anim) => ScaleFor(Config, anim);
         private static float ScaleFor(CharaConfig? config, string anim) => config == null ? 1
             : anim is "songselect_loop" or "entry_loop" ? Math.Max(config.SongSelectScale, config.EntryScale)
-            : anim == SongStartAnim ? Math.Max(config.EnsoGameNormalScale, config.SongSelectScale)
+            : anim is SongStartAnim or DecideAnim ? Math.Max(config.EnsoGameNormalScale, config.SongSelectScale)
             : IsResultAnim(anim) ? config.ResultScale
             : IsBalloonAnim(anim) ? config.EnsoGameBalloonScale : config.EnsoGameNormalScale;
 

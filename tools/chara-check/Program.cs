@@ -64,14 +64,21 @@ Check(At(106 - 15).Text == 1f && At(106 - 12).Text > 0f && At(106 - 11).Text == 
 Check(At(106 - 5).Row == 2 && At(106 - 4).Row == 0, "終わりの4コマ前：閉じる");
 Check(At(106 - 1).Paper is > 0f and < 0.5f && At(106).Paper == 0f, "最後：透明になって消える");
 // 12/20：「どちらの太鼓で」のどんちゃん。収まるキャラはそのまま、下寄りのキャラは上へ、大きすぎるキャラは小さく
-Check(EntryScene.SideCharaPlace(null) == (554f, 76f, 1.02f), "中身が分からないときは今までどおり");
-Check(EntryScene.SideCharaPlace(new Rectangle(100, 100, 400, 300)) == (554f, 76f, 1.02f), "収まるキャラは動かさない");
+Check(EntryScene.SideCharaPlace(null) == (550f, 71f, 1f), "中身が分からないときは今までどおり");
+Check(EntryScene.SideCharaPlace(new Rectangle(100, 100, 400, 300)) == (550f, 71f, 1f), "収まるキャラは動かさない");
 var low = EntryScene.SideCharaPlace(new Rectangle(200, 283, 430, 280));   // スクショのキャラ：下の端が y≈650（名札に隠れる）
-Check(low.X == 554f && low.Scale == 1.02f && MathF.Abs(low.Y + (283 + 280) * 1.02f - 590f) < 0.01f
-    && low.Y + 283 * 1.02f >= 185f, "下寄りのキャラは名札の上まで上げる");
+Check(low.X == 550f && low.Scale == 1f && MathF.Abs(low.Y + (283 + 280) * 1f - 590f) < 0.01f
+    && low.Y + 283 * 1f >= 185f, "下寄りのキャラは名札の上まで上げる");
 var big = EntryScene.SideCharaPlace(new Rectangle(0, 50, 820, 549));
-Check(big.Scale < 1.02f && MathF.Abs(big.Y + 50 * big.Scale - 185f) < 0.01f && MathF.Abs(big.Y + 599 * big.Scale - 590f) < 0.01f
-    && MathF.Abs(big.X + 410 * big.Scale - (554f + 410 * 1.02f)) < 0.01f, "大きすぎるキャラは真ん中を保って小さく");
+Check(big.Scale < 1f && MathF.Abs(big.Y + 50 * big.Scale - 185f) < 0.01f && MathF.Abs(big.Y + 599 * big.Scale - 590f) < 0.01f
+    && MathF.Abs(big.X + 410 * big.Scale - (550f + 410 * 1f)) < 0.01f, "大きすぎるキャラは真ん中を保って小さく");
+// 12/25：モード選択に入るとき、どんちゃんが左上から飛んできて定位置に着地する（録画の顔の右端・上端と比べる。着地の n コマ前）
+foreach (var (n, right, up) in new[] { (1, 18, 27), (3, 56, 79), (5, 95, 116), (8, 150, 153), (11, 206, 171) })
+{
+    var (x, y) = ModeSelectScene.IntroCharaOffset(0.53f - n / 60f);
+    Check(MathF.Abs(-x - right) < 3f && MathF.Abs(-y - up) < 6f, $"着地の{n}コマ前の位置");
+}
+Check(ModeSelectScene.IntroCharaOffset(0.53f) is (0f, 0f) && ModeSelectScene.IntroCharaOffset(0.6f) is (0f, 0f), "着地したら定位置");
 effects.SetCombo(10100);
 effects.Reset();
 effects.SetCombo(1000, carryOver: true);

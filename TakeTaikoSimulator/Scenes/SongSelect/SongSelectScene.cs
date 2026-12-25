@@ -1227,6 +1227,9 @@ namespace TakeTaikoSimulator.Scenes
             {
                 MenuVoice.PlayAfter(DecideSongVoice, DecideSongVoiceDelay);
                 list.StartDecide();
+                // どんちゃんがくるっと1回転して、ふだんの動きに戻る（12/25 の TaikøNauts の録画。CharaBaker.DecideAnim）
+                if (chara.Config is CharaConfig cc && chara.HasAnim(CharaBaker.DecideAnim))
+                    chara.PlayThen(CharaBaker.DecideAnim, cc.SongSelectDecideTime, "songselect_loop", cc.SongSelectLoopTime);
             }
             bool hasOni = HasCourse(CourseType.Oni), hasUra = HasCourse(CourseType.Edit);
             // おにが無くて裏だけある曲は、最初から裏(OpenTaiko と同じ)

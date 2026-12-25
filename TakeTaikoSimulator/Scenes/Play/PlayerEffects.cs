@@ -69,9 +69,9 @@ namespace TakeTaikoSimulator.Scenes
         // 2・3けたは調整済み。4けたは横だけ0.8倍、縦は元の高さで下端410px。
         private const float ComboX = 400;
         private const float ComboBaseBottomY = 410;
-        private static readonly float[] ComboPadding = { 51, 52, 40 };
+        private static readonly float[] ComboPadding = { 52, 52, 40 };   // 2けたは 12/25 の TaikøNauts の録画で、数字の中心が x 374・426（前は 51）
         private static readonly float[] ComboScale = { 1f, 1f, 0.8f };
-        private const float ComboTextX = 405, ComboTextY = 448;
+        private const float ComboTextX = 405, ComboTextY = 449;   // 12/25 の録画と重ねて 1px 下へ
         private const int MinShownCombo = 10;                 // これ以上で出す(OpenTaiko の初期値)
         // コンボの数字のキラキラ(OpenTaiko の showComboEffect と同じ。TaikøNauts の動画でも50コンボの銀の数字から光っていた)
         //   0〜35 の36段(1段16ms)で1周。まんなか(0〜12段)→ 右(8〜22段)→ 左(17〜31段)の順に、少しずつ上がりながら光る
@@ -737,7 +737,7 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // ----- ミニ太鼓(縦に5コマ：太鼓・右面・左面・右縁・左縁) -----
-        private static readonly int[] MiniTaikoKaTop = { (int)DrumPart.LeftDon, (int)DrumPart.RightDon, (int)DrumPart.LeftKa, (int)DrumPart.RightKa };   // カッが上
+        private static readonly int[] MiniTaikoKaTop = { (int)DrumPart.RightDon, (int)DrumPart.LeftDon, (int)DrumPart.RightKa, (int)DrumPart.LeftKa };   // カッが上（12/25 の録画で、4つ同時に光った13コマを24とおりの順と比べて、いちばん合った順）
         private static readonly int[] MiniTaikoDonTop = { (int)DrumPart.LeftKa, (int)DrumPart.RightKa, (int)DrumPart.LeftDon, (int)DrumPart.RightDon };
         private void DrawMiniTaiko()
         {
@@ -748,21 +748,21 @@ namespace TakeTaikoSimulator.Scenes
 
             // DrumPart(左縁・左面・右面・右縁) → コマの番号
             int[] frameOf = { 4, 2, 1, 3 };
-            // 左右で同じ順に描く（どちらを上にするかは設定。初めはドンが上）。前は 左縁・左面・右面・右縁 の順だったので、4つ同時に叩くと、
+            // 左右で同じ順に描く（どちらを上にするかは設定。初めはカッが上）。前は 左縁・左面・右面・右縁 の順だったので、4つ同時に叩くと、
             //   左は面が上・右は縁が上になって、左右で見た目がちがった（12/23 たけらい「4つ同時に押した時を見て」）
             foreach (int part in ConfigManager.Game.MiniTaikoKaOnTop ? MiniTaikoKaTop : MiniTaikoDonTop)
             {
                 if (drumLight[part] <= 0f) continue;
                 float alpha = MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]) * MiniTaikoLightMax;
                 if (alpha <= 0f) continue;
-                DrawMiniTaikoFrame(texture, frameOf[part], frameHeight, alpha, part < 2 ? -1 : 1);
+                DrawMiniTaikoFrame(texture, frameOf[part], frameHeight, alpha);
             }
         }
 
         // 光のいちばん濃いところ（12/21 たけらい「A-styleは80でrは１００かな」：サンプルで見くらべて決めた）
         //   A-Style の MiniTaiko.png の光は不透明（255）で、下の太鼓の点々が見えない → 8割にして少し透けさせる
-        //   R-Style は絵がもともと約9割（230）なので、そのまま。ほかのスキンもそのまま
-        private static float MiniTaikoLightMax => SkinManager.CurrentName == "A-Style" ? 0.8f : 1f;
+        //   12/25 R-Style：TaikøNauts の録画と絵を重ねたら、4か所とも絵の濃さ × 0.90 だった → 0.9
+        private static float MiniTaikoLightMax => SkinManager.CurrentName switch { "A-Style" => 0.8f, "R-Style" => 0.9f, _ => 1f };
 
         // 叩いてからの秒 → 濃さ（MiniTaikoCurve を直線でつなぐ）
         private static float MiniTaikoAlpha(float t)
@@ -777,13 +777,12 @@ namespace TakeTaikoSimulator.Scenes
             return 0f;
         }
 
-        // half：-1 なら左半分だけ、1 なら右半分だけ、0 なら全部
-        //   光の絵はまわりがぼけていて、そのまま描くと太鼓のまん中の線を 8px くらいこえて、反対側にはみ出す（12/23 たけらい「ちょっと左右でずれてる」）
-        private static void DrawMiniTaikoFrame(Texture2D texture, int frame, float frameHeight, float alpha, int half = 0)
+        // 光の絵はまわりがぼけていて、太鼓のまん中の線を 8px くらいこえて、反対側にうすくにじむ。TaikøNauts も同じなので、切らない
+        //   （12/23 に一度まん中で切ったが、12/25 の録画で、にじみの濃さが絵のとおりだったので戻した）
+        private static void DrawMiniTaikoFrame(Texture2D texture, int frame, float frameHeight, float alpha)
         {
-            float width = half == 0 ? texture.Width : texture.Width / 2f, left = half > 0 ? width : 0f;
-            Rectangle source = new Rectangle(left, frame * frameHeight, width, frameHeight);
-            Rectangle dest = new Rectangle(MiniTaikoX + left, MiniTaikoY, width, frameHeight);
+            Rectangle source = new Rectangle(0, frame * frameHeight, texture.Width, frameHeight);
+            Rectangle dest = new Rectangle(MiniTaikoX, MiniTaikoY, texture.Width, frameHeight);
             Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, alpha));
         }
 

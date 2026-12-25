@@ -77,6 +77,9 @@ namespace TakeTaikoSimulator.Graphics
             holdAt = -1;
         }
 
+        /// <summary>今のアニメを、最初のコマからやり直す</summary>
+        public void Restart() => clock = 0;
+
         /// <summary>name を最初から、元のコマ番号 holdIndex まで toMs で進めて、そこで止める（曲を決めたときのジャンプ）</summary>
         public void PlayHold(string name, int toMs, int holdIndex)
         {
@@ -86,6 +89,9 @@ namespace TakeTaikoSimulator.Graphics
             next = null;
             holdAt = Math.Max(0, holdIndex);
         }
+
+        /// <summary>name を最初から最後のコマまで toMs で進めて、そこで止める（モードを決めたときの1回転）</summary>
+        public void PlayToEnd(string name, int toMs) => PlayHold(name, toMs, int.MaxValue);
 
         /// <summary>first を1回だけ（firstMs で）出して、そのあと then をくり返す</summary>
         public void PlayThen(string first, int firstMs, string then, int thenMs)
@@ -143,30 +149,33 @@ namespace TakeTaikoSimulator.Graphics
         /// <summary>今のアニメの絵の中身がある範囲（元の絵の中）。まだ無ければ null（12/20）</summary>
         public Rectangle? ContentArea() => stream != null && anim.Length > 0 ? stream.ContentArea(anim) : null;
 
-        public void Draw(float x, float y, float scale, bool flip = false)
+        public void Draw(float x, float y, float scale, bool flip = false, float alpha = 1f)
         {
             if (generation != CharaBaker.Generation) Load();
-            if (stream != null) DrawStream(stream, x, y, scale, flip);
+            if (stream != null) DrawStream(stream, x, y, scale, flip, null, alpha);
         }
 
-        private void DrawStream(CharaStream stream, float x, float y, float scale, bool flip, CharaConfig? timing = null)
+        private void DrawStream(CharaStream stream, float x, float y, float scale, bool flip, CharaConfig? timing = null, float alpha = 1f)
         {
+            Color tint = Raylib.ColorAlpha(Color.White, Math.Clamp(alpha, 0f, 1f));
             if (SkinManager.SystemSkin || anim.Length == 0) return;
             int count = stream.FrameCount(anim);
             if (count <= 0) return;
             double duration = timing != null && anim == "songselect_loop" ? Math.Max(.05, timing.SongSelectLoopTime / 1000.0) : loopSeconds;
-            int hold = timing != null && holdAt >= 0 ? timing.SongSelectSongStartJumpIndex : holdAt;
+            // 曲を決めたときのジャンプだけ、止める所と長さがキャラごとに違う
+            bool songStart = timing != null && holdAt >= 0 && anim == CharaBaker.SongStartAnim;
+            int hold = songStart ? timing!.SongSelectSongStartJumpIndex : holdAt;
             if (hold >= 0)
             {
-                double seconds = Math.Max(.05, timing?.SongSelectSongStartTime / 1000.0 ?? loopSeconds);
+                double seconds = songStart ? Math.Max(.05, timing!.SongSelectSongStartTime / 1000.0) : loopSeconds;
                 int last = Math.Min(hold, count - 1);
                 var jump = CharaFrames.At(last + 1, seconds, clock / seconds, hold: true);
-                stream.Draw(anim, jump, x, y, scale, Color.White, flip);
+                stream.Draw(anim, jump, x, y, scale, tint, flip);
                 return;
             }
             double phase = next != null ? Math.Min(clock / duration, 0.9999) : clock / duration % 1.0;
             var frame = CharaFrames.At(count, duration, phase);
-            stream.Draw(anim, frame, x, y, scale, Color.White, flip);
+            stream.Draw(anim, frame, x, y, scale, tint, flip);
         }
     }
 }
