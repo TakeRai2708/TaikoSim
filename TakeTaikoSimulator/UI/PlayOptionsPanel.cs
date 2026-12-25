@@ -27,7 +27,7 @@ namespace TakeTaikoSimulator.UI
     //   ↑↓ … 項目を選ぶ(上と下はつながっている)
     //   数字キー … 数字の項目に直接入力(Enter で決定)
     //   Esc・F2 … 閉じる(SongSelectScene から呼ぶ)
-    //   マウス … 項目をクリックで選ぶ、◀▶で値を変える、値の箱をクリックで ON/OFF・直接入力、板の外をクリックで閉じる
+    //   マウス … 項目をクリックで選ぶ、◀▶で値を変える、値の箱をクリックで ON/OFF・直接入力、板の外をクリックで閉じる、「1/2 ▶」かホイールで次のページ
     //
     // 動き(TaikøNauts の動画を測った。OpenTaiko の式とは少しちがった)：
     //   開く：画面の下から 1秒に 3000px で上がってきて、60px 行きすぎたところ(0.22秒くらい)から 0.07秒で戻る
@@ -43,6 +43,7 @@ namespace TakeTaikoSimulator.UI
         private static readonly Rectangle LeftArrow = new Rectangle(186, 10, 28, 32);
         private static readonly Rectangle RightArrow = new Rectangle(326, 10, 28, 32);
         private static readonly Rectangle SideMark = new Rectangle(36, 28, 54, 54);     // 板の左上から
+        private static readonly Rectangle PageButton = new Rectangle(334, 35, 84, 40);  // 「1/2 ▶」。板の左上から
         private const float TitleX = 105f, TitleCenterY = 55f, TitleSize = 32f;
         private const float LabelSize = 26f, ValueSize = 26f;
 
@@ -600,9 +601,26 @@ namespace TakeTaikoSimulator.UI
                 Gui.DrawCentered($"{side + 1}P", mark, 22, Color.White);
             }
             Outlined("演奏オプション", px + TitleX, py + TitleCenterY, TitleSize, Color.White, Ink, centerX: false);
-            // 2ページ以上あるときは、右上に「1/2」
+            // 2ページ以上あるときは、右上に「1/2 ▶」。クリックかホイールで次のページへ
+            //   12/25 たけらい「クリックで次の項目選べない」：前は文字だけで、マウスでは9個目から先を選べなかった
             if (PageCount > 1)
-                Outlined($"{Page + 1}/{PageCount}", px + PanelWidth - 62f, py + TitleCenterY, 24f, Color.White, Ink, centerX: true);
+            {
+                Rectangle button = Offset(PageButton, panel);
+                bool over = input && Raylib.CheckCollisionPointRec(mouse, button);
+                SmoothShapes.Rounded(button, 1f, 12, new Color(255, 255, 255, over ? 150 : 70));
+                float middle = button.Y + button.Height / 2f, arrow = button.X + button.Width - 18f;
+                Outlined($"{Page + 1}/{PageCount}", button.X + 32f, middle, 24f, Color.White, Ink, centerX: true);
+                SmoothShapes.Triangle(new Vector2(arrow + 10, middle), new Vector2(arrow - 8, middle - 12), new Vector2(arrow - 8, middle + 12), Ink);
+                SmoothShapes.Triangle(new Vector2(arrow + 6, middle), new Vector2(arrow - 5, middle - 7), new Vector2(arrow - 5, middle + 7), Color.White);
+                int turn = over && pressed ? 1 : !input ? 0 : -Math.Sign(Raylib.GetMouseWheelMove());
+                // ホイールは、最初と最後のページで止める（クリックは最後の次に最初へ戻る）
+                if (turn != 0 && (pressed || Page + turn >= 0 && Page + turn < PageCount))
+                {
+                    FinishEdit();
+                    ApplyAction(turn > 0 ? OptionAction.NextPage : OptionAction.PreviousPage);
+                    pressed = false;
+                }
+            }
 
             // ----- 項目（今のページの分だけ） -----
             int first = Page * PageRows, last = Math.Min(items.Length, first + PageRows);
