@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Util;
@@ -94,6 +95,9 @@ public class MainActivity : NativeActivity
         if (IsChangingConfigurations || !ProbeApp.WindowReady)
         {
             Log.Info(Tag, "画面の作り直し：アプリごと開き直す");
+            // 先に「もう一度開いて」と頼んでおく（終わるだけだと、閉じたままになる）。ユーザーが自分で閉じたときは頼まない
+            if (IsChangingConfigurations && PackageManager?.GetLaunchIntentForPackage(PackageName!) is { } again)
+                StartActivity(again.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTask));
             Process.KillProcess(Process.MyPid());
         }
         base.OnDestroy();
