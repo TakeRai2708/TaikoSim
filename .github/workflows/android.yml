@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['claude/android-**']
-    paths: ['mobile/**', 'TakeTaikoSimulator/**', '.github/workflows/android.yml']
+    paths: ['mobile/**', 'tools/phone/**', 'TakeTaikoSimulator/**', '.github/workflows/android.yml']
 permissions:
   contents: read
 concurrency:
@@ -70,3 +70,17 @@ jobs:
         with:
           name: emulator
           path: shots
+  phone-zip:
+    name: PC の zip 作り
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: まねのフォルダで動かす
+        shell: powershell
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/phone/Test-PhoneZip.ps1
+          exit $LASTEXITCODE

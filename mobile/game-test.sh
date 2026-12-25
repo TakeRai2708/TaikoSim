@@ -20,7 +20,14 @@ w = wave.open('song/01/a.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.se
 w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(i * 2 * math.pi * 880 / 44100) * math.exp(-(i % 22050) / 1500))) for i in range(44100 * 22))); w.close()
 open('song/01/a.tja', 'w', encoding='utf-8-sig').write('TITLE:ためしの曲\nBPM:120\nWAVE:a.wav\nOFFSET:-1\n\nCOURSE:Oni\nLEVEL:5\n\n#START\n' + '1020102010201120,\n' * 8 + '#END\n')
 PY
-adb shell mkdir -p "$DIR/Songs/test"; adb push song/01 "$DIR/Songs/test/" | tail -1
+# 曲は zip で置く（開いたときに取り出して、zip は消えるはず）
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile('曲_ためし.zip', 'w') as z:
+    z.writestr('01 ためし/box.def', '#TITLE:ためし\n'.encode('utf-8-sig'))
+    for n in ('a.wav', 'a.tja'): z.write('song/01/' + n, '01 ためし/ためしの曲/' + n)
+PY
+adb shell mkdir -p "$DIR/Songs" "$DIR/Skins"; adb push 曲_ためし.zip "$DIR/Songs/" | tail -1
 adb logcat -c
 adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 
@@ -30,6 +37,8 @@ don() { tap 1060 900; }; ka_left() { tap 170 700; }; ka_right() { tap 1750 700; 
 
 wait_scene EntryScene 120 || bad '最初の画面まで行かない'
 sleep 3; shot 1-entry
+adb shell ls "$DIR/Songs"; adb shell ls "$DIR/Songs" | grep -q zip && bad 'zip が残っている'
+adb shell ls "'$DIR/Songs/01 ためし/ためしの曲'" | grep -q a.tja || bad 'zip の中身が出ていない'
 for n in $(seq 1 40); do
   [ "$(scene)" = EntryScene ] || break
   if notes | grep -q '文字入力の窓' && [ -z "${named:-}" ]; then named=1; sleep 2; shot 2-name; adb shell input text Take; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 3; fi
