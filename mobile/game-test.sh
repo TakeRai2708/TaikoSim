@@ -2,7 +2,8 @@
 # エミュレーターで、本体の Android 版を通しで動かす：起動 → 名前 → モード → 選曲 → 演奏 → 結果 → ログを出す
 set -uo pipefail
 APP=io.github.takerai2708.taketaiko
-DIR=/sdcard/Android/media/$APP
+DIR=/sdcard/Android/data/$APP/files     # ゲームのデータ
+INBOX=/sdcard/Android/media/$APP       # PC から置く所
 mkdir -p shots; failed=0
 bad() { echo "まちがい：$1"; failed=1; }
 notes() { adb logcat -d -s TakeTaiko:I; }
@@ -28,6 +29,9 @@ with zipfile.ZipFile('曲_ためし.zip', 'w') as z:
 PY
 # PC から入れる道具（tools/phone/Send-Phone.ps1）を、このエミュレーターで本当に動かす：アプリを入れる → zip をコピー → 開く
 mkdir -p "phone/Songs" "phone/Skins"; mv 曲_ためし.zip "phone/Songs/05 ためし's ～曲～.zip"
+# S25 Ultra で起きた形：前から置いてあって、アプリのものではない絵がある／フォルダのまま置いた曲もある
+adb push TakeTaikoSimulator/Skins/TaikoSim-Simple/Image/01.Entry/CreditBar.png "$INBOX/Skins/TaikoSim-Simple/Image/01.Entry/CreditBar.png" | tail -1
+adb push song/01 "$INBOX/Songs/02 フォルダのまま/あ" | tail -1
 adb logcat -c
 pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone" -Apk "$PWD/TakeTaiko.apk" -Adb "$(command -v adb)" -Pick all || { echo 'まちがい：PC から入れる道具が止まった'; exit 1; }
 
@@ -37,7 +41,9 @@ don() { tap 1060 900; }; ka_left() { tap 170 700; }; ka_right() { tap 1750 700; 
 
 wait_scene EntryScene 120 || bad '最初の画面まで行かない'
 sleep 3; shot 1-entry
-adb shell ls "$DIR/Songs"; adb shell ls "$DIR/Songs" | grep -q zip && bad 'zip が残っている'
+adb shell "ls $INBOX/Songs $DIR/Songs"; adb shell ls "$INBOX/Songs" | grep -qE 'zip|フォルダ' && bad '置いたものが残っている'
+adb shell ls -R "'$DIR/Songs/02 フォルダのまま'" | grep -q a.tja || bad 'フォルダのまま置いた曲が移っていない'
+notes | grep -q '取り出せなかった\|移せなかった' && bad '移せないものがあった'
 adb shell ls "'$DIR/Songs/01 ためし/ためしの曲'" | grep -q a.tja || bad 'zip の中身が出ていない'
 for n in $(seq 1 40); do
   [ "$(scene)" = EntryScene ] || break
@@ -58,6 +64,10 @@ wait_scene PlayScene 5 || bad '演奏まで行かない'
 sleep 2; for n in $(seq 1 60); do if [ $((n % 2)) = 1 ]; then don; else ka_right; fi; [ $n = 12 ] && shot 6-play; [ "$(scene)" = PlayScene ] || break; done
 wait_scene ResultScene 60 || bad '結果まで行かない'
 sleep 5; shot 7-result
+
+# 上書きで入れ直しても（アプリの更新）、また始められるか
+adb install -r TakeTaiko.apk | tail -1; adb logcat -c; adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+wait_scene EntryScene 60 || { bad '更新したあと始まらない'; adb shell dumpsys window | grep mCurrentFocus; }; shot 8-update
 
 echo '--- ゲームのログ（TakeTaiko）'; notes | cut -c1-400 | tail -30
 echo '--- ゲームのログのファイル'; adb shell "ls -R $DIR/Logs | head; cat $DIR/Logs/*/System/TaikoSim.log" > shots/game-log.txt; grep -vE '重さ' shots/game-log.txt | cut -c1-250 | head -90

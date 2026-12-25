@@ -12,8 +12,8 @@
 		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 		<ApplicationId>io.github.takerai2708.taketaiko</ApplicationId>
 		<ApplicationTitle>TakeTaiko</ApplicationTitle>
-		<ApplicationVersion>2</ApplicationVersion>
-		<ApplicationDisplayVersion>0.1.1</ApplicationDisplayVersion>
+		<ApplicationVersion>3</ApplicationVersion>
+		<ApplicationDisplayVersion>0.1.2</ApplicationDisplayVersion>
 		<RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
 		<AndroidPackageFormats>apk</AndroidPackageFormats>
 		<!-- 本体は Windows 用の部品も入ったままコンパイルする（使う所は OperatingSystem で分けてある） -->

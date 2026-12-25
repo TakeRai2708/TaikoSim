@@ -10,7 +10,8 @@ namespace TakeTaiko.Mobile;
 
 // 最初に開く画面。ゲームを始める前に、素材と、置いてある zip を取り出す
 //   ゲームの画面（raylib）は、始まる前に長く待たせると「応答なし」になるので、ふつうの画面でやる
-//   zip：Songs・Skins のフォルダに置いておくと、次に開いたときに中身を取り出して、zip は消す（12/25 PC から持ってくる用）
+//   受け取り口（MainActivity.InboxFolder）の Songs・Skins に zip かフォルダを置いておくと、次に開いたときに
+//   ゲームのデータへ移して、置いたものは消す（12/25 PC から持ってくる用）
 [Activity(MainLauncher = true, Exported = true, Label = "TakeTaiko", NoHistory = false,
     ScreenOrientation = ScreenOrientation.SensorLandscape, Theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen",
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize
@@ -43,7 +44,8 @@ public class StartActivity : Activity
 
         string folder = MainActivity.SetFolder(this);
         string version = PackageManager!.GetPackageInfo(PackageName!, 0)!.LastUpdateTime.ToString();
-        job ??= Task.Run(() => Work(folder, version));
+        string? inbox = MainActivity.InboxFolder(this);
+        job ??= Task.Run(() => Work(folder, inbox, version));
         timer = new Handler(Looper.MainLooper!);
         Tick();
     }
@@ -70,7 +72,7 @@ public class StartActivity : Activity
         Finish();
     }
 
-    private void Work(string folder, string version)
+    private void Work(string folder, string? inbox, string version)
     {
         // 最初の起動・アプリを更新したあと：フォント・シンプルスキン・打音（ユーザーの曲・記録・ほかのスキンは触らない）
         foreach (string name in new[] { "Songs", "Skins" }) Directory.CreateDirectory(Path.Combine(folder, name));
@@ -83,21 +85,62 @@ public class StartActivity : Activity
             File.WriteAllText(mark, version);
         }
 
+        if (inbox == null) return;
+        try { MoveOldData(inbox, folder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Android.Util.Log.Info(TakeActivity.Tag, "[Android] 前のデータを移せなかった：" + ex.Message); }
+
         foreach (string kind in new[] { "Songs", "Skins" })
-            foreach (string path in Directory.GetFiles(Path.Combine(folder, kind)).Where(p => p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)).Order())
+        {
+            string from = Path.Combine(inbox, kind), to = Path.Combine(folder, kind);
+            Directory.CreateDirectory(from);   // PC から置く場所が見えるように、いつも作っておく
+            foreach (string path in Directory.GetFileSystemEntries(from).Order())
             {
                 string name = Path.GetFileName(path);
+                bool isFolder = Directory.Exists(path);
+                if (name.StartsWith('.') || name == "TaikoSim-Simple" || !isFolder && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
-                    using (FileStream file = File.OpenRead(path)) Extract(file, Path.Combine(folder, kind), name, Path.GetFileNameWithoutExtension(path));
-                    File.Delete(path);   // 全部取り出せたときだけ消す
-                    Android.Util.Log.Info(TakeActivity.Tag, $"[Android] zip を取り出した：{name}");
+                    // 全部移せたときだけ、置いてあったものを消す
+                    if (isFolder) { CopyFolder(path, Path.Combine(to, name), name); Directory.Delete(path, true); }
+                    else
+                    {
+                        using (FileStream file = File.OpenRead(path)) Extract(file, to, name, Path.GetFileNameWithoutExtension(path));
+                        File.Delete(path);
+                    }
+                    Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {(isFolder ? "フォルダを移した" : "zip を取り出した")}：{name}");
                 }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
                 {
-                    problems.Add($"{name}\n{(ex is InvalidDataException ? "zip がこわれているか、コピーの途中です" : ex.Message)}（zip は残してあります）");
+                    problems.Add($"{name}\n{(ex is InvalidDataException ? "zip がこわれているか、コピーの途中です" : ex.Message)}（元のファイルは残してあります）");
                 }
             }
+        }
+    }
+
+    // 0.1.1 までは受け取り口がゲームのデータだった。設定と記録を1回だけ持ってきて、アプリに入っている素材の残りは消す
+    private static void MoveOldData(string inbox, string folder)
+    {
+        string old = Path.Combine(inbox, "Config"), now = Path.Combine(folder, "Config");
+        if (Directory.Exists(old) && !Directory.Exists(now)) CopyFolder(old, now, "設定と記録");
+        foreach (string name in new[] { "Assets", "HitSounds", "Global", Path.Combine("Skins", "TaikoSim-Simple") })
+        {
+            string path = Path.Combine(inbox, name);
+            try { if (Directory.Exists(path)) Directory.Delete(path, true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }   // 消せなくても、もう使わないので困らない
+        }
+    }
+
+    private static void CopyFolder(string from, string to, string label)
+    {
+        string[] files = Directory.GetFiles(from, "*", SearchOption.AllDirectories);
+        for (int i = 0; i < files.Length; i++)
+        {
+            string path = Path.Combine(to, Path.GetRelativePath(from, files[i]));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.Copy(files[i], path, overwrite: true);
+            percent = (i + 1) * 100 / files.Length;
+            status = $"{label} を移しています　{percent}%";
+        }
     }
 
     // single：zip の中がフォルダに入っていないとき（いきなり SkinConfig.json があるなど）、この名前のフォルダを作って入れる

@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $app = 'io.github.takerai2708.taketaiko'
-$needVersion = [version]'0.1.1'   # zip を自分で取り出せるようになった版
+$needVersion = [version]'0.1.2'   # 置き場所を直した版（0.1.1 は、S25 Ultra で素材を取り出せなかった）
 $dir = "/sdcard/Android/media/$app"
 function Stop-Here([string]$text) { Write-Host $text -ForegroundColor Red; exit 1 }
 
@@ -108,6 +108,9 @@ if ($freeKb -gt 0 -and $freeKb * 1KB -lt $need) { Stop-Here ('スマホの空き
 foreach ($it in $chosen) {
     $to = "$dir/$($it.Kind)/$($it.File.Name)"
     Write-Host "コピー：$($it.File.Name)"
+    # 前のコピーが残っていて、大きさも同じなら、もう一度送らない
+    $there = "$(& $Adb -s $id shell "stat -c %s '$($to.Replace("'", "'\''"))' 2>/dev/null")".Trim()
+    if ($there -eq "$($it.File.Length)") { Write-Host '  もうスマホにある（とばします）' -ForegroundColor Green; continue }
     # 途中で抜けても、作りかけを zip として読まないように、終わってから名前を変える
     & $Adb -s $id push $it.File.FullName "$to.part"
     if ($LASTEXITCODE -ne 0) { Stop-Here 'コピーできませんでした。ケーブルを確かめて、もう一度ダブルクリックしてください' }
