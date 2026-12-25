@@ -11,7 +11,9 @@ namespace TakeTaiko.Mobile;
 [Activity(MainLauncher = true, Exported = true, Label = "TakeTaiko おためし", LaunchMode = LaunchMode.SingleTask,
     ScreenOrientation = ScreenOrientation.SensorLandscape, Theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen",
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize
-        | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode | ConfigChanges.Density)]
+        | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode | ConfigChanges.Density
+        | ConfigChanges.Mcc | ConfigChanges.Mnc | ConfigChanges.Locale | ConfigChanges.LayoutDirection | ConfigChanges.FontScale
+        | ConfigChanges.Touchscreen | ConfigChanges.ColorMode)]
 [MetaData("android.app.lib_name", Value = "raylib")]
 public class MainActivity : NativeActivity
 {
@@ -83,6 +85,18 @@ public class MainActivity : NativeActivity
     {
         base.OnWindowFocusChanged(hasFocus);
         if (hasFocus) HideBars();
+    }
+
+    // テーマが変わったときなどに、Android が画面だけを作り直すことがある。raylib は作り直しに対応していなくて、
+    // 「ゲームの終わりを待つ Android」と「画面ができるのを待つ raylib」で固まる。固まる前にアプリごと終わって、開き直してもらう
+    protected override void OnDestroy()
+    {
+        if (IsChangingConfigurations || !ProbeApp.WindowReady)
+        {
+            Log.Info(Tag, "画面の作り直し：アプリごと開き直す");
+            Process.KillProcess(Process.MyPid());
+        }
+        base.OnDestroy();
     }
 
     // ほかのアプリに切り替えている間は音を止める

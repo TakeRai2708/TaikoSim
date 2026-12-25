@@ -45,6 +45,13 @@ adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 [ "$(frames)" -gt "$b" ] || bad '戻ったあと動いていない'
 adb exec-out screencap -p > shots/3-back.png
 
+# 見た目の設定（ナビゲーションバー）を変えて、Android に画面を作り直させる。固まらずに開き直せるか
+off="$(adb shell cmd overlay list android | tr -d '\r' | grep -oE '\[ \] com.android.internal.systemui.navbar.[a-z]+' | awk '{print $3}' | head -1)"
+old="$(adb shell pidof "$APP")"; adb shell cmd overlay enable-exclusive --category "$off"; sleep 8
+a=$(frames); sleep 3; b=$(frames); echo "作り直し（$off） pid $old → $(adb shell pidof "$APP")　$(focus)"
+[ "$b" -gt "$a" ] || { bad '画面を作り直したあと動いていない'; stacks; }
+echo '--- 作り直しの記録'; adb logcat -d -b events | grep -E 'wm_relaunch|wm_destroy_activity' | grep taketaiko | tail -8
+
 adb logcat -d > shots/logcat.txt
 echo '--- TakeTaiko のログ'; grep -E ' TakeTaiko ?:| raylib ?:' shots/logcat.txt | tail -70
 echo '--- 落ちた記録'; grep -E 'FATAL|AndroidRuntime|Fatal signal|DEBUG   :|DllNotFound|UnsatisfiedLink|ANR in' shots/logcat.txt | tail -40

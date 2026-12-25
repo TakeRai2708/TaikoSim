@@ -39,10 +39,13 @@ internal static unsafe class ProbeApp
         (new(1660, 30, 220, 80), () => "終わる", () => quit = true),
     ];
 
+    public static volatile bool WindowReady;
+
     public static void Run()
     {
         Raylib.SetConfigFlags(ConfigFlags.VSyncHint);
         Raylib.InitWindow(0, 0, "TakeTaiko");
+        WindowReady = true;
         Raylib.SetTargetFPS(0);
         Native.TakeHookTouch();
         Log.Info(MainActivity.Tag, $"画面 {Raylib.GetScreenWidth()}x{Raylib.GetScreenHeight()} / {MainActivity.Device}");
