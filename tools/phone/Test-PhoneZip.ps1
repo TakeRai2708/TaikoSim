@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$root = Join-Path $env:TEMP "phonezip-$(Get-Random)"
+$root = Join-Path $env:USERPROFILE "phonezip-$(Get-Random)"   # TEMP は RUNNER~1 のような短い名前で返ることがある
 function Put([string]$path, [string]$text) { $full = Join-Path $root $path; [void][IO.Directory]::CreateDirectory((Split-Path $full)); [IO.File]::WriteAllText($full, $text) }
 Put 'Songs\01 J-Pop\box.def' '#TITLE:J-Pop'
 Put 'Songs\01 J-Pop\1・2・3 ～Koi～ [新]\a.tja' 'TITLE:a'
