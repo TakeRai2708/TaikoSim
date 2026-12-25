@@ -26,4 +26,8 @@ foreach ($want in '01 J-Pop/box.def', '01 J-Pop/1・2・3 ～Koi～ [新]/a.tja'
 if ($b -ne 'A-Style/Image/x.png|A-Style/SkinConfig.json') { throw 'スキンの中身がちがう' }
 & "$PSScriptRoot\Make-PhoneZip.ps1" -Songs "$root\Songs" -Skins "$root\Skins" -Out "$root\Out2" -Pick 'all'
 if (@(Get-ChildItem "$root\Out2" -Recurse -File).Count -ne 3) { throw 'all で3つできない' }
+# スマホに入れる道具：Windows の PowerShell で読めて、スマホが無いときに落ち着いて止まるか
+$adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\Send-Phone.ps1" -From "$root\Out" -Adb $adb -Pick all | Tee-Object -Variable said
+if ($LASTEXITCODE -ne 1 -or ($said -join '') -notmatch 'スマホが見つかりません') { throw 'スマホが無いときの止まり方がちがう' }
 Write-Host 'OK：PC の zip 作り'

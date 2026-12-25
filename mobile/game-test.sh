@@ -10,7 +10,6 @@ scene() { notes | grep -oE '画面 [A-Za-z]+Scene' | tail -1 | cut -d' ' -f2; }
 wait_scene() { for _ in $(seq 1 "$2"); do [ "$(scene)" = "$1" ] && return 0; sleep 1; done; return 1; }
 shot() { adb exec-out screencap -p > "shots/game-$1.png"; }
 adb shell settings put secure immersive_mode_confirmations confirmed
-adb install -r TakeTaiko.apk || exit 1
 
 # 試し用の曲（ピッという音と、簡単な譜面）
 python3 - <<'PY'
@@ -27,9 +26,10 @@ with zipfile.ZipFile('曲_ためし.zip', 'w') as z:
     z.writestr('01 ためし/box.def', '#TITLE:ためし\n'.encode('utf-8-sig'))
     for n in ('a.wav', 'a.tja'): z.write('song/01/' + n, '01 ためし/ためしの曲/' + n)
 PY
-adb shell mkdir -p "$DIR/Songs" "$DIR/Skins"; adb push 曲_ためし.zip "$DIR/Songs/" | tail -1
+# PC から入れる道具（tools/phone/Send-Phone.ps1）を、このエミュレーターで本当に動かす：アプリを入れる → zip をコピー → 開く
+mkdir -p "phone/Songs" "phone/Skins"; mv 曲_ためし.zip "phone/Songs/05 ためし's ～曲～.zip"
 adb logcat -c
-adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+pwsh -NoProfile -File tools/phone/Send-Phone.ps1 -From "$PWD/phone" -Apk "$PWD/TakeTaiko.apk" -Adb "$(command -v adb)" -Pick all || { echo 'まちがい：PC から入れる道具が止まった'; exit 1; }
 
 SIZE="$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+')"; S="${SIZE%x*}"; L="${SIZE#*x}"
 tap() { adb shell input tap $(((L - S * 16 / 9) / 2 + S * $1 / 1080)) $((S * $2 / 1080)); }   # 1920×1080 の座標
