@@ -15,7 +15,8 @@ Put 'Skins\A-Style\Image\x.aup2' 'edit'
 Put 'Skins\A-Style\Font\.spritefont-cache\big.bin' 'cache'
 Put 'Skins\TaikoSim-Simple\SkinConfig.json' '{}'
 $env:TAKE_NO_OPEN = '1'
-& "$PSScriptRoot\Make-PhoneZip.ps1" -Songs "$root\Songs" -Skins "$root\Skins" -Out "$root\Out" -Pick '1 3'
+& "$PSScriptRoot\Test-LightSongs.ps1"   # 曲を軽くするほう
+& "$PSScriptRoot\Make-PhoneZip.ps1" -Songs "$root\Songs" -Skins "$root\Skins" -Out "$root\Out" -Pick '1 3' -Quality same
 $got = @(Get-ChildItem "$root\Out" -Recurse -File | ForEach-Object { $_.FullName.Substring("$root\Out\".Length) } | Sort-Object)
 Write-Host "できたもの：$($got -join ' / ')"
 if (($got -join '|') -ne 'Skins\A-Style.zip|Songs\01 J-Pop.zip') { throw 'できた zip がちがう' }
@@ -24,7 +25,7 @@ $a = Names "$root\Out\Songs\01 J-Pop.zip"; $b = Names "$root\Out\Skins\A-Style.z
 Write-Host $a; Write-Host $b
 foreach ($want in '01 J-Pop/box.def', '01 J-Pop/1・2・3 ～Koi～ [新]/a.tja', '01 J-Pop/1・2・3 ～Koi～ [新]/a.ogg', '01 J-Pop/.59/b.tja') { if ($a.Split('|') -notcontains $want) { throw "$want が入っていない" } }
 if ($b -ne 'A-Style/Image/x.aup2|A-Style/Image/x.png|A-Style/SkinConfig.json') { throw 'スキンの中身がちがう' }
-& "$PSScriptRoot\Make-PhoneZip.ps1" -Songs "$root\Songs" -Skins "$root\Skins" -Out "$root\Out2" -Pick 'all'
+& "$PSScriptRoot\Make-PhoneZip.ps1" -Songs "$root\Songs" -Skins "$root\Skins" -Out "$root\Out2" -Pick 'all' -Quality same
 if (@(Get-ChildItem "$root\Out2" -Recurse -File).Count -ne 3) { throw 'all で3つできない' }
 & "$PSScriptRoot\Make-PhoneZip.ps1" -Songs "$root\Songs" -Skins "$root\Skins" -Out "$root\Out3" -Pick 'fix'
 if ((Names "$root\Out3\Skins\A-Style_追加.zip") -ne 'A-Style/Image/x.aup2' -or @(Get-ChildItem "$root\Out3" -Recurse -File).Count -ne 1) { throw 'fix の中身がちがう' }

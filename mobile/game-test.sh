@@ -99,6 +99,17 @@ for n in $(seq 1 60); do if [ $((n % 2)) = 1 ]; then don; else ka_right; fi; [ $
 wait_scene ResultScene 60 || bad '結果まで行かない'
 sleep 5; shot 7-result
 
+# 音だけ軽くした同じ曲の zip を送っても、記録が残るか（曲の見分け方は .tja の場所なので、残るはず）
+records() { adb shell "find $DIR/Config -name SongHistory.json -exec cat {} \\;" | python3 -c 'import json,sys; d=json.JSONDecoder(); s=sys.stdin.read().lstrip("\ufeff"); print(json.dumps(d.raw_decode(s)[0].get("Records"), ensure_ascii=False) if s.strip() else "")'; }
+kept="$(records)"; echo "記録：$kept"; echo "$kept" | grep -q Score || bad '演奏の記録ができていない'
+python3 - <<'PY'
+import wave, zipfile
+a = wave.open('song/01/a.wav'); data = a.readframes(a.getnframes()); b = wave.open('light.wav', 'wb'); b.setnchannels(1); b.setsampwidth(2); b.setframerate(22050)
+b.writeframes(b''.join(data[i:i + 2] for i in range(0, len(data), 4))); b.close()
+with zipfile.ZipFile('light.zip', 'w') as z: z.write('light.wav', '01 ためし/ためしの曲/a.wav'); z.write('song/01/a.tja', '01 ためし/ためしの曲/a.tja')
+PY
+adb shell am force-stop $APP; adb push light.zip "/sdcard/Android/media/$APP/Songs/01 軽い曲.zip" >/dev/null
+
 # 上書きで入れ直しても（アプリの更新）、また始められるか
 adb install -r TakeTaiko.apk | tail -1; adb logcat -c
 # スキンの「足りない分だけ」の zip も送る：入っているスキンには足して、入っていないスキンのは送らない
@@ -114,6 +125,8 @@ for _ in $(seq 1 60); do [ "$(told)" -ge 1 ] && break; sleep 1; done; [ "$(told)
 sleep 2; shot 7a-problem; press $((710 + BW / 2)); for _ in $(seq 1 60); do [ "$(told)" -ge 2 ] && break; sleep 1; done; sleep 2; [ "$(told)" -ge 2 ] || bad '「もう一度」が効かない'
 press $((740 + BW * 3 / 2)); adb shell rm -f "'/sdcard/Android/media/$APP/Songs/06 こわれた.zip'"
 wait_scene EntryScene 60 || { bad '更新したあと始まらない'; adb shell dumpsys window | grep mCurrentFocus; }; shot 8-update
+[ "$(adb shell "stat -c %s '$DIR/Songs/01 ためし/ためしの曲/a.wav'" | tr -d '\r')" = "$(stat -c %s light.wav)" ] || bad '軽い音に入れかわっていない'
+[ "$(records)" = "$kept" ] || bad "曲を入れかえたら記録が変わった：$(records)"
 adb shell ls "$DIR/Skins/TaikoSim-Simple/Image" | grep -q Anime.aup2 || bad '足りない分が入っていない'
 adb shell ls "$DIR/Skins" | grep -q Nai && bad '入っていないスキンの分まで入った'
 

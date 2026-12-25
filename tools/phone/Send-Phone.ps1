@@ -85,7 +85,10 @@ foreach ($kind in 'Songs', 'Skins') {
 }
 if ($items.Count -eq 0) { Stop-Here "$From に zip がありません。先に「スマホ用zipを作る.cmd」を動かしてください" }
 Write-Host ''
-for ($i = 0; $i -lt $items.Count; $i++) { Write-Host ('{0,3}  {1}　{2}　{3:N2} GB' -f ($i + 1), $items[$i].Kind, $items[$i].File.BaseName, ($items[$i].File.Length / 1GB)) }
+for ($i = 0; $i -lt $items.Count; $i++) {
+    $light = if (Test-Path -LiteralPath ($items[$i].File.FullName -replace '\.zip$', '.light.txt')) { '　（軽くした曲）' } else { '' }
+    Write-Host ('{0,3}  {1}　{2}　{3:N2} GB{4}' -f ($i + 1), $items[$i].Kind, $items[$i].File.BaseName, ($items[$i].File.Length / 1GB), $light)
+}
 $freeKb = 0
 $df = @(& $Adb -s $id shell df -k /sdcard) | Select-Object -Last 1
 if ("$df" -match '^\S+\s+\d+\s+\d+\s+(\d+)') { $freeKb = [long]$Matches[1] }
