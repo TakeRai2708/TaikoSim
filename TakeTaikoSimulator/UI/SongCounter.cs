@@ -42,12 +42,13 @@ namespace TakeTaikoSimulator.UI
             }
             // 絵が無いスキン：同じ形をプログラムで描く（白い左・薄紫の右）
             //   11/15 たけらい「シンプルスキンの曲数、大きい気がする。文字の大きさはいい」：箱を 258×52 → 214×44（右はしはそのまま）
+            //   12/25 たけらい「曲数の最大のほうがちょっと小さくない」：「3曲」の字を 24 → 30（「N曲目」・演奏画面と同じで、左右をそろえる）
             Rectangle all = new(x + 56f, y + 14f, 214f, 44f);
             SmoothShapes.Rounded(new Rectangle(all.X, all.Y + 3f, all.Width, all.Height), 1f, 16, Fade(new Color(0, 0, 0, 60), alpha));
             SmoothShapes.Rounded(all, 1f, 16, Fade(new Color(186, 190, 226, 255), alpha));
             SmoothShapes.Rounded(new Rectangle(all.X, all.Y, all.Width * 0.6f, all.Height), 1f, 16, white);
             Outlined($"{number}曲目", new Rectangle(all.X, all.Y, all.Width * 0.6f, all.Height), 30f, white, Fade(Color.Black, alpha));
-            Outlined($"{SongsPerPlay}曲", new Rectangle(all.X + all.Width * 0.6f, all.Y, all.Width * 0.4f, all.Height), 24f, white, Fade(Color.Black, alpha));
+            Outlined($"{SongsPerPlay}曲", new Rectangle(all.X + all.Width * 0.6f, all.Y, all.Width * 0.4f, all.Height), 30f, white, Fade(Color.Black, alpha));
         }
 
         // 数字を、右はし right にそろえて描く
