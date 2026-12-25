@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using Raylib_cs;
+﻿using Raylib_cs;
 using TakeTaikoSimulator.Configs;
 
 namespace TakeTaikoSimulator.Input
@@ -19,16 +18,14 @@ namespace TakeTaikoSimulator.Input
     {
         private const double TickMs = 1000.0 / 60.0;
         private readonly Queue<ScheduledDrumHit> pending = new();
-        private (double RealMs, double FrameMs, uint? OsMs)? lastKept;   // 最後に残した打（60打/秒制限）
+        private double nextLimitedMs = double.NegativeInfinity;   // 次に空く枠（60打/秒制限）
         private double lastScheduledMs = double.NegativeInfinity;
 
         public int PendingCount => pending.Count;
 
         // 60打/秒制限。12/3 たけらい「高精度、60/s打 on だ！」：起動のたびに ON。
         //   設定の「デバッグ」で OFF にできるが保存せず、次の起動でまた ON に戻る。
-        //   片手で3〜4キーを一緒に叩いても、1ストローク1打になる。枠（16.67ms）に入りきらない打は捨てる（12/24 たけらい）。
-        //   前は次の枠へ送っていたので、4キーの連打で最大0.7秒遅れ、叩き終わったあとも40打ほど鳴り続けた。
-        //   1打だけ待たせる案は、打の間隔が17ms・43ms…と交互になり、音がカクつくのでやめた（模擬で比較）
+        //   枠（16.67ms）に入りきらない打は次の枠へ送る。0.1秒（MaxWaitTicks）待っても空かないほど続いたら、そこで初めて捨てる（12/25）
         //   設定画面は GameConfig をJSONで複製して取り消せる作りなので、保存しないこの値は GameConfig に置かない。
         public static bool LimitTo60PerSecond { get; set; } = true;
 
@@ -38,13 +35,18 @@ namespace TakeTaikoSimulator.Input
         public void Reset()
         {
             pending.Clear();
-            lastKept = null;
+            nextLimitedMs = double.NegativeInfinity;
             lastScheduledMs = double.NegativeInfinity;
         }
 
-        // false：60打/秒の枠に入りきらず、捨てた（音も判定もなし）
-        //   frameMs：前のコマからの時間。キーはコマごとにまとめて取り出すので、取り出した時刻はこれだけ遅れていることがある
-        public bool Enqueue(DrumInputEvent item, InputTimingMode mode, bool limitTo60, double clockRate = 1.0, double frameMs = 0)
+        // 60打/秒制限で待たせてよい枠の数（6枠＝0.1秒）
+        //   8本指を同時や交互に落とす連打は、数ms の間に何打もかたまって届く。かたまりの打も、次の枠・その次の枠へ送って全部数える。
+        //   たけらいの実機のログ（12/24）：押した 767 回のうち、2枠 537・4枠 713・6枠 767。待たせない版（12/25 の 1.1.2 の試し）は、
+        //   毎秒 60 打が 18 打に減って「連打絶望的にはいらない」。上限なし（1.1.1 まで）は、叩き終わったあとも鳴り続けることがあった
+        public const int MaxWaitTicks = 6;
+
+        // false：60打/秒を超える打が続いて、0.1秒待っても枠が空かないので捨てた（音も判定もなし）
+        public bool Enqueue(DrumInputEvent item, InputTimingMode mode, bool limitTo60, double clockRate = 1.0)
         {
             // 低速再生でも、実時間での60Hz・60打/秒は変えない。
             double tick = TickMs * Math.Clamp(clockRate, 0.5, 1.0);
@@ -53,35 +55,18 @@ namespace TakeTaikoSimulator.Input
                 ? Math.Ceiling(item.EventGameMs / tick) * tick
                 : item.EventGameMs;
 
-            if (limitTo60 && !Fits(item, frameMs)) return false;
+            if (limitTo60)
+            {
+                // 太鼓のキー全部で共有する枠。空いていなければ、次に空く枠へ
+                double slotMs = Math.Max(judgeMs, nextLimitedMs);
+                if (slotMs - judgeMs > MaxWaitTicks * tick + 0.001) return false;
+                judgeMs = slotMs;
+                nextLimitedMs = judgeMs + tick;
+            }
             // 切替直前の入力が待機している場合も、キューの順番は逆転させない。
             judgeMs = Math.Max(judgeMs, lastScheduledMs);
             lastScheduledMs = judgeMs;
             pending.Enqueue(new ScheduledDrumHit(item, judgeMs, ModeName(mode), limitTo60));
-            return true;
-        }
-
-        // 前に残した打から、枠1つ分（実時間で16.67ms）あいているか
-        //   キーはコマごとにまとめて取り出すので、取り出した時刻は、押した時刻より最大1コマ遅い。取り出した時刻の差だけで
-        //   決めると、離れて叩いた正しい打まで捨ててしまう（12/24 Codex の指摘。30FPS でも 144FPS でも起きる）
-        //   → 押した間隔の、ありえる範囲で考える。どちらともいえないときは、Windows がメッセージに付けた時刻で決める
-        //     （約15.6ms刻みなので、1刻み＝15ms あいていれば残す）
-        private bool Fits(DrumInputEvent item, double frameMs)
-        {
-            double realMs = (item.NativeEvent?.CapturedAt ?? item.CollectedAt) * 1000.0 / Stopwatch.Frequency;
-            uint? osMs = item.NativeEvent?.MessageTime;
-            if (lastKept is { } last)
-            {
-                double gap = realMs - last.RealMs;
-                bool fits;
-                if (gap + last.FrameMs < TickMs - 0.001) fits = false;       // いちばん離れていても、近すぎる
-                else if (gap - frameMs >= TickMs - 0.001) fits = true;       // いちばん近くても、離れている
-                else if (osMs is uint now && last.OsMs is uint before) fits = unchecked((int)(now - before)) >= 15;
-                // Windows の時刻が無いキー：迷ったら残す。同じコマで取り出した2打は、コマが枠より長いときだけ離れていたことがありえる
-                else fits = gap >= 1 || last.FrameMs > TickMs + 1;
-                if (!fits) return false;
-            }
-            lastKept = (realMs, frameMs, osMs);
             return true;
         }
 

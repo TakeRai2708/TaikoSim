@@ -71,19 +71,19 @@ try
 finally { File.Delete(path); }
 
 static long Ticks(double ms) => (long)Math.Round(ms * System.Diagnostics.Stopwatch.Frequency / 1000);
-// コマごとにまとめて取り出すとき：押した時刻 → 取り出した時刻（コマの終わり）と、Windows の時刻（15.6ms刻み）。残った打の数を返す
-static int Keep(IEnumerable<double> presses, double fps, bool osTime = true)
+// コマごとにまとめて取り出すとき：押した時刻 → 取り出した時刻（コマの終わり）。残った打の数と、いちばん長く待った時間を返す
+static (int Kept, double Wait) Keep(IEnumerable<double> presses, double fps)
 {
     var scheduler = new DrumInputScheduler();
-    double frame = 1000 / fps;
+    double frame = 1000 / fps, wait = 0;
     int kept = 0;
     foreach (double ms in presses)
     {
         double captured = Math.Ceiling(ms / frame) * frame;
-        var native = new WindowsKeyEvent(0, 0, KeyboardKey.D, true, false, Ticks(captured), 0, 0, unchecked((uint)(4294967000L + (long)(Math.Floor(ms / 15.625) * 15.625))));
-        if (scheduler.Enqueue(new DrumInputEvent(DrumPart.LeftDon, KeyboardKey.D, captured, Ticks(captured), osTime ? native : null), InputTimingMode.HighPrecision, true, 1, frame)) kept++;
+        if (scheduler.Enqueue(new DrumInputEvent(DrumPart.LeftDon, KeyboardKey.D, captured, Ticks(captured), null), InputTimingMode.HighPrecision, true)) kept++;
     }
-    return kept;
+    scheduler.ProcessReady(double.MaxValue, hit => wait = Math.Max(wait, hit.JudgeGameMs - hit.Input.EventGameMs));
+    return (kept, wait);
 }
 foreach (double fps in new[] { 30.0, 60, 100, 125, 144, 165, 240, 1000 })
 {
@@ -91,13 +91,14 @@ foreach (double fps in new[] { 30.0, 60, 100, 125, 144, 165, 240, 1000 })
     int lost = 0;
     foreach (double rate in new[] { 40.0, 50, 58 })
         for (double from = 0.1; from < 40; from += 1.7)
-            foreach (bool osTime in new[] { true, false })   // false：Windows の時刻が取れないキー
-                lost += 200 - Keep(Enumerable.Range(0, 200).Select(i => from + i * 1000 / rate), fps, osTime);
-    // 4キー一緒（9msの間に4つ・毎秒17）：1ストローク1打。刻みをまたいだときだけ2打
-    int mash = Keep(Enumerable.Range(0, 85).SelectMany(i => Enumerable.Range(0, 4).Select(k => 3.3 + i * 1000 / 17.0 + k * 3)), fps);
-    Console.WriteLine($"  {fps}FPS：1キーずつで捨てた数 {lost}、4キー85ストローク {mash}打");
+            lost += 200 - Keep(Enumerable.Range(0, 200).Select(i => from + i * 1000 / rate), fps).Kept;
     Check(lost == 0, $"60打制限：{fps}FPS で正しい打を捨てない（{lost}打）");
-    Check(mash is >= 85 and <= 150, $"60打制限：{fps}FPS の4キー連打");
+    // 8本指の連打（左手4本・右手4本を交互に落とす。12/25 たけらい「連打絶望的にはいらない」）：毎秒56打なら全部数える
+    var (eight, _) = Keep(Enumerable.Range(0, 70).SelectMany(i => Enumerable.Range(0, 4).Select(k => 3.3 + i * 1000 / 14.0 + k * 3)), fps);
+    Check(eight == 280, $"60打制限：{fps}FPS で8本指の連打を全部数える（{eight}/280）");
+    // 毎秒80打：約60打/秒で頭打ち。遅れは0.1秒まで
+    var (over, wait) = Keep(Enumerable.Range(0, 100).SelectMany(i => Enumerable.Range(0, 4).Select(k => 3.3 + i * 1000 / 20.0 + k * 3)), fps);
+    Check(over is >= 295 and <= 310 && wait <= 100.01, $"60打制限：{fps}FPS で毎秒80打（{over}打・遅れ {wait:0}ms）");
 }
 // 太鼓に使える記号キーも、Windows の時刻と対応する（日本語・英語の配列とも、キーの場所で決まる）
 var mapKey = typeof(WindowsKeyEvent).Assembly.GetType("TakeTaikoSimulator.Input.WindowsKeyCapture")!
@@ -111,17 +112,15 @@ foreach (double rate in new[] { 0.5, 0.7, 1.0 })
     var scheduler = new DrumInputScheduler();
     var results = new List<ScheduledDrumHit>();
     var input = new DrumInputEvent(DrumPart.LeftDon, KeyboardKey.D, 0, 0, null);
-    // 枠（実時間で16.67ms）に入りきらない打は捨てる。枠が空いたら、押した時刻のまま判定する（待たせない）
+    // 枠（実時間で16.67ms）に入りきらない打は、次の枠へ。0.1秒待っても空かない分だけ捨てる
     bool Press(double realMs) => scheduler.Enqueue(input with { EventGameMs = realMs * rate, CollectedAt = Ticks(realMs) }, InputTimingMode.HighPrecision, true, rate);
-    Check(Press(0) && !Press(0) && !Press(16) && Press(17) && !Press(30) && Press(34), "60打制限：入りきらない打を捨てる");
-    scheduler.ProcessReady(100, results.Add);
-    Check(results.Select(r => Math.Round(r.JudgeGameMs / rate, 6)).SequenceEqual([0.0, 17, 34]), "60打制限：残した打は遅れない");
+    Check(Enumerable.Range(0, 8).Count(_ => Press(0)) == 7 && Press(50), "60打制限：待てるのは6枠まで");
+    scheduler.ProcessReady(1000, results.Add);
+    Check(results.Count == 8 && results.Select((r, i) => Math.Abs(r.JudgeGameMs / rate - i * 1000.0 / 60) < 0.001).All(ok => ok), "60打制限：16.67msごとに並ぶ");
     results.Clear();
-    // 4キー一緒の連打（毎秒17ストローク・5秒）：1ストローク1打、叩き終わったあとに残らない
-    int kept = 0;
-    for (int stroke = 1; stroke <= 85; stroke++) for (int k = 0; k < 4; k++) if (Press(1000 + stroke * 1000 / 17.0 + k * 3)) kept++;
-    scheduler.ProcessReady((1000 + 85 * 1000 / 17.0 + 9) * rate, results.Add);
-    Check(kept == 85 && results.Count == 85 && scheduler.PendingCount == 0, "60打制限：4キーの連打がたまらない");
+    Check(Press(5000), "60打制限：間があけば遅れない");
+    scheduler.ProcessReady(5000 * rate, results.Add);
+    Check(results.Count == 1 && scheduler.PendingCount == 0, "60打制限：間があけば、押した時刻で判定する");
     // 制限なしなら、同時押しも全部通る
     scheduler.Reset(); results.Clear();
     for (int k = 0; k < 4; k++) scheduler.Enqueue(input, InputTimingMode.HighPrecision, false, rate);

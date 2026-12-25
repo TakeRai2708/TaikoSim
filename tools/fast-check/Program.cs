@@ -37,6 +37,7 @@ static void Check(bool ok, string name)
         Check(import.Invoke(null, [from, to, progress]) == null && Enumerable.Range(0, 300).All(i =>
             new FileInfo(Path.Combine(to, "Songs", $"曲{i % 40}", "中", $"{i}.tja")).Length == i), "初回コピー：曲が全部そろう");
         Check(Value("Copied") == Value("Total") && Value("Total") == 300 * 299 / 2 + 3, "初回コピー：進み具合が 100% で終わる");
+        Check((string?)progressType.GetProperty("Stage")!.GetValue(progress) == "曲をコピー中（2 / 2）", "初回コピー：今コピーしているものを知らせる");
         Check(File.ReadAllText(Path.Combine(to, "Config", "a.txt")) == "old" && File.ReadAllText(Path.Combine(to, "Skins", "a.txt")) == "new"
             && !Directory.Exists(Path.Combine(to, "Logs")), "初回コピー：設定は引き継ぎ、今あるスキンは変えず、ログは持ってこない");
         Check(Directory.GetDirectories(to, ".take*").Length == 0 && Directory.GetFiles(Path.Combine(from, "Songs"), "*", SearchOption.AllDirectories).Length == 300,

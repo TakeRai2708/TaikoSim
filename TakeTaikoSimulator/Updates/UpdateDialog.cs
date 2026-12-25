@@ -74,7 +74,7 @@ internal static class UpdateDialog
             if (total > 0)
             {
                 window.Progress = (int)(now * 100 / total);
-                window.ProgressText = Megabytes(now, total);
+                window.ProgressText = $"{progress.Stage}　{Megabytes(now, total)}";
             }
             if (task.IsCompleted) window.Complete();
         };

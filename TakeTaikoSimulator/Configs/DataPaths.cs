@@ -62,6 +62,19 @@ public static class DataPaths
 
     // ログは引き継がない（前のフォルダーに残っている。12/24）
     private static readonly string[] LegacyFolders = ["Config", "Songs", "Skins", "Cache", "Screenshots", "HitSounds"];
+
+    // コピー中の窓に出す名前（12/25 たけらい「内部で何してるか表示するんじゃなかったっけ？」）
+    private static string LabelOf(string folder) => folder switch
+    {
+        "Config" => "設定・記録",
+        "Songs" => "曲",
+        "Skins" => "スキン",
+        "Cache" => "読み込み用のデータ",
+        "Screenshots" => "スクリーンショット",
+        "HitSounds" => "打音",
+        _ => folder,
+    };
+
     private const string StagePrefix = ".take-taiko-import-";
 
     // コピーの進み具合（画面に出すのは Updates/UpdateDialog.Copying）
@@ -70,6 +83,9 @@ public static class DataPaths
         private long copied, total;
         public long Copied => Interlocked.Read(ref copied);
         public long Total => Interlocked.Read(ref total);
+        // 今していること（「曲をコピー中（2 / 5）」）。まだ調べている間は null
+        public string? Stage { get => stage; set => stage = value; }
+        private volatile string? stage;
         public void SetTotal(long bytes) => Interlocked.Exchange(ref total, bytes);
         public void Add(long bytes) => Interlocked.Add(ref copied, bytes);
     }
@@ -125,8 +141,10 @@ public static class DataPaths
                 .Select(f => (f.Old, f.Target, Files: FilesIn(f.Old))).ToArray();
             progress?.SetTotal(folders.Sum(f => f.Files.Sum(file => file.Length)));
 
-            foreach (var (old, target, files) in folders)
+            for (int i = 0; i < folders.Length; i++)
             {
+                var (old, target, files) = folders[i];
+                if (progress != null) progress.Stage = $"{LabelOf(Path.GetFileName(target))}をコピー中（{i + 1} / {folders.Length}）";
                 // コピー途中のフォルダーを通常のデータとして読み込まない。
                 string staged = Path.Combine(destination, StagePrefix + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(staged);
