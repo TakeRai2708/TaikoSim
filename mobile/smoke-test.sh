@@ -13,7 +13,15 @@ adb logcat -c
 adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null
 for i in $(seq 1 30); do [ "$(frames)" -ge 3 ] && break; sleep 1; done
 echo "起動して $i 秒　$(focus)"
-[ "$(frames)" -ge 3 ] || bad '叩く前に画面が動いていない'
+if [ "$(frames)" -lt 3 ]; then
+  bad '叩く前に画面が動いていない'
+  # 止まっている間に、各スレッドが何をしているかを残す
+  pid="$(adb shell pidof "$APP")"; adb root >/dev/null; sleep 3
+  echo "--- 止まっているところ pid=$pid"; adb shell debuggerd -b "$pid" > shots/stacks.txt 2>&1
+  grep -vE '^$|BuildId.*ndk_translation' shots/stacks.txt | sed -E 's/\(BuildId: [0-9a-f]+\)//' | head -230
+  echo '--- アプリのログ'; adb logcat -d --pid="$pid" | tail -60
+  echo '--- 重いもの'; adb shell top -b -n1 -m 8 | head -16
+fi
 adb exec-out screencap -p > shots/1-start.png
 SIZE="$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+')"; S="${SIZE%x*}"; L="${SIZE#*x}"   # 横向きなので長いほうが横
 adb shell input tap $((L * 45 / 100)) $((S * 90 / 100)); adb shell input tap $((L * 55 / 100)) $((S * 90 / 100)); adb shell input tap $((L * 22 / 100)) $((S * 75 / 100))
