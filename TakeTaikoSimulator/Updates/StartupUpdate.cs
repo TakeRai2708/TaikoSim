@@ -48,7 +48,12 @@ internal static class StartupUpdate
         progress.SetTotal(3_000_000_000);
         UpdateDialog.Copying(Task.Run(async () =>
         {
-            for (int i = 0; i < 50; i++) { progress.Add(60_000_000); await Task.Delay(60); }
+            for (int i = 0; i < 50; i++)
+            {
+                progress.Stage = i < 5 ? "設定・記録をコピー中（1 / 5）" : i < 35 ? "曲をコピー中（2 / 5）" : "スキンをコピー中（3 / 5）";
+                progress.Add(60_000_000);
+                await Task.Delay(60);
+            }
         }), progress);
     }
 
