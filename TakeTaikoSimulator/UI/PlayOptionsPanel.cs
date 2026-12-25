@@ -43,8 +43,8 @@ namespace TakeTaikoSimulator.UI
         private static readonly Rectangle LeftArrow = new Rectangle(184, 10, 28, 32);
         private static readonly Rectangle RightArrow = new Rectangle(324, 10, 28, 32);
         private static readonly Rectangle SideMark = new Rectangle(32, 22, 64, 64);     // 板の左上から（12/25 の TaikøNauts のスクショに合わせて、絵の大きさのまま。前は 54）
-        private const float TitleX = 107f, TitleCenterY = 54f, TitleSize = 29.3f;   // 字の大きさも 12/25 のスクショと並べて合わせた（前は 32・26）
-        private const float LabelSize = 23.8f, ValueSize = 23.8f;
+        private const float TitleX = 106f, TitleCenterY = 54f, TitleSize = 29.7f;   // 字の大きさも 12/25 のスクショと並べて合わせた（前は 32・26）
+        private const float LabelSize = 24.4f, ValueSize = 24.4f;
 
         // 項目の数に合わせて、板を縦に伸ばす(下の端はそのまま、上へ伸ばす)
         //   11/12 たけらい「オプション画面は8まで表示だからそれ以上あったら次に行くように」
@@ -747,7 +747,8 @@ namespace TakeTaikoSimulator.UI
         private static void Outlined(string text, float x, float centerY, float size, Color fill, Color outline, bool centerX)
         {
             Vector2 m = MeasureSkin(text, size);
-            float thickness = Math.Min(Math.Max(2.5f, size * MenuDraw.OutlineRatio), DynamicFont.MaxOutline(size));
+            // ふちの太さ：12/25 たけらい「文字の輪郭ちょっと太くない？」。TaikøNauts のスクショで測ると、見出し 4px・ほかの字 3px（前は 4.7px・3.8px）
+            float thickness = Math.Min(size > 28f ? 3.8f : Math.Max(2f, size * 0.113f), DynamicFont.MaxOutline(size));
             FontManager.DrawSkinMainOutlined(text, centerX ? x - m.X / 2f : x, centerY - m.Y / 2f, size, fill, outline, thickness);
         }
 

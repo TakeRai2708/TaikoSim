@@ -268,6 +268,7 @@ public sealed class EntryScene : Scene
         sideDecide = -1f;
         chara.Load();
         SideCharaLoop();
+        chara.Restart();   // 板と一緒に出てきて、すぐ左上へ跳ねて着地する。「つかわない」で戻って開き直しても、最初から
     }
 
     // 手足を上げて、下ろして、をくり返す（entry_loop。1周は entryLoopPlaySideTime）

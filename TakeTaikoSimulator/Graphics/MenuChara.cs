@@ -77,6 +77,9 @@ namespace TakeTaikoSimulator.Graphics
             holdAt = -1;
         }
 
+        /// <summary>今のアニメを、最初のコマからやり直す</summary>
+        public void Restart() => clock = 0;
+
         /// <summary>name を最初から、元のコマ番号 holdIndex まで toMs で進めて、そこで止める（曲を決めたときのジャンプ）</summary>
         public void PlayHold(string name, int toMs, int holdIndex)
         {
