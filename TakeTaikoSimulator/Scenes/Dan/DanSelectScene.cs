@@ -462,7 +462,8 @@ namespace TakeTaikoSimulator.Scenes
                 if (ThreeButtons)
                 {
                     DanSelectAStyle.DrawConfirm(confirmAge, confirmChoice, introTime);
-                    if (!options.IsOpen && Raylib.IsMouseButtonPressed(MouseButton.Left))
+                    // F1 の設定を開いている間は、後ろのボタンを押させない（12/25 まで、設定のクリックが突き抜けていた）
+                    if (!options.IsOpen && !Game.IsSettingsOpen && Raylib.IsMouseButtonPressed(MouseButton.Left))
                     {
                         int clicked = DanSelectAStyle.ButtonAt(Screen.GetMousePosition());
                         if (clicked >= 0) { confirmChoice = clicked; ChooseConfirm(clicked); }
@@ -472,7 +473,7 @@ namespace TakeTaikoSimulator.Scenes
             }
             NamePlate.Draw(SongHistory.ActiveProfile, LocalSession.Controller, 16, 950);
             PuchiChara.Draw(SongHistory.ActiveProfile, LocalSession.Controller, "danSelect");
-            options.Draw(true);
+            options.Draw(!Game.IsSettingsOpen);
             if (toastTimer > 0f) Gui.Notice(toast, toastTimer);
         }
 

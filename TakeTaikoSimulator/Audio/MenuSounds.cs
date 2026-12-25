@@ -17,7 +17,7 @@ namespace TakeTaikoSimulator.Audio
         private const string RandomFile = "Sound/SongSelect/Random.ogg";   // 「ランダムにえらぶ」で曲が変わるたび（短い音。好きな音に差し替える用）
 
         private const string RandomRollFile = "Sound/SongSelect/RandomRoll.ogg"; // 「ランダムにえらぶ」で回り始めてから決まるまで続く、1本の音（約1.67秒）
-        private const string RandomStopFile = "Sound/SongSelect/RandomStop.ogg"; // 決まった瞬間（ドンに重ねる）
+        private const string RandomStopFile = "Sound/SongSelect/RandomStop.ogg"; // 決まった瞬間（無ければドン）
         // スキンに無い音の、本体に入っている代わり（自作。A-Style・R-Style の分）。並びはスキンと同じ
         private static readonly string BundledFolder = Path.Combine(AppContext.BaseDirectory, "Assets", "SkinSounds");
 
@@ -59,11 +59,13 @@ namespace TakeTaikoSimulator.Audio
             randomRoll?.Play(Volume);
         }
 
-        // 曲が決まった瞬間：ドンと、スキンの「決まった」音
+        // 曲が決まった瞬間：「決まった」音だけ（12/25 たけらい「決まった後のどんいらないかも」。前はドンを重ねていた）
+        //   「決まった」音が無いスキンでは、何も鳴らないと分かりにくいので、今までどおりドン
         public static void RandomDecided()
         {
-            Don();
-            randomStop?.Play(Volume);
+            Ensure();
+            if (randomStop != null) randomStop.Play(Volume);
+            else don?.Play(Volume);
         }
 
         // 途中で決めた・やめたとき

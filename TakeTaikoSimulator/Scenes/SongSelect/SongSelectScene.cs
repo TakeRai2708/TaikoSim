@@ -2596,18 +2596,20 @@ namespace TakeTaikoSimulator.Scenes
             return false;
         }
 
-        // 1P の印(赤い丸に「1P」、下に三角)
+        // 1P・2P の印(丸に「1P」、下に三角)。2P 側の太鼓だけで遊んでいるときは 2P（12/25 まで、いつも 1P だった）
         private static void DrawPlayerMarker(Rectangle box, float alpha)
         {
             Vector2 c = new Vector2(box.X + box.Width / 2f, 358 + (box.Y - DiffCardY));
+            int side = LocalSession.MenuPlayer;
             // TaikøNauts のスキン：Difficulty_Select/Player_Cursor.png(縦に 1P・2P・…。1段 136×130、中身は 14,0 から 114×113)
-            if (MenuSkin.Part(Tn + "Difficulty_Select/Player_Cursor.png", new Rectangle(14, 0, 114, 113), new Rectangle(c.X - 57, c.Y - 56, 114, 113), MenuSkin.White(alpha))) return;
-            if (MenuSkin.Whole(MenuSkin.SongFolder + "Marker_1P.png", new Rectangle(c.X - 56, c.Y - 56, 112, 118), MenuSkin.White(alpha))) return;
+            if (MenuSkin.Part(Tn + "Difficulty_Select/Player_Cursor.png", new Rectangle(14, side * 130, 114, 113), new Rectangle(c.X - 57, c.Y - 56, 114, 113), MenuSkin.White(alpha))) return;
+            Color color = side == 0 ? MarkerColor : new Color(58, 170, 222, 255);
+            if (side == 0 && MenuSkin.Whole(MenuSkin.SongFolder + "Marker_1P.png", new Rectangle(c.X - 56, c.Y - 56, 112, 118), MenuSkin.White(alpha))) return;
             SmoothShapes.Triangle(new Vector2(c.X - 14, c.Y + 34), new Vector2(c.X, c.Y + 58), new Vector2(c.X + 14, c.Y + 34), Fade(InkColor, alpha));
             SmoothShapes.Circle(c, 53, Fade(InkColor, alpha));
-            SmoothShapes.Circle(c, 48, Fade(MarkerColor, alpha));
-            SmoothShapes.Triangle(new Vector2(c.X - 10, c.Y + 36), new Vector2(c.X, c.Y + 52), new Vector2(c.X + 10, c.Y + 36), Fade(MarkerColor, alpha));
-            Outlined("1P", new Rectangle(c.X - 44, c.Y - 30, 88, 60), 50, Fade(Color.White, alpha), Fade(InkColor, alpha));
+            SmoothShapes.Circle(c, 48, Fade(color, alpha));
+            SmoothShapes.Triangle(new Vector2(c.X - 10, c.Y + 36), new Vector2(c.X, c.Y + 52), new Vector2(c.X + 10, c.Y + 36), Fade(color, alpha));
+            Outlined($"{side + 1}P", new Rectangle(c.X - 44, c.Y - 30, 88, 60), 50, Fade(Color.White, alpha), Fade(InkColor, alpha));
         }
 
         // 下のまんなかの「えらぶ・決定」

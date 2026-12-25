@@ -27,12 +27,12 @@ namespace TakeTaikoSimulator.UI
     //   ↑↓ … 項目を選ぶ(上と下はつながっている)
     //   数字キー … 数字の項目に直接入力(Enter で決定)
     //   Esc・F2 … 閉じる(SongSelectScene から呼ぶ)
-    //   マウス … 項目をクリックで選ぶ、◀▶で値を変える、値の箱をクリックで ON/OFF・直接入力、板の外をクリックで閉じる
+    //   マウス … 板の中をクリックすると、クリック用の横長の板に変わる（PlayOptionsPanel.Wide.cs）。ホイールで次のページ、板の外をクリックで閉じる
     //
     // 動き(TaikøNauts の動画を測った。OpenTaiko の式とは少しちがった)：
     //   開く：画面の下から 1秒に 3000px で上がってきて、60px 行きすぎたところ(0.22秒くらい)から 0.07秒で戻る
     //   閉じる：0.04秒で 54px 上がって、0.04秒で戻り、そこから 1秒に 3100px で下へ落ちていく
-    public sealed class PlayOptionsPanel
+    public sealed partial class PlayOptionsPanel
     {
         // ===== 置き場所(1920×1080) =====
         private const string Folder = "Image/02.SongSelect/Option/";
@@ -53,8 +53,8 @@ namespace TakeTaikoSimulator.UI
         private int VisibleRows => Math.Min(items.Length, PageRows);
         private int PageCount => (items.Length + PageRows - 1) / PageRows;
         private int Page => cursor / PageRows;
-        private float PanelHeight => BaseHeight + (VisibleRows - BaseRows) * RowStep;
-        private float PanelTop => BaseTop - (VisibleRows - BaseRows) * RowStep;
+        private float PanelHeight => wide ? WideHeight : BaseHeight + (VisibleRows - BaseRows) * RowStep;
+        private float PanelTop => wide ? WideTop : BaseTop - (VisibleRows - BaseRows) * RowStep;
 
         private static readonly Color Ink = new Color(20, 20, 24, 255);
         private static readonly Color ValueInk = new Color(16, 16, 16, 255);   // 値の字(ほぼ黒。薄く見えないように)
@@ -145,14 +145,18 @@ namespace TakeTaikoSimulator.UI
         // 選べる項目まで、dir の向きに進む（灰色の項目は飛ばす。上と下はつながっている）
         private int NextRow(int from, int dir)
         {
-            int row = from;
+            int place = PlaceOf(from);
             for (int i = 0; i < items.Length; i++)
             {
-                row = (row + dir + items.Length) % items.Length;
+                place = (place + dir + items.Length) % items.Length;
+                int row = wide ? WideOrder[place] : place;
                 if (items[row].Kind != Kind.Disabled) return row;
             }
             return from;
         }
+
+        // 板の中で何番目か（クリック用の板は、並びがちがう）
+        private int PlaceOf(int row) => wide ? Array.IndexOf(WideOrder, row) : row;
 
         // カッで変えるときの段階
         //   HS倍率は OpenTaiko と同じ(0.5, 1.0〜2.0 は 0.1 ずつ, 2.5〜4.0 は 0.5 ずつ)
@@ -188,6 +192,10 @@ namespace TakeTaikoSimulator.UI
         {
             if (IsOpen && !Closing) return;
             IsOpen = true;
+            // マウスで「オプション」を押して開いた（どの画面も、押したコマのうちに Open を呼ぶ）
+            wide = Raylib.IsMouseButtonPressed(MouseButton.Left);
+            wideKeys = false;
+            undoReset = null;
             openTime = 0f;
             closeTime = -1f;
             cursor = 0;
@@ -347,13 +355,14 @@ namespace TakeTaikoSimulator.UI
         private void ApplyAction(OptionAction action)
         {
             keyboardUsed = true;
+            wideKeys = true;
             switch (action)
             {
                 case OptionAction.Select:
                     PlayOptionSound(don: true);
                     // 次の項目。もう後ろに無ければ閉じる。
                     int next = NextRow(cursor, +1);
-                    if (next > cursor) cursor = next;
+                    if (PlaceOf(next) > PlaceOf(cursor)) cursor = next;
                     else Close();
                     break;
                 case OptionAction.Decrease:
@@ -367,7 +376,7 @@ namespace TakeTaikoSimulator.UI
                     break;
                 case OptionAction.PreviousPage:
                 case OptionAction.NextPage:
-                    if (PageCount <= 1) break;
+                    if (wide || PageCount <= 1) break;
                     int page = (Page + (action == OptionAction.NextPage ? 1 : PageCount - 1)) % PageCount;
                     cursor = NextRow((page * PageRows + items.Length - 1) % items.Length, +1);
                     PlayOptionSound(don: false);
@@ -461,6 +470,7 @@ namespace TakeTaikoSimulator.UI
                     break;
                 }
             }
+            undoReset = null;
             // オートプレイを「する」にした：記録が残らないことを、板の右に帯で知らせる（UI/InfoBar.cs）
             if (Cfg.AutoPlay && !autoBefore) autoNoticeAge = 0f;
             else if (!Cfg.AutoPlay) autoNoticeAge = -1f;
@@ -514,6 +524,7 @@ namespace TakeTaikoSimulator.UI
                     item.SetInt(percent);
                     break;
             }
+            undoReset = null;
             SaveOptions();
             editInvalid = false;
             return true;
@@ -572,7 +583,7 @@ namespace TakeTaikoSimulator.UI
         public void Draw(bool active)
         {
             if (!IsOpen) return;
-            float px = PanelX, py = PanelTop + SlideY();
+            float px = wide ? WideX : PanelX, py = PanelTop + SlideY();
             // 開いたクリックを「板の外を押した」と二重処理しない。移動中の板もクリックさせない。
             if (!active)
             {
@@ -583,26 +594,60 @@ namespace TakeTaikoSimulator.UI
             Vector2 mouse = Screen.GetMousePosition();
             bool pressed = input && Raylib.IsMouseButtonPressed(MouseButton.Left);
 
-            // ----- 板(項目の数に合わせて縦に伸ばす。角や縁がゆがまないように9つに切って伸ばす) -----
-            Rectangle panel = new Rectangle(px, py, PanelWidth, PanelHeight);
+            Rectangle panel = new Rectangle(px, py, wide ? WideWidth : PanelWidth, PanelHeight);
+            // 板の外をクリックしたら閉じる（数字を入力中なら、決定してから）
+            if (pressed && !Raylib.CheckCollisionPointRec(mouse, panel))
+            {
+                Close();
+                pressed = false;
+            }
+            if (wide) DrawWide(panel, mouse, input, pressed);
+            else DrawTall(panel, input, mouse, pressed);
+
+            // オートプレイを「する」にしたときのお知らせ。
+            // 11/22 たけらいの指定：難易度の板のすぐ下（えらぶ／決定の案内にかぶらない所）。
+            // 帯の見えている部分のまん中が、難易度の板のまん中 x≈956・y≈887 に来るようにする
+            InfoBar.Draw(AutoNoticeX, AutoNoticeY, InfoBar.AutoOnText, InfoBar.AlphaAt(autoNoticeAge, AutoNoticeSeconds));
+        }
+
+        // ----- 板と、左上の 1P の印 -----
+        //   板は大きさに合わせて伸ばす。角や縁がゆがまないように9つに切って伸ばす
+        private static void DrawPanelAndMark(Rectangle panel, Rectangle markArea)
+        {
             if (!MenuSkin.NPatch(Folder + "Background.png", panel, 60, Color.White))
             {
-                SmoothShapes.Rounded(panel, 0.06f, 8, new Color(20, 24, 34, 245));
-                SmoothShapes.RoundedLines(panel, 0.06f, 8, 3f, UiTheme.Dark.Accent);   // スキンの絵の上なので、UI の色（テーマ）には合わせない
+                float round = 36f / Math.Min(panel.Width, panel.Height);
+                SmoothShapes.Rounded(panel, round, 8, new Color(20, 24, 34, 245));
+                SmoothShapes.RoundedLines(panel, round, 8, 3f, UiTheme.Dark.Accent);   // スキンの絵の上なので、UI の色（テーマ）には合わせない
             }
-
-            // ----- 左上の 1P の印と「演奏オプション」 -----
-            Rectangle mark = Offset(SideMark, panel);
+            Rectangle mark = Offset(markArea, panel);
             int side = LocalSession.MenuPlayer;
-            if (!MenuSkin.Part(Folder + "PlayerSide.png", new Rectangle(side * 64, 0, 64, 64), mark, Color.White))
+            // 絵は 赤い 1P・青い 1P・青い 2P の順（12/25 まで、2P のときに青い 1P を出していた）
+            if (!MenuSkin.Part(Folder + "PlayerSide.png", new Rectangle(side * 128, 0, 64, 64), mark, Color.White))
             {
                 SmoothShapes.Circle(new Vector2(mark.X + mark.Width / 2f, mark.Y + mark.Height / 2f), mark.Width / 2f - 2f, side == 0 ? new Color(232, 72, 58, 255) : Color.SkyBlue);
                 Gui.DrawCentered($"{side + 1}P", mark, 22, Color.White);
             }
+        }
+
+        // 太鼓・キーで開いたときの、縦の板
+        private void DrawTall(Rectangle panel, bool input, Vector2 mouse, bool pressed)
+        {
+            float px = panel.X, py = panel.Y;
+            DrawPanelAndMark(panel, SideMark);
             Outlined("演奏オプション", px + TitleX, py + TitleCenterY, TitleSize, Color.White, Ink, centerX: false);
-            // 2ページ以上あるときは、右上に「1/2」
+            // 2ページ以上あるときは、右上に「1/2」。ホイールでめくれる（最初と最後で止まる）
+            //   12/25 たけらい「クリックで次の項目選べない」：前は、マウスでは9個目から先を選べなかった → 板を押すと、全部見えるクリック用の板に
             if (PageCount > 1)
+            {
                 Outlined($"{Page + 1}/{PageCount}", px + PanelWidth - 62f, py + TitleCenterY, 24f, Color.White, Ink, centerX: true);
+                int turn = input ? -Math.Sign(Raylib.GetMouseWheelMove()) : 0;
+                if (turn != 0 && Page + turn >= 0 && Page + turn < PageCount)
+                {
+                    FinishEdit();
+                    ApplyAction(turn > 0 ? OptionAction.NextPage : OptionAction.PreviousPage);
+                }
+            }
 
             // ----- 項目（今のページの分だけ） -----
             int first = Page * PageRows, last = Math.Min(items.Length, first + PageRows);
@@ -639,17 +684,7 @@ namespace TakeTaikoSimulator.UI
                     if (!MenuSkin.NPatch(Folder + "Option_Value_Base.png", box, 20, Color.White))
                         SmoothShapes.Rounded(box, 1f, 12, Color.White);
                 }
-                if (editing)
-                {
-                    SmoothShapes.RoundedLines(box, 1f, 12, 3f, editInvalid ? ErrorColor : UiTheme.Dark.Accent);
-                    Vector2 size = MeasureSkin(value, ValueSize);
-                    float cx = box.X + box.Width / 2f, cy = box.Y + box.Height / 2f;
-                    if (editSelectAll && value.Length > 0)
-                        Raylib.DrawRectangleRec(new Rectangle(cx - size.X / 2f - 3, cy - size.Y / 2f, size.X + 6, size.Y), new Color(120, 170, 255, 255));
-                    Outlined(value, cx, cy, ValueSize, ValueInk, Color.White, centerX: true);
-                    if (!editSelectAll && caretTimer % 1f < 0.5f)
-                        Raylib.DrawRectangleRec(new Rectangle(cx - size.X / 2f + MeasureSkin(value[..editInput.Caret], ValueSize).X - 1f, cy - ValueSize * 0.55f, 3f, ValueSize * 1.1f), ValueInk);
-                }
+                if (editing) DrawEditing(box, value);
                 else
                 {
                     float cx = selected ? row.X + (LeftArrow.X + LeftArrow.Width + RightArrow.X) / 2f : box.X + box.Width / 2f;
@@ -661,43 +696,37 @@ namespace TakeTaikoSimulator.UI
                     DrawArrow(Offset(RightArrow, row), flip: true);
                 }
 
-                // ----- マウス -----
-                if (!pressed || editRow >= 0 && editRow != i) continue;
-                if (selected && !editing && Raylib.CheckCollisionPointRec(mouse, Offset(LeftArrow, row))) Change(i, -1);
-                else if (selected && !editing && Raylib.CheckCollisionPointRec(mouse, Offset(RightArrow, row))) Change(i, +1);
-                else if (Raylib.CheckCollisionPointRec(mouse, box))
-                {
-                    cursor = i;
-                    if (NoTyping(item.Kind)) Change(i, +1);
-                    else if (!editing) BeginEdit(i, selectAll: true);
-                    else
-                    {
-                        // 入力中にもう一度押したら、押した所にカーソル
-                        float left = box.X + (box.Width - MeasureSkin(value, ValueSize).X) / 2f;
-                        editInput.MoveToNearest(mouse.X - left, text => MeasureSkin(text, ValueSize).X);
-                        editSelectAll = false;
-                        caretTimer = 0f;
-                    }
-                }
-                else if (Raylib.CheckCollisionPointRec(mouse, row) && !selected)
-                {
-                    FinishEdit();
-                    cursor = i;
-                    PlayOptionSound(don: false);
-                }
             }
 
-            // オートプレイを「する」にしたときのお知らせ。
-            // 11/22 たけらいの指定：難易度の板のすぐ下（えらぶ／決定の案内にかぶらない所）。
-            // 帯の見えている部分のまん中が、難易度の板のまん中 x≈956・y≈887 に来るようにする
-            InfoBar.Draw(AutoNoticeX, AutoNoticeY, InfoBar.AutoOnText, InfoBar.AlphaAt(autoNoticeAge, AutoNoticeSeconds));
+            // 板の中をクリックしたら、その項目を選んで、クリック用の板に
+            if (pressed)
+            {
+                int clicked = Enumerable.Range(first, last - first).Where(i => Raylib.CheckCollisionPointRec(mouse, RowArea(i, px, py))).DefaultIfEmpty(cursor).First();
+                SwitchToWide(clicked);
+            }
+        }
 
-            // 入力中に、ほかの場所をクリックしたら決定する
-            if (pressed && editRow >= 0 && !Raylib.CheckCollisionPointRec(mouse, Offset(ValueBox, RowArea(editRow, px, py))))
-                FinishEdit();
+        // 数字を入力中の箱
+        private void DrawEditing(Rectangle box, string value)
+        {
+            if (!MenuSkin.NPatch(Folder + "Option_Value_Base.png", box, 20, Color.White)) SmoothShapes.Rounded(box, 1f, 12, Color.White);
+            SmoothShapes.RoundedLines(box, 1f, 12, 3f, editInvalid ? ErrorColor : UiTheme.Dark.Accent);
+            Vector2 size = MeasureSkin(value, ValueSize);
+            float cx = box.X + box.Width / 2f, cy = box.Y + box.Height / 2f;
+            if (editSelectAll && value.Length > 0)
+                Raylib.DrawRectangleRec(new Rectangle(cx - size.X / 2f - 3, cy - size.Y / 2f, size.X + 6, size.Y), new Color(120, 170, 255, 255));
+            Outlined(value, cx, cy, ValueSize, ValueInk, Color.White, centerX: true);
+            if (!editSelectAll && caretTimer % 1f < 0.5f)
+                Raylib.DrawRectangleRec(new Rectangle(cx - size.X / 2f + MeasureSkin(value[..editInput.Caret], ValueSize).X - 1f, cy - ValueSize * 0.55f, 3f, ValueSize * 1.1f), ValueInk);
+        }
 
-            // 板の外をクリックしたら閉じる
-            if (pressed && !Raylib.CheckCollisionPointRec(mouse, panel)) Close();
+        // 入力中にもう一度押したら、押した所にカーソル
+        private void MoveCaret(Rectangle box, string value, float mouseX)
+        {
+            float left = box.X + (box.Width - MeasureSkin(value, ValueSize).X) / 2f;
+            editInput.MoveToNearest(mouseX - left, text => MeasureSkin(text, ValueSize).X);
+            editSelectAll = false;
+            caretTimer = 0f;
         }
 
         // スキンのフォント(太鼓っぽい太字)で、縁取りした文字を描く。y は文字の上下の真ん中

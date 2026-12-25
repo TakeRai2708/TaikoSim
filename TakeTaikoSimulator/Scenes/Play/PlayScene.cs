@@ -2116,7 +2116,9 @@ namespace TakeTaikoSimulator.Scenes
             else if (dan == null && !isTraining && selfShift == 0)
                 SongCounter.DrawPlay(SongCounter.Number(LocalSession.SongsPlayed), genreName, genreColor, infoBarAge);
             if (Baton != null && batonPlan != null) DrawBatonPlate(batonPlan.OwnerAt(gameMs), 0, 450, .96f);   // バトンタッチ：今の担当
-            else NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile, localPlay ? localPlayer : 0, 0, 450 + selfShift, .96f);
+            // 2P 側の太鼓だけで遊んでいるときは 2P の名札（リザルトと同じ。オンラインは、みんな 1P の形で並べる）
+            else NamePlate.Draw(localPlay ? LocalSession.Profiles[localPlayer] : SongHistory.ActiveProfile,
+                localPlay ? localPlayer : IsOnline ? 0 : LocalSession.Controller, 0, 450 + selfShift, .96f);
             DrawBatonBoard(gameMs);
             BeginBandShift(selfShift);
             branchLane.DrawPopup();  // 「レベルアップ／レベルダウン」
