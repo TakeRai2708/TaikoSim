@@ -9,19 +9,28 @@ bad() { echo "まちがい：$1"; failed=1; }
 failed=0
 adb shell settings put secure immersive_mode_confirmations confirmed   # 「全画面で表示中」の案内を出さない（スマホでは最初に1回だけ出る）
 adb install -r TakeTaiko-Probe.apk || exit 1
-adb logcat -c
-adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null
-for i in $(seq 1 30); do [ "$(frames)" -ge 3 ] && break; sleep 1; done
-echo "起動して $i 秒　$(focus)"
-if [ "$(frames)" -lt 3 ]; then
-  bad '叩く前に画面が動いていない'
-  # 止まっている間に、各スレッドが何をしているかを残す
-  pid="$(adb shell pidof "$APP")"; adb root >/dev/null; sleep 3
-  echo "--- 止まっているところ pid=$pid"; adb shell debuggerd -b "$pid" > shots/stacks.txt 2>&1
-  grep -vE '^$|BuildId.*ndk_translation' shots/stacks.txt | sed -E 's/\(BuildId: [0-9a-f]+\)//' | head -230
+
+# 止まっている間に、各スレッドが何をしているかを残す
+stacks() {
+  local pid; pid="$(adb shell pidof "$APP")"; adb root >/dev/null; sleep 3
+  echo "--- 止まっているところ pid=$pid　$(focus)"; adb shell debuggerd -b "$pid" > shots/stacks.txt 2>&1
+  grep -v '^$' shots/stacks.txt | sed -E 's/\(BuildId: [0-9a-f]+\)//' | head -260
   echo '--- アプリのログ'; adb logcat -d --pid="$pid" | tail -60
   echo '--- 重いもの'; adb shell top -b -n1 -m 8 | head -16
-fi
+}
+# たまにしか起きない「起動で固まる」を見つけるため、何度も起動する
+for n in $(seq 1 20); do
+  adb shell am force-stop "$APP"; adb logcat -c
+  adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  for i in $(seq 1 20); do [ "$(frames)" -ge 1 ] && break; sleep 1; done
+  if [ "$(frames)" -lt 1 ]; then bad "$n 回目の起動で固まった"; stacks; break; fi
+done
+[ $failed = 0 ] && echo "起動 20回とも動いた"
+adb shell am force-stop "$APP"; adb logcat -c
+adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+for i in $(seq 1 30); do [ "$(frames)" -ge 3 ] && break; sleep 1; done
+echo "起動して $i 秒　$(focus)"
+[ "$(frames)" -ge 3 ] || bad '叩く前に画面が動いていない'
 adb exec-out screencap -p > shots/1-start.png
 SIZE="$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+')"; S="${SIZE%x*}"; L="${SIZE#*x}"   # 横向きなので長いほうが横
 adb shell input tap $((L * 45 / 100)) $((S * 90 / 100)); adb shell input tap $((L * 55 / 100)) $((S * 90 / 100)); adb shell input tap $((L * 22 / 100)) $((S * 75 / 100))
@@ -32,7 +41,7 @@ adb shell cmd statusbar collapse; [ "$b" -gt "$a" ] || bad '通知を引き下�
 
 adb shell input keyevent KEYCODE_HOME; sleep 3; a=$(frames); sleep 3; b=$(frames)
 [ "$b" -eq "$a" ] || bad '裏に回っても動き続けている（電池を使う）'
-adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 5
+adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 5
 [ "$(frames)" -gt "$b" ] || bad '戻ったあと動いていない'
 adb exec-out screencap -p > shots/3-back.png
 
