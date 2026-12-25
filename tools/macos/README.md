@@ -64,7 +64,7 @@ Mac（Hackintosh でもOK）で `TakeTaiko.app` を作る手順です。
 - `dotnet publish -r osx-arm64 --self-contained true -p:PublishAot=false`：`TakeTaiko`・`libraylib.dylib`（Raylib-cs 8.1.0 の osx-arm64）・`Assets`・`Skins`・`HitSounds` ができる
 - Windows 向けのビルド（`-p:OS=Windows_NT`）もエラー0。`fast-check` 65項目 PASS
 
-**Mac でまだ確かめていないこと（上から順に）**
+**Mac で確かめること（上から順に。12/26 に Intel の Mac・macOS 26.7.3 で一通り確認。結果は PDCA-LOG の PDCA-20261226-01）**
 1. `./tools/macos/build-app.sh` で `work/macos/TakeTaiko.app` ができるか
 2. 起動して、名前 → モード → 選曲 → 演奏 → 結果まで行けるか。画面・キー・音（BASS の `libbass.dylib`・`libbassmix.dylib` を置いたとき）
 3. データが `~/Documents/TakeTaiko` にでき、Simple スキン・音色・`Assets/SkinSounds`・`Global/PuchiChara/もちリーフ` が最初の起動でそこへコピーされるか
@@ -75,4 +75,5 @@ Mac（Hackintosh でもOK）で `TakeTaiko.app` を作る手順です。
 **気をつけること**
 - master で、データの場所が「exe の横」に変わった（12/24）。Mac だけは .app の中に書けないので `DataPaths.Root` = 書類/TakeTaiko にしている。exe の中から取り出すファイル（`DataPaths.WriteBundled`）も Root へ出す。`MenuSounds` の自作の音は Root の `Assets/SkinSounds` から読む（Windows は Root = exe の横なので変わらない）。
 - EOS（オンライン）は Windows だけ。`build-app.sh` は `-p:EnableEosSdk=false` を付けている。
+- **テストは `bash tools/run-checks.sh` から流す**。Mac はデータの場所が書類/TakeTaiko なので、`dotnet run --project tools/record-check` などを直接流すと、本物の設定・記録を触る（`run-checks.sh` は書類の場所を一時フォルダに変える）。
 - 1つ直したら PDCA-LOG に PASS / FAIL / NOT RUN を書く。master に入れるのは、たけらいの OK のあと。

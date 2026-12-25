@@ -50,6 +50,16 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R "$PUBLISH/." "$APP/Contents/MacOS/"
 chmod +x "$APP/Contents/MacOS/TakeTaiko"
+# 開発用の情報（関数の名前など）は配るアプリに入れない
+rm -rf "$APP/Contents/MacOS/"*.dSYM "$APP/Contents/MacOS/"*.pdb
+
+# 素材のフォルダは Contents/Resources に置いて、exe の横からはリンクで見せる
+#   MacOS の中に「09.DanResult」のような点の入ったフォルダがあると、codesign がアプリの部品だと思って署名に失敗する
+for dir in "$APP/Contents/MacOS"/*/; do
+  name="$(basename "$dir")"
+  mv "$APP/Contents/MacOS/$name" "$APP/Contents/Resources/$name"
+  ln -s "../Resources/$name" "$APP/Contents/MacOS/$name"
+done
 
 VERSION="$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' "$PROJECT" | head -n 1)"
 VERSION="${VERSION:-1.0.0}"
@@ -93,6 +103,7 @@ fi
 # ----- 自分用の署名（アドホック署名）。これが無いと Apple シリコンの Mac では起動できない -----
 echo "▶ 署名しています（アドホック）…"
 codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP"
 
 echo ""
 echo "✅ できました：$APP"

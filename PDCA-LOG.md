@@ -17,6 +17,7 @@
 
 | ID | 対象 | 状態 | 次の作業 |
 | --- | --- | --- | --- |
+| PDCA-20261226-01 | macOS 版を Mac で初めてビルド・起動 `claude/macos-app` | ビルド・署名・AOT・演奏・設定・テスト13/13 PASS／Apple シリコン NOT RUN | たけらいが音のズレと太鼓キーを確かめる。右カッのキー（I・O か U・I か） |
 | PDCA-20261224-03 | 1.1.0 で、公開ルームがあるとオンラインを開いただけで落ちる → 1.1.1 `claude/fix-eos-rooms` | AOT で再現 → 修正後 PASS・テスト13/13／本物の EOS NOT RUN | 1.1.1 を作って、公開する前に一覧を開いて確かめる |
 | PDCA-20261224-02 | みんなで段位（3つの遊び方）・公開ルームの一覧（EOS Lobby）・遅い回線の対策 `claude/online-dan` | テスト13/13・仮の画面で3曲通し PASS／EOS・Windows・PC 2台 NOT RUN | EOS 入りでビルドして、PC 2台で一覧 → 参加 → 段位を通す |
 | PDCA-20261224-01 | 特訓モードの作り直し（画面・メニュー8項目・ジャンプポイント・譜面の流れ）`claude/training-ui` | テスト13/13・仮の画面で3スキン PASS／Windows 実機 NOT RUN | 実機で、キー・曲の音・オートの音・Esc 長押しを確かめる |
@@ -2181,3 +2182,27 @@
   - `build-app.sh` に `-p:EnableEosSdk=false`。`fast-check` が Mac だけの `.dylib` を「ZIP に入らない」と数えていたのを直した。
 - **C**：osx-arm64 のビルド エラー0 PASS／osx-arm64 の publish（libraylib.dylib・Skins・HitSounds あり）PASS／Windows 向けビルド エラー0 PASS／`fast-check` 65 PASS。Mac での起動・.app・音・AOT は NOT RUN（Mac が要る）。
 - **A**：Mac の Claude Code で `tools/macos/README.md` の「Mac の Claude Code で続きをやるとき」を上から。iOS は Mac 版が動いてから、お試しアプリ（絵・音・タッチ）で始める。
+
+## PDCA-20261226-01 macOS 版：Mac での最初の確認（作業ブランチ claude/macos-app、基点 a3e904c、担当 Claude Code）
+
+- 環境：Intel x86_64・macOS 26.7.3・RTX 2060 SUPER（Mesa の OpenGL 4.1）・.NET SDK 10.0.405・BASS 2.4.18.3。BASS の Mac 版は un4seen.com の公式 zip（Git には入れない）。
+- **見つけて直したこと**
+  - `build-app.sh` が署名で止まる：`Contents/MacOS` の中の「09.DanResult」のような点の入ったフォルダを、codesign がアプリの部品だと思う。素材のフォルダを `Contents/Resources` へ移し、exe の横からリンクで見せる。最後に署名を検証する。
+  - AOT 版の .app に `TakeTaiko.dSYM`・`.pdb`（関数の名前など）が入っていた。入れないようにした。
+  - Mac でテストを流すと、本物の書類/TakeTaiko を触る。`run-checks.sh` は一時フォルダを使うようにし、`timeout` が無い Mac でも動くようにした。`record-check` は記録の場所を exe の横と決めつけていたので、ゲームと同じ `ConfigManager.ConfigFolder` にした。
+  - Claude のミス：直す前に、テスト13本を本物の書類のまま、同時に流した。`record-check` が1回 FAIL（`nameplate-check` と同じ設定フォルダの取り合い）。前後の設定と控えを比べて、記録・名前が消えていないことを確認。
+
+| 項目 | 結果 | 証拠 |
+| --- | --- | --- |
+| `build-app.sh`（ふつう） | 変更前 FAIL → PASS | 署名の検証 OK |
+| `AOT=1 build-app.sh` | PASS | IL 警告 0、48MB、起動・演奏まで OK |
+| 初回のコピー（スキン・音色・SkinSounds・もちリーフ） | PASS | スキンと音色は元と一致 |
+| エントリー → モード → 選曲 → 演奏 → 結果 | PASS | AOT 版・オートで 24/24 良。ふつう版はたけらいの記録（958400・フルコンボ）が保存された |
+| 出力方式 BASS だけ・描画方式の項目なし | PASS | 設定画面 |
+| フォルダ選択 | 一部 PASS | osascript の画面が出て、閉じるとゲームに戻る。選んだフォルダの反映は NOT RUN |
+| Discord | 一部 PASS | つながった。Discord 側の「プレイ中」の見た目は NOT RUN |
+| `run-checks.sh` | PASS | 13/13 |
+| 名前の入力画面・音の聞こえ方とズレ・太鼓キーの手ざわり | NOT RUN（Claude） | AI は音を聞けない・裏の窓に英字キーを送れない |
+| Apple シリコン・ふつうの Mac | NOT RUN | 機械が無い |
+
+- **A**：残りはたけらいの確認。演奏中に 20〜26ms のフレームが約1秒ごとに出ている（ログの「[重さ]」。窓が裏にあるときの測定で、原因は分からない）。次に調べるならここ。master には入れていない。
