@@ -124,7 +124,8 @@ public abstract class TakeActivity : NativeActivity
 
     // メディアの音量（ログ用。0 なら音は出ない）
     internal static string Volume() => current?.GetSystemService(AudioService) is AudioManager audio
-        ? $"スマホの音量 {audio.GetStreamVolume(Android.Media.Stream.Music)}/{audio.GetStreamMaxVolume(Android.Media.Stream.Music)}" : "";
+        ? $"スマホの音量 {audio.GetStreamVolume(Android.Media.Stream.Music)}/{audio.GetStreamMaxVolume(Android.Media.Stream.Music)}{(audio.IsStreamMute(Android.Media.Stream.Music) ? "（消音中）" : "")}"
+            + $" 出口 {string.Join("・", (audio.GetDevices(GetDevicesTargets.Outputs) ?? []).Select(d => d.Type.ToString()).Distinct())}" : "";
 
     // 文字入力の窓を出す（日本語も入れられる）。［決定］で入れた文字、やめたら null を渡す（画面のスレッドから呼ばれる）
     internal static void AskText(Action<string?> done)

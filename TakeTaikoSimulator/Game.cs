@@ -209,7 +209,8 @@ namespace TakeTaikoSimulator
 
             // カクッとしたら、TakeTaikoSimulator の後ろに出ている黒い画面(コンソール)にも書いておく
             //   (デバッグ記録中は、どこが重かったかまで events.csv の「重いフレーム」に書くので、ここでは書かない)
-            if (ms > SlowFrameMs && !DebugLog.Active) Console.WriteLine($"[重さ] {DateTime.Now:HH:mm:ss.fff} 1フレームに {ms:F1} ms かかりました");
+            // スマホは 5秒ごとの［速さ］があるので、大きく止まったときだけ（設定を開いている間に 1000行もたまっていた）
+            if (ms > (Platform.MobileHost.Active ? 100f : SlowFrameMs) && !DebugLog.Active) Console.WriteLine($"[重さ] {DateTime.Now:HH:mm:ss.fff} 1フレームに {ms:F1} ms かかりました");
 
             if (frameWindowTimer >= 1f)
             {

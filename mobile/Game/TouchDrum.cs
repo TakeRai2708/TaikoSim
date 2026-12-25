@@ -95,14 +95,21 @@ internal static unsafe class TouchDrum
     }
 
     // 5秒ごとに、速さと、どこに時間がかかっているかをログに残す（1コマの平均。12/25 設定が 22 FPS だったのを調べる用）
+    private static float loudest;   // 曲・BGM の通り道に流れた音の、いちばん大きい所（0〜1。0 なら、アプリが音を流していない）
     private static float speedTime; private static int speedFrames; private static float slowest;
     private static void LogSpeed(float dt)
     {
         speedTime += dt; speedFrames++; slowest = Math.Max(slowest, dt);
+        if (AudioManager.Mixer != 0)
+        {
+            int level = ManagedBass.Bass.ChannelGetLevel(AudioManager.Mixer);
+            if (level != -1) loudest = Math.Max(loudest, Math.Max(level & 0xffff, (level >> 16) & 0xffff) / 32768f);
+        }
         if (speedTime < 5) return;
         string parts = string.Join("・", Enumerable.Range(0, DebugLog.SectionTotal).Where(DebugLog.IsShown).OrderByDescending(i => DebugLog.ShownAvg[i]).Take(6)
             .Select(i => $"{DebugLog.SectionShortName(i)} {DebugLog.ShownAvg[i]:0.0}"));
-        Note($"[速さ] {scene}{(Game.IsSettingsOpen ? "＋設定" : "")} {speedFrames / speedTime:0} FPS 最大 {slowest * 1000:0}ms / 作業 {DebugLog.ShownWorkAvg:0.0}ms / {parts} / GPUへ {Native.TakeFlushes() / speedFrames}回 / 確保 {DebugLog.ShownAllocKb:0}KB");
+        Note($"[速さ] {scene}{(Game.IsSettingsOpen ? "＋設定" : "")} {speedFrames / speedTime:0} FPS 最大 {slowest * 1000:0}ms / 作業 {DebugLog.ShownWorkAvg:0.0}ms / {parts} / GPUへ {Native.TakeFlushes() / speedFrames}回 / 確保 {DebugLog.ShownAllocKb:0}KB / 流れた音 {loudest:0.00}・{TakeActivity.Volume()}");
+        loudest = 0;
         speedTime = 0; speedFrames = 0; slowest = 0;
     }
 
