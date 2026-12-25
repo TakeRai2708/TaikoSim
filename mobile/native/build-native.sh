@@ -22,7 +22,7 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
     o="$WORK/$abi/$(basename "$f" .c).o"
     # -O2 -fno-strict-aliasing：-O3 だと描き先の画像を作れないことがあった（tools/angle-build/build.sh と同じ）
     "$cc" -c "$f" -o "$o" -std=gnu11 -O2 -fPIC -fno-strict-aliasing -w -D_GNU_SOURCE \
-      -DPLATFORM_ANDROID -DGRAPHICS_API_OPENGL_ES3 -I"$SRC" -I"$SRC/external" -I"$GLUE"
+      -DPLATFORM_ANDROID -DGRAPHICS_API_OPENGL_ES3 -I"$SRC" -I"$GLUE"
     objs+=("$o")
   done
   # 16KB ページの端末でも読めるようにする（max-page-size）
