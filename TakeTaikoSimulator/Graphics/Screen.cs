@@ -169,6 +169,12 @@ namespace TakeTaikoSimulator.Graphics
         public static Vector2 GetMousePosition()
         {
             Vector2 mouse = Raylib.GetMousePosition();
+            // Mac のフルスクリーン：raylib の画面の大きさは画素の数、マウスは Mac の座標（Retina だと半分）なので、そろえる
+            if (OperatingSystem.IsMacOS() && Raylib.IsWindowFullscreen())
+            {
+                int points = Raylib.GetMonitorWidth(Raylib.GetCurrentMonitor());
+                if (points > 0) mouse *= Raylib.GetScreenWidth() / (float)points;
+            }
             GetViewport(out float x, out float y, out float scale);
             scale *= uiZoom;
             return new Vector2((mouse.X - x) / scale, (mouse.Y - y) / scale);

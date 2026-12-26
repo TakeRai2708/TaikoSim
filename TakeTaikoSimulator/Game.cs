@@ -76,6 +76,9 @@ namespace TakeTaikoSimulator
 
             // 設定の解像度でウィンドウを作る
             GraphicsBackend.WindowCreating();   // 最初の画面までの時間を測り始める
+            // Mac の Retina：これが無いと、半分の細かさで描いた絵を Mac が2倍に引きのばして、ぼやける（12/26 たけらい「画質悪い気がする」）
+            //   Windows は今までどおり（ウィンドウの大きさ＝画素の数）
+            if (OperatingSystem.IsMacOS()) Raylib.SetConfigFlags(ConfigFlags.HighDpiWindow);
             if (Platform.MobileHost.Active) Raylib.InitWindow(0, 0, "TakeTaiko");   // スマホは画面の大きさそのまま
             else Raylib.InitWindow(ConfigManager.Game.WindowWidth, ConfigManager.Game.WindowHeight, "TakeTaiko");
             if (!Raylib.IsWindowReady())
@@ -96,6 +99,8 @@ namespace TakeTaikoSimulator
             Screen.Init();
             Screen.ApplyWindowSettings(); // 解像度・フルスクリーン・垂直同期・目標FPSを反映
             Took("画面の準備");
+            if (OperatingSystem.IsMacOS())
+                Console.WriteLine($"[起動] ウィンドウ {Raylib.GetScreenWidth()}×{Raylib.GetScreenHeight()} / 実際の画素 {Raylib.GetRenderWidth()}×{Raylib.GetRenderHeight()}");
             FontManager.Init();
             Took("フォントの準備");
             AudioManager.Init();          // 音の準備(bass.dll が無くても落ちない)
