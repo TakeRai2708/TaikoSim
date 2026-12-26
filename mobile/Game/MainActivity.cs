@@ -43,6 +43,7 @@ public class MainActivity : TakeActivity
         MobileHost.ConfigLoaded = TouchDrum.FixConfig;
         MobileHost.BeforeUpdate = TouchDrum.Update;
         MobileHost.AfterCompose = TouchDrum.Draw;
+        Background = TakeTaikoSimulator.Audio.AudioManager.SetBackground;
         Program.Start();
     }
 

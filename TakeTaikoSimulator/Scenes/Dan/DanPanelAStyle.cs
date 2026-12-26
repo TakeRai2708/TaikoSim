@@ -63,7 +63,7 @@ namespace TakeTaikoSimulator.Scenes
             MenuSkin.Part(Context, new Rectangle(0, contextCell * 65f, 220f, 65f), new Rectangle(ContextX, ContextY + dy, 220f, 65f), Color.White);
             string need = $"{exam.For(song).Red} {(exam.IsLess ? "未満" : "以上")}";
             float needWidth = Measure(need, 40f).X;
-            OutlinedAt(need, NeedRight - needWidth, NeedCenterY + dy - 25f, 40f, new Color(24, 18, 16, 255), Color.White);
+            OutlinedAt(need, NeedRight - needWidth, NeedCenterY + dy - 25f, 40f, Color.White, new Color(24, 18, 16, 255));   // 白い字に黒い縁（12/26 たけらい）
 
             bool small = exam.PerSong;
             float fx = FrameX, fy = FrameY + dy;

@@ -59,7 +59,7 @@ public sealed class PlayerNameInput
         SmoothShapes.Border(Box, 12, 2f, Gui.AccentColor);
         Gui.ResetClip();
         TextField.Draw(input, Box, Inner, TextSize, true, click: opened);
-        FontManager.Draw(editing ? "Enter：変更をプレビュー　　Esc：キャンセル" : "Enter：作成　　Esc：データ選択へ", 520, 664, 26, Gui.SubTextColor);
+        FontManager.Draw(Platform.MobileHost.Hint(editing ? "Enter：変更をプレビュー　　Esc：キャンセル" : "Enter：作成　　Esc：データ選択へ"), 520, 664, 26, Gui.SubTextColor);
         if (Error.Length > 0) FontManager.Draw(Error, 520, 730, 26, UiTheme.P.Error);
     }
 }

@@ -160,7 +160,7 @@ namespace TakeTaikoSimulator.Platform
             while (Stopwatch.GetTimestamp() < nextFrame) Thread.SpinWait(20);
         }
 
-        private static float RefreshRate()
+        public static float RefreshRate()
         {
             DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
             return mode != null && mode->RefreshRate > 0 ? mode->RefreshRate : 60f;

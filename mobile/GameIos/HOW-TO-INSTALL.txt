@@ -1,0 +1,58 @@
+TakeTaiko（iPhone・iPad 版）の入れ方
+
+無料の「AltStore」を使います。パソコンと iPhone が同じ Wi-Fi にあれば、
+7日の期限を自動で延ばそうとしてくれます。
+
+■ いるもの
+・iPhone か iPad（iOS 16 以上）と、つなぐケーブル
+・パソコン（Windows か Mac）
+・Apple ID（無料でOK。気になる人は、これ用に新しく作ったものがおすすめ）
+・もらった TakeTaiko.ipa
+※ パスワードや確認コードは自分だけで入力して、だれにも教えない。
+
+■ 1. パソコンに AltServer を入れる
+公式の説明（リンクはここから）：https://faq.altstore.io
+［Windows］
+ 1. Microsoft Store から iTunes を入れる。
+ 2. AltServer をダウンロードして、zip を広げて Setup.exe を開く。
+ 3. スタートの検索で「AltServer」を探して「管理者として実行」。
+    ネットワークの許可を聞かれたら、プライベートネットワークを許可する。
+［Mac］
+ 1. AltServer をダウンロードして、「アプリケーション」に入れて開く。
+
+■ 2. iPhone に AltStore を入れる
+ 1. iPhone のロックを外してケーブルでつなぎ、「信頼」を押す。
+ 2. Wi-Fi でもつながるようにする。
+    Windows：iTunes に Apple ID でサインインして、「Wi-Fi 経由で同期」を ON。
+    Mac：Finder で iPhone を選んで、「Wi-Fi がオンになっているときに表示」を ON。
+ 3. AltServer のアイコン（Windows は右下、Mac は上のバー）
+    →「Install AltStore」→ 自分の iPhone → Apple ID を入れる。
+ 4. iPhone の 設定 → 一般 → VPNとデバイス管理 → 自分の Apple ID →「信頼」。
+ 5. iPhone の 設定 → プライバシーとセキュリティ → デベロッパモード を ON（再起動する）。
+
+■ 3. TakeTaiko を入れる
+ 1. TakeTaiko.ipa を iPhone に送って、「ファイル」アプリに保存する。
+ 2. AltStore を開いて「My Apps」→ 左上の「＋」→ TakeTaiko.ipa を選ぶ。
+    （このとき、パソコンの AltServer は起動しておく）
+ 3. 終わったら TakeTaiko を開く。
+
+■ 7日の期限
+・パソコンで AltServer を起動したままにして、iPhone を同じ Wi-Fi につないでおく。
+  パソコンを起動したら AltServer も開くようにしておくと楽。
+・AltStore の Settings で「Background Refresh」を ON にする。
+・自動の更新は、失敗することもある。
+  ときどき「My Apps」で残りの日数を見て、少なければ「Refresh All」を押す。
+・AltStore が開けなくなったら、消さずに、パソコンの AltServer からもう一度
+  「Install AltStore」をする。
+・TakeTaiko も AltStore も消さない（TakeTaiko を消すと、記録と曲も消える）。
+・無料の Apple ID で入れておけるのは、AltStore を入れて3つまで。
+
+■ 曲を入れる
+「ファイル」アプリ →「この iPhone 内」（iPad は「この iPad 内」）→ TakeTaiko に、
+曲の zip かフォルダを置いて、TakeTaiko を開き直す。スキンも同じ。
+
+■ まだできないこと
+・オンラインで遊ぶ
+
+■ うまく動かないとき
+「ファイル」アプリ → TakeTaiko の中の Logs を送ってね。

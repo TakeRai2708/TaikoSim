@@ -77,3 +77,18 @@
 - [Microsoft Learn — デバイス形式](https://learn.microsoft.com/windows/win32/coreaudio/device-formats) · [ループバック](https://learn.microsoft.com/windows/win32/coreaudio/loopback-recording)
 - [BASS — 初期化と無音デバイス](https://www.un4seen.com/doc/bass/BASS_Init.html)
 - [ITU-R BS.1770 — true peakの測定](https://www.itu.int/rec/R-REC-BS.1770/en)
+
+## Windows 以外の出口（12/26、PDCA-20261226-05）
+
+混ぜる部分（`PcmMixer`）・曲（`PcmSongStream`）・曲の時計（`SongClock`）は共通で、出口だけ OS ごとに持つ。
+
+| OS | クラス | 出し方 | 確かめた所 |
+| --- | --- | --- | --- |
+| Windows | `WasapiEngine` | WASAPI 共有。自分のスレッドで待って書く | 今までどおり |
+| Mac | `CoreAudioEngine` | 出力ユニット（いつもの出力先）。128フレームを頼む | この Mac で 2.67ms 周期・聞こえるまで 4.7ms |
+| iPhone・iPad | `CoreAudioEngine` | RemoteIO。先に `MobileHost.PrepareAudio` で AVAudioSession を用意する | シミュレーターだけ |
+| Android | `AAudioEngine` | AAudio の低遅延。2回分ためて、途切れたら1回分ずつ増やす | 偽の aaudio だけ。本物は未確認 |
+
+- `OutputEngine`：全部の共通部分。`CallbackEngine`：OS のスレッドが音を取りに来る出口（Mac・iPhone・iPad・Android）の共通部分
+- 曲の時計は、OS が教える「このブロックが鳴る時刻」（Core Audio）・「この時刻に鳴ったフレーム」（AAudio）から作る。`LatencyMs` も同じ値から出す
+- 遅れの数字は OS が教える値から計算したもの。録音して測ってはいない

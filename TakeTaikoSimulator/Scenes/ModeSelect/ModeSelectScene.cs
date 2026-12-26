@@ -64,6 +64,7 @@ namespace TakeTaikoSimulator.Scenes
         private readonly PlayerJoin join = new();
         public override bool IsWaitingKey => join.Naming;
         public override bool CanOpenSettings => !join.Naming && !join.Busy;
+        public override (string Text, KeyboardKey Key)[] TouchKeys => join.Active ? [] : [("データ選択", KeyboardKey.F5)];
         private int categoryChoice;
         private float popupAge;
 

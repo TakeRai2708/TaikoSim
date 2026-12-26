@@ -555,7 +555,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private void DrawFooter()
         {
-            string hint = age < FullyShownAt ? "ドン・Enter：演出を飛ばす" : Online != null ? "ドン・Enter・Esc：ルームへ戻る" : "ドン・Enter・Esc：段位選択へ";
+            string hint = Platform.MobileHost.Hint(age < FullyShownAt ? "ドン・Enter：演出を飛ばす" : Online != null ? "ドン・Enter・Esc：ルームへ戻る" : "ドン・Enter・Esc：段位選択へ");
             var measured = Measure(hint, 24);
             SmoothShapes.Rounded(new Rectangle(28, 1030, measured.X + 32, measured.Y + 14), 0.5f, 8, new Color(0, 0, 0, 150));
             Text(hint, 44, 1037, 24, new Color(220, 224, 236, 255));

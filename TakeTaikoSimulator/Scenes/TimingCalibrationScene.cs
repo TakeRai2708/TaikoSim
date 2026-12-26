@@ -222,7 +222,7 @@ public sealed class TimingCalibrationScene : Scene
     {
         int remaining = Math.Max(0, Beats - Math.Max(0, (int)Math.Floor((nowMs - LeadMs) / BeatMs)));
         Gui.DrawCentered(remaining.ToString(), new Rectangle(Center.X - 110, Center.Y - 40, 220, 80), 64, Gui.TextColor);
-        DrawLines($"叩いた回数：{usedBeats.Count}", "Esc：やめる");
+        DrawLines($"叩いた回数：{usedBeats.Count}", Platform.MobileHost.Hint("Esc：やめる"));
         DrawDots();
     }
 

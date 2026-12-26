@@ -111,7 +111,7 @@ public partial class PlayScene
                 selected ? Gui.OnAccentColor : Gui.TextColor);
         }
         Gui.DrawCentered(TrainingItemHelp((TrainingItem)trainingMenuCursor), new Rectangle(TrainingMenuPanel.X, 846, TrainingMenuPanel.Width, 54), 32, Gui.TextColor);
-        Gui.DrawCentered("← →：選ぶ　Enter：決定　Esc：とじる", new Rectangle(TrainingMenuPanel.X, 902, TrainingMenuPanel.Width, 40), 24, Gui.SubTextColor);
+        Gui.DrawCentered(Platform.MobileHost.Active ? "押す：決定　もどる：とじる" : "← →：選ぶ　Enter：決定　Esc：とじる", new Rectangle(TrainingMenuPanel.X, 902, TrainingMenuPanel.Width, 40), 24, Gui.SubTextColor);
     }
 
     // 縦書き。1文字ずつ下に並べる（「：」は横に向け、小さい字は右上に寄せる）。長いときは縮める

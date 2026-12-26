@@ -20,7 +20,9 @@ namespace TakeTaikoSimulator.UI
         public const string GraphicsBackend = "画面の描き方です。ふつうは OpenGL（初期値）を使ってください。DirectX 11 と Vulkan は ANGLE で変換して描きます。PC によってはキーが効かない・起動中に応答なしになることがあり、そのときは次の起動から自動で OpenGL にもどります。変えたら再起動すると反映されます。";
         public const string VSync = "画面のちらつきを防ぎます。かわりに少し遅延が増えることがあります。";
 
-        public const string TargetFps = "0 で無制限。垂直同期オンのときは、モニターのリフレッシュレート（Hz）に合わせます。";
+        public static readonly string TargetFps = OperatingSystem.IsMacOS()
+            ? "0 でおまかせ（モニターの速さに合わせて自動で決めます）。垂直同期オンのときは、モニターのリフレッシュレート（Hz）に合わせます。"
+            : "0 で無制限。垂直同期オンのときは、モニターのリフレッシュレート（Hz）に合わせます。";
 
         // ===== 折り返して描く =====
 

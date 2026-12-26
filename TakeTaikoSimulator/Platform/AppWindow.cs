@@ -108,6 +108,7 @@ namespace TakeTaikoSimulator
         public static int GetCurrentMonitor() => IsSdl ? 0 : Raylib.GetCurrentMonitor();
         public static int GetMonitorWidth(int monitor) => IsSdl ? SdlWindow.Monitor().W : Raylib.GetMonitorWidth(monitor);
         public static int GetMonitorHeight(int monitor) => IsSdl ? SdlWindow.Monitor().H : Raylib.GetMonitorHeight(monitor);
+        public static int GetMonitorRefreshRate(int monitor) => IsSdl ? (int)MathF.Round(SdlWindow.RefreshRate()) : Raylib.GetMonitorRefreshRate(monitor);
         public static Vector2 GetMonitorPosition(int monitor) => IsSdl ? new(SdlWindow.Monitor().X, SdlWindow.Monitor().Y) : Raylib.GetMonitorPosition(monitor);
 
         // ----- 時計 -----

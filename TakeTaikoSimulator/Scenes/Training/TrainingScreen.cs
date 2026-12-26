@@ -16,6 +16,16 @@ public partial class PlayScene
     private static readonly Color TrainingGold = new(255, 197, 78, 255);
     private static Rectangle TrainingButton(int i) => new(1490, 704 + i * 104, 406, 84);
 
+    // 操作の案内（携帯では、押すボタンにもなる）
+    private static readonly (SystemAction Action, string Text, bool PausedOnly)[] TrainingKeys =
+    {
+        (SystemAction.TrainingPreviousSection, "1区間もどる", true), (SystemAction.TrainingNextSection, "1区間すすむ", true),
+        (SystemAction.TrainingPreviousBar, "1小節もどる", true), (SystemAction.TrainingNextBar, "1小節すすむ", true),
+        (SystemAction.TrainingFaster, "曲をはやく", false), (SystemAction.TrainingSlower, "曲をおそく", false),
+        (SystemAction.TrainingAuto, "オートを切り替える", true), (SystemAction.TrainingBranch, "譜面分岐を切り替える", true),
+    };
+    private static Rectangle TrainingKeyRow(int i) => new(TrainingBarX + 28 + i % 2 * 462, 728 + i / 2 * 70, 445, 62);
+
     private void DrawTraining()
     {
         double logicalTime = nowMs;
@@ -131,7 +141,7 @@ public partial class PlayScene
         SmoothShapes.Border(bubble, 14, 2, Gui.SakuraColor);
         string start = TrainingKey(SystemAction.TrainingPause);
         string text = trainingNotice.Length > 0 ? trainingNotice
-            : trainingPaused ? $"小節を選んで、{start} でスタート" : "練習中（成績は保存されません）";
+            : trainingPaused ? $"小節を選んで、{TrainingStartName} でスタート" : "練習中（成績は保存されません）";
         TrainingText(text, bubble.X + 24, bubble.Y + 13, 27, Gui.TextColor, 900);
         string state = (trainingSection.Ready ? $"区間演奏 {(trainingSection.Enabled ? "オン" : "オフ")}（{trainingSection.Start + 1}〜{trainingSection.End + 1}）" : "")
             + (course!.HasBranch ? $"　分岐 {TrainingBranchName(trainingBranch)}" : "") + (autoPlay ? "　オート" : "");
@@ -141,23 +151,17 @@ public partial class PlayScene
         Rectangle panel = new(TrainingBarX, 704, 960, 356);
         SmoothShapes.Rectangle(panel, 20, Gui.PanelColor);
         SmoothShapes.Border(panel, 20, 2, Gui.BorderColor);
-        (SystemAction Action, string Text, bool PausedOnly)[] keys =
-        {
-            (SystemAction.TrainingPreviousSection, "1区間もどる", true), (SystemAction.TrainingNextSection, "1区間すすむ", true),
-            (SystemAction.TrainingPreviousBar, "1小節もどる", true), (SystemAction.TrainingNextBar, "1小節すすむ", true),
-            (SystemAction.TrainingFaster, "曲をはやく", false), (SystemAction.TrainingSlower, "曲をおそく", false),
-            (SystemAction.TrainingAuto, "オートを切り替える", true), (SystemAction.TrainingBranch, "譜面分岐を切り替える", true),
-        };
+        var keys = TrainingKeys;
         for (int i = 0; i < keys.Length; i++)
         {
-            float x = panel.X + 28 + i % 2 * 462, y = panel.Y + 24 + i / 2 * 70;
+            float x = TrainingKeyRow(i).X, y = TrainingKeyRow(i).Y;
             bool usable = (trainingPaused || !keys[i].PausedOnly) && (keys[i].Action != SystemAction.TrainingBranch || course.HasBranch);
             bool held = usable && !trainingMenuOpen && !trainingFlowOpen && TrainingHeld(keys[i].Action);
             Rectangle cap = new(x, y, 92, 54);
             SmoothShapes.Rectangle(cap, 10, held ? Gui.AccentColor : Gui.BoxColor);
             SmoothShapes.Border(cap, 10, 2, held ? Gui.SakuraColor : Gui.BorderColor);
             Color color = usable ? Gui.TextColor : Gui.MutedTextColor;
-            string key = TrainingKey(keys[i].Action);
+            string key = Platform.MobileHost.Active ? "押す" : TrainingKey(keys[i].Action);
             Gui.DrawCentered(key, cap, key.Length > 3 ? 20 : 30, held ? Gui.OnAccentColor : color);
             TrainingText(keys[i].Text, x + 110, y + 11, 28, held ? Gui.SakuraColor : color, 330);
         }
@@ -167,7 +171,7 @@ public partial class PlayScene
 
         (string Key, string Text)[] buttons =
         {
-            (start, trainingPaused ? "演奏する" : "止める"), (TrainingKey(SystemAction.TrainingMenu), "メニュー"), ("Esc", "長押しでおわる"),
+            (Platform.MobileHost.Active ? trainingPaused ? "▶" : "もどる" : start, trainingPaused ? "演奏する" : "止める"), (Platform.MobileHost.Active ? "≡" : TrainingKey(SystemAction.TrainingMenu), "メニュー"), (Platform.MobileHost.Active ? "もどる" : "Esc", "長押しでおわる"),
         };
         for (int i = 0; i < buttons.Length; i++)
         {

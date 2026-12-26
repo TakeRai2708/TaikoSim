@@ -369,7 +369,7 @@ namespace TakeTaikoSimulator.Scenes
                     string error = $"読めなかった曲：{SongList.ErrorCount}曲（選曲画面に赤い字で出ます）";
                     Vector2 em = FontManager.Measure(error, 30);
                     FontManager.Draw(error, Screen.Width / 2f - em.X / 2f, 850, 30, ErrorColor);
-                    FontManager.Draw("Enter：次へ", Left, 1000, 26, SubColor);
+                    if (!Platform.MobileHost.Active) FontManager.Draw("Enter：次へ", Left, 1000, 26, SubColor);
                 }
             });
 

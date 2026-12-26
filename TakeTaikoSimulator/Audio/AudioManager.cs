@@ -47,7 +47,7 @@ namespace TakeTaikoSimulator.Audio
             AudioOutputType.WasapiShared => "音声エンジン　BASS / WASAPI 共有",
             AudioOutputType.WasapiExclusive => "音声エンジン　BASS / WASAPI 排他",
             AudioOutputType.Asio => "音声エンジン　BASS / ASIO",
-            AudioOutputType.TakeAudioEngine => "音声エンジン　TakeAudio / WASAPI 共有",
+            AudioOutputType.TakeAudioEngine => $"音声エンジン　TakeAudio / {TakeAudioOutput.ApiName}",
             _ => "音声エンジン　BASS / 標準出力",
         };
 
@@ -135,7 +135,8 @@ namespace TakeTaikoSimulator.Audio
         {
             Generation++;
             SoundConfig sound = ConfigManager.Sound;
-            AppliedType = Platform.MobileHost.Active ? AudioOutputType.Bass : sound.OutputType;   // スマホで使えるのは BASS だけ
+            // スマホで使えるのは BASS と TakeAudioEngine だけ
+            AppliedType = Platform.MobileHost.Active && sound.OutputType != AudioOutputType.TakeAudioEngine ? AudioOutputType.Bass : sound.OutputType;
             AudioOutputType wanted = AppliedType;
             int bufferMs = GetBufferMs(sound, wanted);
 
@@ -149,8 +150,8 @@ namespace TakeTaikoSimulator.Audio
             Console.WriteLine($"[音] {GetTypeName(wanted)} が使えませんでした：{error}");
             CleanUp();
 
-            // ----- TakeAudioEngine がだめなら、まず WASAPI 共有（BASS）で -----
-            if (wanted == AudioOutputType.TakeAudioEngine)
+            // ----- TakeAudioEngine がだめなら、まず WASAPI 共有（BASS）で（Windows だけ） -----
+            if (wanted == AudioOutputType.TakeAudioEngine && OperatingSystem.IsWindows())
             {
                 string takeAudioError = error;
                 if (TryInit(AudioOutputType.WasapiShared, GetBufferMs(sound, AudioOutputType.WasapiShared), 0, out error))
@@ -202,8 +203,8 @@ namespace TakeTaikoSimulator.Audio
         private static bool TryInit(AudioOutputType type, int bufferMs, int asioDevice, out string error)
         {
             error = "";
-            // DirectSound・WASAPI・ASIO は Windows だけ。ほかの OS(macOS など)では BASS(その OS のふつうの出し方)にする
-            if (type != AudioOutputType.Bass && !OperatingSystem.IsWindows())
+            // DirectSound・WASAPI・ASIO は Windows だけ。ほかの OS(macOS など)では BASS(その OS のふつうの出し方)か TakeAudioEngine にする
+            if (type is not (AudioOutputType.Bass or AudioOutputType.TakeAudioEngine) && !OperatingSystem.IsWindows())
             {
                 error = "Windows だけの方式です";
                 return false;
@@ -432,7 +433,7 @@ namespace TakeTaikoSimulator.Audio
             return true;
         }
 
-        // TakeAudioEngine（TakeTaiko 独自の音声エンジン。WASAPI 共有へ直接出す）
+        // TakeAudioEngine（TakeTaiko 独自の音声エンジン。OS の音の出口へ直接出す）
         //   BASS は音源の読み込みと混ぜるだけ（音を出さない機器で準備する）。
         //   メニューの曲・効果音・打音は BASS のミキサー（デコード専用）に入れて、エンジンの音声スレッドが出力のたびに取り出す。
         //   演奏中の曲は Song.Load(forPlay) で TakeAudio の曲として流す（曲の時計で位置を出す）
@@ -576,6 +577,13 @@ namespace TakeTaikoSimulator.Audio
             bassEngineMs = 0;
             BassBufferMs = 0;
             IsAvailable = false;
+        }
+
+        // アプリが裏に回った・戻った（携帯だけ。画面のスレッドから呼ばれる）
+        public static void SetBackground(bool hidden)
+        {
+            if (hidden) { TakeAudioOutput.SetBackground(true); Bass.Pause(); }
+            else { Bass.Start(); TakeAudioOutput.SetBackground(false); }
         }
 
         // ===== 遅延 =====
