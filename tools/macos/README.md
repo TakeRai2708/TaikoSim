@@ -42,6 +42,7 @@ Mac（Hackintosh でもOK）で `TakeTaiko.app` を作る手順です。
 - 曲・設定・スキン・ログは **書類/TakeTaiko**（`~/Documents/TakeTaiko`）に作られる
 - 曲は `書類/TakeTaiko/Songs` に入れる
 - Simple スキンと音色は、最初の起動のときにアプリの中からコピーされる
+- 曲が手元に無いとき：`python3 tools/macos/make-test-song.py` で、音とキーを確かめる用の自作の曲（約36秒・かんたんとおに）ができる
 
 ## 5. Mac 版でできないこと（今のところ）
 
