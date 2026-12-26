@@ -1,0 +1,40 @@
+# iPhone・iPad 版と Mac 版が作れるかを、GitHub の Mac で確かめる（署名なし。動かす確認は、たけらいの Mac と iPad で）
+name: Apple
+on:
+  push:
+    branches: ['claude/mobile-**', 'claude/ios-**', 'claude/macos-**']
+    paths: ['mobile/**', 'TakeTaikoSimulator/**', 'tools/macos/**', 'tools/takeaudio/**', '.github/workflows/apple.yml']
+permissions:
+  contents: read
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    name: iPhone・iPad 版
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+        env: { DOTNET_INSTALL_DIR: '${{ github.workspace }}/work/dotnet-ios' }
+      - name: 作る（署名なし）
+        run: |
+          ls -d /Applications/Xcode*.app
+          for v in 26.6 26.5 26.4; do [ -d "/Applications/Xcode_$v.app" ] && { export XCODE="/Applications/Xcode_$v.app"; break; }; done
+          bash mobile/GameIos/build.sh unsigned
+  mac:
+    name: Mac 版
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: BASS（un4seen 公式。リポジトリには入れない）
+        run: |
+          for z in bass24 bassmix24; do curl -sSfL --retry 3 -o "/tmp/$z.zip" "https://www.un4seen.com/files/$z-osx.zip"; unzip -qo "/tmp/$z.zip" -d "/tmp/$z"; done
+          cp /tmp/bass24/libbass.dylib /tmp/bassmix24/libbassmix.dylib TakeTaikoSimulator/
+      - name: TakeTaiko.app を作る
+        run: ./tools/macos/build-app.sh

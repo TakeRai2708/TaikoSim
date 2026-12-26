@@ -4,7 +4,7 @@ name: Android
 on:
   workflow_dispatch:
   push:
-    branches: ['claude/android-**']
+    branches: ['claude/android-**', 'claude/mobile-**']
     paths: ['mobile/**', 'tools/phone/**', 'TakeTaikoSimulator/**', '.github/workflows/android.yml']
 permissions:
   contents: read
