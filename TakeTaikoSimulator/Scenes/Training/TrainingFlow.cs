@@ -89,7 +89,7 @@ public partial class PlayScene
         {
             int move = (TrainingPressed(KeyboardKey.Right) ? 1 : 0) - (TrainingPressed(KeyboardKey.Left) ? 1 : 0)
                 + ((TrainingPressed(KeyboardKey.Down) ? 1 : 0) - (TrainingPressed(KeyboardKey.Up) ? 1 : 0)) * FlowColumns;
-            float wheel = Raylib.GetMouseWheelMove();
+            float wheel = AppWindow.GetMouseWheelMove();
             if (wheel != 0) move -= Math.Sign(wheel) * FlowColumns;
             trainingFlowCursor = Math.Clamp(trainingFlowCursor + move, 0, count - 1);
             if (trainingFlowCursor != before) MenuSounds.Ka();
@@ -127,7 +127,7 @@ public partial class PlayScene
         if (KeyPresses.IsPressed(KeyboardKey.Delete) || KeyPresses.IsPressed(KeyboardKey.Backspace)) { trainingSection.Clear(); MenuSounds.Ka(); }
 
         bool decide = KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
-        bool right = Raylib.IsMouseButtonPressed(MouseButton.Right);
+        bool right = AppWindow.IsMouseButtonPressed(MouseButton.Right);
         for (int m = FirstFlowMeasure; m < count && FlowCell(m).Y < FlowBottom; m++)
         {
             if (FlowCell(m).Y < FlowTop - 1) continue;

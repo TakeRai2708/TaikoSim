@@ -1,25 +1,29 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Raylib_cs;
+using TakeTaikoSimulator;
 using TakeTaikoSimulator.Input;
 
 // Mac で、短く押したキーと、引っかかったときの連打が消えないかを確かめる（12/26）
-//   本物の raylib の窓を出して、自分のプロセスだけに NSEvent を流す（キーボードも、ほかのアプリへの許可もいらない）
+//   引数なしは raylib の窓、sdl を付けると SDL3 の窓で、同じことを確かめる（12/27）
+//   本物の窓を出して、自分のプロセスだけに NSEvent を流す（キーボードも、ほかのアプリへの許可もいらない）
 int failed = 0;
 void Check(bool ok, string name) { Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {name}"); if (!ok) failed++; }
 
 Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
-Raylib.InitWindow(320, 180, "mac-key-check");
-Raylib.SetTargetFPS(60);
+bool sdl = args.Contains("sdl");
+AppWindow.Init(sdl ? WindowSystemType.Sdl3 : WindowSystemType.Raylib, 320, 180, "mac-key-check");
+Check(AppWindow.IsSdl == sdl, $"{AppWindow.Name(AppWindow.Active)} の窓を作れる {AppWindow.FallbackReason}");
+AppWindow.SetTargetFPS(60);
 MacKeyCapture.Start();
 Check(MacKeyCapture.Active, "キーの時刻の受け取りを始められる");
 var capture = new WindowsKeyCapture();
 capture.CaptureEnabled = capture.Start();
 Check(capture.IsActive, "WindowsKeyCapture から使える");
 
-void Frame() { Raylib.BeginDrawing(); Raylib.EndDrawing(); }
-for (int i = 0; i < 30; i++) { if (i % 10 == 0) Raylib.SetWindowFocused(); Frame(); }
-Console.WriteLine($"窓が前にあるか：{Raylib.IsWindowFocused()}");
+void Frame() { AppWindow.BeginDrawing(); AppWindow.EndDrawing(); }
+for (int i = 0; i < 30; i++) { if (!sdl && i % 10 == 0) Raylib.SetWindowFocused(); Frame(); }
+Console.WriteLine($"窓が前にあるか：{AppWindow.IsWindowFocused()}");
 
 double Now() => (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
 const ushort F = 0x03, J = 0x26;
@@ -28,7 +32,7 @@ const ushort F = 0x03, J = 0x26;
 KeyPresses.BeginFrame(); capture.Reset();
 Ns.Key(true, Now() - 0.010, F); Ns.Key(false, Now() - 0.002, F);
 Frame(); KeyPresses.BeginFrame();
-Check(!Raylib.IsKeyPressed(KeyboardKey.F), "前の見かた（Raylib.IsKeyPressed）では消える");
+if (!sdl) Check(!Raylib.IsKeyPressed(KeyboardKey.F), "前の見かた（Raylib.IsKeyPressed）では消える");
 Check(KeyPresses.IsPressed(KeyboardKey.F), "短く押しても KeyPresses.IsPressed で分かる");
 Check(!KeyPresses.IsPressed(KeyboardKey.J), "押していないキーは false");
 Check(KeyPresses.Next() == (int)KeyboardKey.F && KeyPresses.Next() == 0 && KeyPresses.IsPressed(KeyboardKey.F), "取り出しても IsPressed は変わらない");
@@ -86,10 +90,10 @@ for (ushort code = 0; code < 128; code++)
     int got = KeyPresses.Next();
     if (got != (int)expected) { wrong++; Console.WriteLine($"  0x{code:X2}：{expected} のはずが {(KeyboardKey)got}"); }
 }
-Check(wrong == 0, $"キーの番号の表 {mapped} 個が raylib と同じ（ちがい {wrong}）");
+Check(wrong == 0, $"キーの番号の表 {mapped} 個が、受け取るキーと同じ（ちがい {wrong}）");
 
 capture.Dispose();
-Raylib.CloseWindow();
+AppWindow.CloseWindow();
 Console.WriteLine(failed == 0 ? "全部 PASS" : $"FAIL {failed} 件");
 return failed == 0 ? 0 : 1;
 

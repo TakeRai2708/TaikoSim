@@ -279,7 +279,7 @@ namespace TakeTaikoSimulator.Scenes
             int move = 0;
             if (InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPressed(KeyboardKey.Left)) move--;
             if (InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPressed(KeyboardKey.Right)) move++;
-            float wheel = Raylib.GetMouseWheelMove();
+            float wheel = AppWindow.GetMouseWheelMove();
             if (wheel > 0) move--;
             else if (wheel < 0) move++;
             if (move != 0) Move(move);
@@ -288,7 +288,7 @@ namespace TakeTaikoSimulator.Scenes
                 OpenConfirm();
         }
 
-        private static bool KeyPressed(KeyboardKey key) => KeyPresses.IsPressed(key) || Raylib.IsKeyPressedRepeat(key);
+        private static bool KeyPressed(KeyboardKey key) => KeyPresses.IsPressed(key) || AppWindow.IsKeyPressedRepeat(key);
 
         private void Move(int direction)
         {
@@ -463,7 +463,7 @@ namespace TakeTaikoSimulator.Scenes
                 {
                     DanSelectAStyle.DrawConfirm(confirmAge, confirmChoice, introTime);
                     // F1 の設定を開いている間は、後ろのボタンを押させない（12/25 まで、設定のクリックが突き抜けていた）
-                    if (!options.IsOpen && !Game.IsSettingsOpen && Raylib.IsMouseButtonPressed(MouseButton.Left))
+                    if (!options.IsOpen && !Game.IsSettingsOpen && AppWindow.IsMouseButtonPressed(MouseButton.Left))
                     {
                         int clicked = DanSelectAStyle.ButtonAt(Screen.GetMousePosition());
                         if (clicked >= 0) { confirmChoice = clicked; ChooseConfirm(clicked); }

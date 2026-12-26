@@ -58,9 +58,9 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Update(float dt)
         {
-            float wheel = Raylib.GetMouseWheelMove();
-            if (Raylib.IsKeyDown(KeyboardKey.Down)) wheel -= dt * 12f;
-            if (Raylib.IsKeyDown(KeyboardKey.Up)) wheel += dt * 12f;
+            float wheel = AppWindow.GetMouseWheelMove();
+            if (AppWindow.IsKeyDown(KeyboardKey.Down)) wheel -= dt * 12f;
+            if (AppWindow.IsKeyDown(KeyboardKey.Up)) wheel += dt * 12f;
             if (KeyPresses.IsPressed(KeyboardKey.PageDown)) wheel -= ViewHeight / 40f;
             if (KeyPresses.IsPressed(KeyboardKey.PageUp)) wheel += ViewHeight / 40f;
             if (KeyPresses.IsPressed(KeyboardKey.End)) wheel -= 9999f;

@@ -162,8 +162,8 @@ public partial class PlayScene
             Raylib.DrawTexturePro(tex, new Rectangle(0, 150 * i, tex.Width, 150), new Rectangle(x, y, tex.Width, 150), Vector2.Zero, 0f, tint);
             if (!open) continue;
             Rectangle hit = new Rectangle(588f, y + 25f, 744f, 100f);   // 押せる場所（オレンジの板の大きさ）
-            if (Gui.IsMouseOver(hit) && Raylib.GetMouseDelta() != Vector2.Zero && pauseCursor != i) pauseCursor = i;
-            if (Gui.IsMouseOver(hit) && Raylib.IsMouseButtonPressed(MouseButton.Left)) { ChoosePause(i); return true; }
+            if (Gui.IsMouseOver(hit) && AppWindow.GetMouseDelta() != Vector2.Zero && pauseCursor != i) pauseCursor = i;
+            if (Gui.IsMouseOver(hit) && AppWindow.IsMouseButtonPressed(MouseButton.Left)) { ChoosePause(i); return true; }
         }
         return true;
     }
@@ -196,7 +196,7 @@ public partial class PlayScene
         for (int i = 0; i < items.Length; i++)
         {
             Rectangle box = new Rectangle(panel.X + pad, panel.Y + pad + titleHeight + i * (itemHeight + gap), panel.Width - pad * 2f, itemHeight);
-            if (Gui.IsMouseOver(box) && Raylib.GetMouseDelta() != Vector2.Zero && pauseCursor != i) pauseCursor = i;
+            if (Gui.IsMouseOver(box) && AppWindow.GetMouseDelta() != Vector2.Zero && pauseCursor != i) pauseCursor = i;
             bool clicked = i == pauseCursor ? Gui.PrimaryButton(box, items[i]) : Gui.Button(box, items[i]);
             if (clicked) { ChoosePause(i); return; }
         }

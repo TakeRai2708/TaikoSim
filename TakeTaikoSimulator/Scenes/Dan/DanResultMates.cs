@@ -88,7 +88,7 @@ public sealed partial class DanResultScene
         int step = (InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPresses.IsPressed(KeyboardKey.Right) ? 1 : 0)
             - (InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPresses.IsPressed(KeyboardKey.Left) ? 1 : 0);
         if (step != 0) { ShowPlayer((viewing + step + count) % count); return true; }
-        if (!Raylib.IsMouseButtonPressed(MouseButton.Left)) return false;
+        if (!AppWindow.IsMouseButtonPressed(MouseButton.Left)) return false;
         for (int i = 0; i < count; i++)
             if (Raylib.CheckCollisionPointRec(Screen.GetMousePosition(), MateTab(i, count)))
             {

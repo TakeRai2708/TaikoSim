@@ -14,7 +14,7 @@ namespace TakeTaikoSimulator.UI;
 //   曲の検索（SongSelectScene）とフィードバック（複数行）は、描き方が違うので自前。操作は同じ
 internal static class TextField
 {
-    public static bool Hit(KeyboardKey key) => KeyPresses.IsPressed(key) || Raylib.IsKeyPressedRepeat(key);
+    public static bool Hit(KeyboardKey key) => KeyPresses.IsPressed(key) || AppWindow.IsKeyPressedRepeat(key);
     public static bool Enter => KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
 
     // 伏せる欄（合言葉）は、1文字を●1つにして見せる
@@ -41,8 +41,8 @@ internal static class TextField
     // Ctrl+V が押されたら、貼り付ける文字（押されていなければ null）。lines が false なら、改行は空白にする
     public static string? Pasted(bool lines = false)
     {
-        if (!Raylib.IsKeyDown(KeyboardKey.LeftControl) && !Raylib.IsKeyDown(KeyboardKey.RightControl) || !KeyPresses.IsPressed(KeyboardKey.V)) return null;
-        string text = (Raylib.GetClipboardText_() ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace('\t', ' ');
+        if (!AppWindow.IsKeyDown(KeyboardKey.LeftControl) && !AppWindow.IsKeyDown(KeyboardKey.RightControl) || !KeyPresses.IsPressed(KeyboardKey.V)) return null;
+        string text = AppWindow.GetClipboardText().Replace("\r\n", "\n").Replace('\r', '\n').Replace('\t', ' ');
         return lines ? text : text.Trim().Replace('\n', ' ');
     }
 
@@ -54,7 +54,7 @@ internal static class TextField
     public static bool Type(TextInputBuffer field, int max, Rectangle area, Rectangle inner, float size, bool hidden = false, bool ime = true, bool paste = true)
     {
         bool composing = WindowsIme.IsComposing;
-        for (int c; (c = Raylib.GetCharPressed()) > 0;)
+        for (int c; (c = AppWindow.GetCharPressed()) > 0;)
             if (!composing && Rune.IsValid(c) && !Rune.IsControl(new Rune(c))) field.Insert(char.ConvertFromUtf32(c), max);
         string result = WindowsIme.TakeResultText();
         field.Insert(result, max);
@@ -99,7 +99,7 @@ internal static class TextField
         Screen.EndScissorMode();
     }
 
-    public static bool CaretVisible => Raylib.GetTime() % 1 < 0.6;
+    public static bool CaretVisible => AppWindow.GetTime() % 1 < 0.6;
 
     public static void DrawComposition(string text, float x, float y, float size)
     {
@@ -111,7 +111,7 @@ internal static class TextField
     public static bool TypeNumber(TextInputBuffer field, ref bool selectAll, int digits, bool minus, bool point)
     {
         bool changed = false;
-        for (int c; (c = Raylib.GetCharPressed()) > 0;)
+        for (int c; (c = AppWindow.GetCharPressed()) > 0;)
         {
             bool digit = c is >= '0' and <= '9', dot = point && (c is '.' or ','), sign = minus && c == '-';
             if (!digit && !dot && !sign) continue;

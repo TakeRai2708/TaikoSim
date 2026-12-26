@@ -44,7 +44,7 @@ public partial class PlayScene
         if (decide) ChooseTrainingItem((TrainingItem)trainingMenuCursor);
     }
 
-    private static bool TrainingPressed(KeyboardKey key) => KeyPresses.IsPressed(key) || Raylib.IsKeyPressedRepeat(key);
+    private static bool TrainingPressed(KeyboardKey key) => KeyPresses.IsPressed(key) || AppWindow.IsKeyPressedRepeat(key);
 
     private void ChooseTrainingItem(TrainingItem item)
     {

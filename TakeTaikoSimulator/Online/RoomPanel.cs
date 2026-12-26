@@ -127,7 +127,7 @@ internal sealed partial class RoomPanel
             return () =>
             {
                 autos = [.. autos, new RoomAuto(no, level, -1, name)];
-                joinedAt.TryAdd(no, Raylib.GetTime());
+                joinedAt.TryAdd(no, AppWindow.GetTime());
                 done();
             };
         });
@@ -492,7 +492,7 @@ internal sealed partial class RoomPanel
         if (chatting) { chatting = false; return; }   // チャットを打っている間の Esc は、チャットを閉じるだけ
         if (Member)
         {
-            if (Open && !leaving) leaveHold.Begin(Raylib.GetTime(), byKey: true);
+            if (Open && !leaving) leaveHold.Begin(AppWindow.GetTime(), byKey: true);
             return;
         }
         if (Busy && page != Page.Home) return;

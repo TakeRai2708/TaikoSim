@@ -316,7 +316,8 @@ namespace TakeTaikoSimulator.Overlays
             if (beforeGame.VSync != draftGame.VSync || beforeGame.TargetFps != draftGame.TargetFps)
                 Screen.ApplyFrameSettings();
             // 描画方式は再起動しないと変わらない → 今動いている方式と違えば「再起動しますか？」を出す
-            bool backendChanged = beforeGame.GraphicsBackend != draftGame.GraphicsBackend && draftGame.GraphicsBackend != GraphicsBackend.Active;
+            bool backendChanged = beforeGame.GraphicsBackend != draftGame.GraphicsBackend && draftGame.GraphicsBackend != GraphicsBackend.Active
+                || beforeGame.WindowSystem != draftGame.WindowSystem && draftGame.WindowSystem != AppWindow.Active;
             if ((beforeSkin.SkinsFolder != draftSkin.SkinsFolder || beforeSkin.SkinName != draftSkin.SkinName) && !InPlay)
                 SkinManager.Reload();
 
@@ -348,11 +349,16 @@ namespace TakeTaikoSimulator.Overlays
             ScheduleApplyCheck(beforeGame, beforeSound, beforeSkin, windowChanged, outputChanged && !InPlay, skinChanged);
         }
 
+        // 再起動すると変わるもの（Windows は描画方式、Mac は窓とキー入力）
+        private static string RestartTarget => AppWindow.SdlAvailable
+            ? $"窓とキー入力（{AppWindow.Name(ConfigManager.Game.WindowSystem)}）"
+            : $"描画方式（{GraphicsBackend.Name(ConfigManager.Game.GraphicsBackend)}）";
+
         // 「再起動しますか？」の［あとで］・Esc
         private void RestartLater()
         {
             restartOpen = false;
-            ShowMessage($"{GraphicsBackend.Name(ConfigManager.Game.GraphicsBackend)} は次回の起動時に適用します", SuccessColor);
+            ShowMessage($"{RestartTarget} は次回の起動時に適用します", SuccessColor);
         }
 
         // 描画方式を変えたあとの「再起動しますか？」（11/22 たけらい）
@@ -380,7 +386,7 @@ namespace TakeTaikoSimulator.Overlays
             SmoothShapes.Border(box, 20, 1.5f, Gui.BorderColor);
 
             FontManager.Draw("再起動しますか？", box.X + 50, box.Y + 48, 38, Gui.TextColor);
-            FontManager.Draw($"描画方式（{GraphicsBackend.Name(ConfigManager.Game.GraphicsBackend)}）は、再起動すると切り替わります。",
+            FontManager.Draw($"{RestartTarget}は、再起動すると切り替わります。",
                 box.X + 50, box.Y + 118, 26, Gui.SubTextColor);
 
             Rectangle later = new Rectangle(box.X + 42, box.Y + 230, 365, 65);
@@ -1042,6 +1048,30 @@ namespace TakeTaikoSimulator.Overlays
                 if (GraphicsBackend.FallbackReason != null) NoteRow(GraphicsBackend.FallbackReason);
             }
 
+            // 窓とキー入力（12/27。今は Mac だけ。libSDL3.dylib が無ければ出さない）。描画方式と同じで、再起動で反映
+            if (AppWindow.SdlAvailable)
+            {
+                int newSystem = DropdownRow("windowSystem", "窓とキー入力", WindowSystemNames, (int)game.WindowSystem);
+                if (newSystem >= 0) game.WindowSystem = (WindowSystemType)newSystem;
+
+                Rectangle applySystem = new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 44);
+                if (game.WindowSystem != AppWindow.Active)
+                {
+                    if (Gui.PrimaryButton(applySystem, "窓とキー入力を適用"))
+                    {
+                        ConfigManager.Game.WindowSystem = game.WindowSystem;
+                        if (savedGame != null) savedGame.WindowSystem = game.WindowSystem;   // 全画面の［適用］で二重に聞かない
+                        ConfigManager.SaveAll();
+                        restartOpen = true;
+                        Gui.Reset();
+                    }
+                }
+                else Gui.DrawCentered($"{AppWindow.Name(AppWindow.Active)} で動いています", applySystem, 22, Gui.SubTextColor);
+                cursorY += 56;
+                HelpTip(SettingTexts.WindowSystem);
+                if (AppWindow.FallbackReason != null) NoteRow(AppWindow.FallbackReason);
+            }
+
             // 垂直同期
             bool vsync = CheckboxRow("垂直同期", game.VSync);
             if (vsync != game.VSync)
@@ -1575,6 +1605,7 @@ namespace TakeTaikoSimulator.Overlays
         }
 
         private static readonly GraphicsBackendType[] BackendTypes = { GraphicsBackendType.DirectX11, GraphicsBackendType.Vulkan, GraphicsBackendType.OpenGL };
+        private static readonly string[] WindowSystemNames = { AppWindow.Name(WindowSystemType.Raylib), AppWindow.Name(WindowSystemType.Sdl3) };
         private static readonly string[] BackendNames = { "DirectX 11", "Vulkan", "OpenGL" };
 
         // プルダウンの行
@@ -2292,7 +2323,7 @@ namespace TakeTaikoSimulator.Overlays
                 Rectangle track = new Rectangle(content.X + content.Width - 12, content.Y, 10, content.Height);
                 float thumbHeight = Math.Max(64f, track.Height * content.Height / contentHeight);
                 var mouse = Screen.GetMousePosition();
-                if (Raylib.IsMouseButtonPressed(MouseButton.Left) && Raylib.CheckCollisionPointRec(mouse, track))
+                if (AppWindow.IsMouseButtonPressed(MouseButton.Left) && Raylib.CheckCollisionPointRec(mouse, track))
                 {
                     float thumbY = track.Y + (track.Height - thumbHeight) * scroll / maxScroll;
                     scrollGrabOffset = mouse.Y >= thumbY && mouse.Y <= thumbY + thumbHeight
@@ -2300,17 +2331,17 @@ namespace TakeTaikoSimulator.Overlays
                     scrollDragging = true;
                 }
 
-                if (scrollDragging && Raylib.IsMouseButtonDown(MouseButton.Left))
+                if (scrollDragging && AppWindow.IsMouseButtonDown(MouseButton.Left))
                 {
                     float travel = track.Height - thumbHeight;
                     if (travel > 0f)
                         scroll = scrollTarget = Math.Clamp((mouse.Y - track.Y - scrollGrabOffset) / travel, 0f, 1f) * maxScroll;
                 }
             }
-            if (!Raylib.IsMouseButtonDown(MouseButton.Left)) scrollDragging = false;
+            if (!AppWindow.IsMouseButtonDown(MouseButton.Left)) scrollDragging = false;
 
             // マウスホイール(プルダウンが開いている間は無効)
-            float wheel = Raylib.GetMouseWheelMove();
+            float wheel = AppWindow.GetMouseWheelMove();
             if (!scrollDragging && !Gui.IsPopupOpen && wheel != 0 && Gui.IsMouseOver(content))
             {
                 scrollTarget -= wheel * 100f;
@@ -2321,7 +2352,7 @@ namespace TakeTaikoSimulator.Overlays
             scrollTarget = Math.Clamp(scrollTarget, 0f, maxScroll);
 
             // なめらかに動かす
-            if (!scrollDragging) scroll += (scrollTarget - scroll) * Math.Min(1f, Raylib.GetFrameTime() * 15f);
+            if (!scrollDragging) scroll += (scrollTarget - scroll) * Math.Min(1f, AppWindow.GetFrameTime() * 15f);
             if (Math.Abs(scrollTarget - scroll) < 0.5f) scroll = scrollTarget;
         }
 

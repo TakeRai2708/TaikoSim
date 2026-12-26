@@ -18,11 +18,11 @@ namespace TakeTaikoSimulator.Input
             pressed.Clear();
             next = 0;
             int key;
-            while ((key = Raylib.GetKeyPressed()) != 0) pressed.Add(key);
+            while ((key = AppWindow.GetKeyPressed()) != 0) pressed.Add(key);
         }
 
         /// <summary>このフレームに押されたか（Raylib.IsKeyPressed の代わり。短く押したものも数える）</summary>
-        public static bool IsPressed(KeyboardKey key) => Raylib.IsKeyPressed(key) || key != KeyboardKey.Null && pressed.Contains((int)key);
+        public static bool IsPressed(KeyboardKey key) => AppWindow.IsKeyPressed(key) || key != KeyboardKey.Null && pressed.Contains((int)key);
 
         /// <summary>押された順に1つずつ取り出す。無ければ 0（Raylib.GetKeyPressed の代わり）。取り出しても IsPressed は変わらない</summary>
         public static int Next() => next < pressed.Count ? pressed[next++] : 0;

@@ -68,13 +68,13 @@ namespace TakeTaikoSimulator.Overlays
             GameConfig game = ConfigManager.Game;
             if (game.Fullscreen)
             {
-                if (Raylib.IsWindowFullscreen()) return null;
+                if (AppWindow.IsWindowFullscreen()) return null;
                 return new ApplyProblem("全画面", "全画面にできませんでした（ウィンドウのままです）", () => RevertWindow(old));
             }
-            int monitor = Raylib.GetCurrentMonitor();
+            int monitor = AppWindow.GetCurrentMonitor();
             // モニターと同じ大きさ以上は、わざとモニターにぴったり重ねている（Screen.ApplyWindowMode）。失敗ではない
-            if (game.WindowWidth >= Raylib.GetMonitorWidth(monitor) && game.WindowHeight >= Raylib.GetMonitorHeight(monitor)) return null;
-            int width = Raylib.GetScreenWidth(), height = Raylib.GetScreenHeight();
+            if (game.WindowWidth >= AppWindow.GetMonitorWidth(monitor) && game.WindowHeight >= AppWindow.GetMonitorHeight(monitor)) return null;
+            int width = AppWindow.GetScreenWidth(), height = AppWindow.GetScreenHeight();
             if (width == game.WindowWidth && height == game.WindowHeight) return null;
             return new ApplyProblem("ウィンドウの大きさ",
                 $"{game.WindowWidth}×{game.WindowHeight} → {width}×{height}（画面に入りきらないため）", () => RevertWindow(old));
@@ -162,8 +162,10 @@ namespace TakeTaikoSimulator.Overlays
                     lines.Add($"全画面：{OnOff(savedGame.Fullscreen)} → {OnOff(draftGame.Fullscreen)}");
                 if (draftGame.GraphicsBackend != savedGame.GraphicsBackend)
                     lines.Add($"描画方式：{GraphicsBackend.Name(savedGame.GraphicsBackend)} → {GraphicsBackend.Name(draftGame.GraphicsBackend)}");
+                if (draftGame.WindowSystem != savedGame.WindowSystem)
+                    lines.Add($"窓とキー入力：{AppWindow.Name(savedGame.WindowSystem)} → {AppWindow.Name(draftGame.WindowSystem)}");
                 int game = CountDiffs(JsonSerializer.SerializeToNode(savedGame, AppJsonContext.Default.GameConfig),
-                    JsonSerializer.SerializeToNode(draftGame, AppJsonContext.Default.GameConfig), "WindowWidth", "WindowHeight", "Fullscreen", "GraphicsBackend");
+                    JsonSerializer.SerializeToNode(draftGame, AppJsonContext.Default.GameConfig), "WindowWidth", "WindowHeight", "Fullscreen", "GraphicsBackend", "WindowSystem");
                 if (game > 0) lines.Add($"画面・演奏などの設定（{game}か所）");
 
                 if (draftSound.OutputType != savedSound.OutputType)

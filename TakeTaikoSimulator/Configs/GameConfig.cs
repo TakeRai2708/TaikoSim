@@ -88,6 +88,9 @@ namespace TakeTaikoSimulator.Configs
         //   そのあとに設定で DirectX 11 / Vulkan を選んだら、そのまま使う
         public bool GraphicsOpenGLMigrated { get; set; } = false;
 
+        // 窓とキー入力を、raylib と SDL3 のどちらで動かすか（12/27。変えたら再起動。AppWindow.cs）。今は Mac だけで選べる
+        public WindowSystemType WindowSystem { get; set; } = WindowSystemType.Raylib;
+
         // 垂直同期
         public bool VSync { get; set; } = false;
 
@@ -202,6 +205,7 @@ namespace TakeTaikoSimulator.Configs
             Fast.Fix();
             SongsFolder ??= "";
             if (!Enum.IsDefined(RecordGroup)) RecordGroup = RecordGroup.OniAndUra;
+            if (!Enum.IsDefined(WindowSystem)) WindowSystem = WindowSystemType.Raylib;
             if (!Enum.IsDefined(GraphicsBackend)) GraphicsBackend = Graphics.GraphicsBackendType.OpenGL;
             if (!float.IsFinite(HiSpeed) || HiSpeed < 0f) HiSpeed = 0f;
             HiSpeed = Math.Min(HiSpeed, 100f);

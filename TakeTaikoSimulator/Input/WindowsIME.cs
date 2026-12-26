@@ -73,7 +73,7 @@ namespace TakeTaikoSimulator.Input
         private static uint candidateIndex;
 
         // ウィンドウがモニターを丸ごとおおっているか(本物のフルスクリーンと、モニターと同じ大きさの枠なし)
-        private static bool CoversMonitor => Raylib.IsWindowFullscreen() || Raylib.IsWindowState(ConfigFlags.UndecoratedWindow);
+        private static bool CoversMonitor => AppWindow.IsWindowFullscreen() || AppWindow.IsWindowState(ConfigFlags.UndecoratedWindow);
 
         // IME の係が動いているか(Windows 以外や、準備に失敗したときは false)
         public static bool IsActive => originalProc != 0;
@@ -86,6 +86,12 @@ namespace TakeTaikoSimulator.Input
         // ウィンドウを作った後に1回呼ぶ。失敗してもゲームは今まで通り動く(IME の文字が左上に出るだけ)
         public static void Init()
         {
+            if (AppWindow.IsSdl)
+            {
+                // SDL3：変換中の文字と確定した文字を、SDL3 からもらう（Mac の raylib では、変換中の文字が見えなかった）
+                Platform.SdlWindow.CompositionChanged = (text, cursor) => (CompositionText, CompositionCursor, IsComposing) = (text, cursor, text.Length > 0);
+                Platform.SdlWindow.CompositionCommitted = AddText;
+            }
             if (!OperatingSystem.IsWindows() || IsActive) return;
             try
             {
@@ -149,6 +155,7 @@ namespace TakeTaikoSimulator.Input
             if (!IsActive)
             {
                 TouchWanted = requested;
+                if (AppWindow.IsSdl && !requested) resultText = "";   // 欄から出たあとに残った文字を、次の欄に入れない
                 requested = false;
                 return;
             }
@@ -173,6 +180,11 @@ namespace TakeTaikoSimulator.Input
         /// <summary>変換の途中なら、今の形で確定して、その文字を返す（途中でボタンを押したときに消えないように。12/22）</summary>
         public static string Commit()
         {
+            if (AppWindow.IsSdl && IsComposing)
+            {
+                resultText += CompositionText;
+                Platform.SdlWindow.CancelComposition();
+            }
             if (IsActive && IsComposing)
             {
                 nint himc = ImmGetContext(windowHandle);

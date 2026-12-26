@@ -83,7 +83,7 @@ namespace TakeTaikoSimulator.Input
                 {
                     if (downThisFrame[vk] && !upThisFrame[vk]) { expected = true; break; }
                 }
-                if (expected && Raylib.IsWindowFocused())
+                if (expected && AppWindow.IsWindowFocused())
                 {
                     if (RaylibSeesAnyTextKey())
                     {
@@ -142,7 +142,7 @@ namespace TakeTaikoSimulator.Input
         {
             for (int key = 39; key <= 96; key++)   // 39 = KEY_APOSTROPHE 〜 96 = KEY_GRAVE（無い番号は raylib が false を返す）
             {
-                if (Raylib.IsKeyDown((KeyboardKey)key)) return true;
+                if (AppWindow.IsKeyDown((KeyboardKey)key)) return true;
             }
             return false;
         }

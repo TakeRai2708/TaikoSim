@@ -123,6 +123,10 @@
 		<None Include="libbass.dylib" Condition="Exists('libbass.dylib')">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
+		<!-- 窓とキー入力の SDL3（zlib ライセンス）。tools/macos/get-sdl3.sh で用意する。無ければ raylib だけで動く -->
+		<None Include="libSDL3.dylib" Condition="Exists('libSDL3.dylib')">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
 		<None Include="libbassmix.dylib" Condition="Exists('libbassmix.dylib')">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>

@@ -380,3 +380,4 @@ work/
 # macOS 用の BASS（各自でダウンロードして置く）
 TakeTaikoSimulator/libbass.dylib
 TakeTaikoSimulator/libbassmix.dylib
+TakeTaikoSimulator/libSDL3.dylib

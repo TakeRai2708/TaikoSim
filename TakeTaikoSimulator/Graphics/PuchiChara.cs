@@ -84,7 +84,7 @@ public static class PuchiChara
             layout = ReadLayout(art, scene, side);
             art.Layouts[(scene, side)] = layout;
         }
-        double time = beat ?? Raylib.GetTime();
+        double time = beat ?? AppWindow.GetTime();
         if (!double.IsFinite(time)) time = 0;
         double phase = time - Math.Floor(time);
         int Frame(int count)

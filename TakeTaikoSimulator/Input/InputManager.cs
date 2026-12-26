@@ -82,9 +82,9 @@ namespace TakeTaikoSimulator.Input
                 previousHoldKey = key;
             }
             bool esc = KeyPresses.IsPressed(KeyConfig.BackKey);
-            EscapeAction action = escape.Update(enabled, Raylib.IsWindowFocused(),
-                enabled && KeyPresses.IsPressed(key), enabled && Raylib.IsKeyDown(key),
-                Raylib.GetTime(), (options?.HoldTenths ?? 30) / 10.0);
+            EscapeAction action = escape.Update(enabled, AppWindow.IsWindowFocused(),
+                enabled && KeyPresses.IsPressed(key), enabled && AppWindow.IsKeyDown(key),
+                AppWindow.GetTime(), (options?.HoldTenths ?? 30) / 10.0);
             back = enabled && key == KeyConfig.BackKey ? action == EscapeAction.Back : esc;
             return action == EscapeAction.Quit;
         }

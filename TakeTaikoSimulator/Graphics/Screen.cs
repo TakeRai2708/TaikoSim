@@ -51,12 +51,12 @@ namespace TakeTaikoSimulator.Graphics
         // 描画座標は従来の1920×1080。切り取りだけを実際の描画先の画素へ変換する。
         public static void BeginScissorMode(int x, int y, int width, int height)
         {
-            if (!IsDrawingCanvas) { Raylib.BeginScissorMode(x, y, width, height); return; }
+            if (!IsDrawingCanvas) { AppWindow.BeginScissorMode(x, y, width, height); return; }
             int left = (int)MathF.Floor(canvasX + x * canvasScale), top = (int)MathF.Floor(canvasY + y * canvasScale);
             int right = (int)MathF.Ceiling(canvasX + (x + width) * canvasScale), bottom = (int)MathF.Ceiling(canvasY + (y + height) * canvasScale);
-            Raylib.BeginScissorMode(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+            AppWindow.BeginScissorMode(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
         }
-        public static void EndScissorMode() => Raylib.EndScissorMode();
+        public static void EndScissorMode() => AppWindow.EndScissorMode();
 
         // Android の設定画面を大きく出す：左上を動かさずに z 倍で描く。その間はマウスの位置も z 倍の座標で返す
         private static float uiZoom = 1f;
@@ -70,10 +70,10 @@ namespace TakeTaikoSimulator.Graphics
         public static void EndZoom() { if (uiZoom != 1f) SetZoom(1f); }
         private static void SetZoom(float z)
         {
-            Raylib.EndMode2D();
+            AppWindow.EndMode2D();
             canvasScale *= z / uiZoom;
             uiZoom = z;
-            Raylib.BeginMode2D(new Camera2D { Offset = new(canvasX, canvasY), Target = Vector2.Zero, Rotation = 0, Zoom = canvasScale });
+            AppWindow.BeginMode2D(new Camera2D { Offset = new(canvasX, canvasY), Target = Vector2.Zero, Rotation = 0, Zoom = canvasScale });
         }
 
         // スクロールする所で、上下にはみ出して見えない図形と文字を描かない（1つ描くごとに GPU へ送るので、見えない分も重い。12/25 S25 Ultra の設定が 22 FPS）
@@ -94,7 +94,7 @@ namespace TakeTaikoSimulator.Graphics
         // 準備(ウィンドウを作った後に呼ぶ)
         public static void Init()
         {
-            PrepareCanvas(Raylib.GetRenderWidth(), Raylib.GetRenderHeight());
+            PrepareCanvas(AppWindow.GetRenderWidth(), AppWindow.GetRenderHeight());
             SmoothShapes.Preload(); // 設定を開いた瞬間にシェーダーを準備して止まらないようにする
         }
 
@@ -107,20 +107,20 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // ここから先の描画はキャンバスに描かれる
-        public static void BeginCanvas() => BeginCanvas(Raylib.GetRenderWidth(), Raylib.GetRenderHeight());
+        public static void BeginCanvas() => BeginCanvas(AppWindow.GetRenderWidth(), AppWindow.GetRenderHeight());
 
         internal static void BeginCanvas(int width, int height)
         {
             PrepareCanvas(width, height);
-            Raylib.BeginTextureMode(canvas);
-            Raylib.BeginMode2D(new Camera2D { Offset = new(canvasX, canvasY), Target = Vector2.Zero, Rotation = 0, Zoom = canvasScale });
+            AppWindow.BeginTextureMode(canvas);
+            AppWindow.BeginMode2D(new Camera2D { Offset = new(canvasX, canvasY), Target = Vector2.Zero, Rotation = 0, Zoom = canvasScale });
             IsDrawingCanvas = true;
         }
 
         // キャンバスへの描画を終わる
         public static void EndCanvas()
         {
-            Raylib.EndMode2D();
+            AppWindow.EndMode2D();
             IsDrawingCanvas = false;
             // ClearBackgroundを使う画面でも、16:9の外は黒帯にする。
             int left = (int)MathF.Floor(canvasX), top = (int)MathF.Floor(canvasY);
@@ -136,7 +136,7 @@ namespace TakeTaikoSimulator.Graphics
                 int bottom = (int)MathF.Ceiling(canvasY + Height * canvasScale);
                 Raylib.DrawRectangle(0, bottom, canvas.Texture.Width, canvas.Texture.Height - bottom, Color.Black);
             }
-            Raylib.EndTextureMode();
+            AppWindow.EndTextureMode();
         }
 
         // キャンバスをウィンドウに表示する(縦横比が合わないときは黒帯)
@@ -144,7 +144,7 @@ namespace TakeTaikoSimulator.Graphics
         {
             // RenderTexture は上下が逆さまに保存されているので、高さをマイナスにして反転する
             Rectangle source = new Rectangle(0, 0, canvas.Texture.Width, -canvas.Texture.Height);
-            Rectangle dest = new Rectangle(0, 0, Raylib.GetScreenWidth(), Raylib.GetScreenHeight());
+            Rectangle dest = new Rectangle(0, 0, AppWindow.GetScreenWidth(), AppWindow.GetScreenHeight());
             if (downscaled)
             {
                 // 1920×1080 のキャンバスを、縦横比を保って真ん中に縮めて出す(まわりの黒帯は Game が先に塗っている)
@@ -168,12 +168,12 @@ namespace TakeTaikoSimulator.Graphics
         // マウスの位置をキャンバスの座標(1920×1080)に変換して返す
         public static Vector2 GetMousePosition()
         {
-            Vector2 mouse = Raylib.GetMousePosition();
+            Vector2 mouse = AppWindow.GetMousePosition();
             // Mac のフルスクリーン：raylib の画面の大きさは画素の数、マウスは Mac の座標（Retina だと半分）なので、そろえる
-            if (OperatingSystem.IsMacOS() && Raylib.IsWindowFullscreen())
+            if (OperatingSystem.IsMacOS() && !AppWindow.IsSdl && AppWindow.IsWindowFullscreen())
             {
-                int points = Raylib.GetMonitorWidth(Raylib.GetCurrentMonitor());
-                if (points > 0) mouse *= Raylib.GetScreenWidth() / (float)points;
+                int points = AppWindow.GetMonitorWidth(AppWindow.GetCurrentMonitor());
+                if (points > 0) mouse *= AppWindow.GetScreenWidth() / (float)points;
             }
             GetViewport(out float x, out float y, out float scale);
             scale *= uiZoom;
@@ -214,20 +214,20 @@ namespace TakeTaikoSimulator.Graphics
             Diagnostics.DebugLog.Event("画面の設定", $"ウィンドウ {game.WindowWidth}×{game.WindowHeight}　フルスクリーン {game.Fullscreen}");
 
             // 1. いったん普通の枠ありウィンドウに戻す（前のバージョンの枠なし・Raylib のボーダーレスも外す）
-            if (Raylib.IsWindowFullscreen()) Raylib.ToggleFullscreen();
-            if (Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode)) Raylib.ToggleBorderlessWindowed();
-            if (Raylib.IsWindowState(ConfigFlags.UndecoratedWindow)) Raylib.ClearWindowState(ConfigFlags.UndecoratedWindow);
+            if (AppWindow.IsWindowFullscreen()) AppWindow.ToggleFullscreen();
+            if (AppWindow.IsWindowState(ConfigFlags.BorderlessWindowMode)) Raylib.ToggleBorderlessWindowed();
+            if (AppWindow.IsWindowState(ConfigFlags.UndecoratedWindow)) AppWindow.ClearWindowState(ConfigFlags.UndecoratedWindow);
 
-            int monitor = Raylib.GetCurrentMonitor();
-            int monitorWidth = Raylib.GetMonitorWidth(monitor), monitorHeight = Raylib.GetMonitorHeight(monitor);
+            int monitor = AppWindow.GetCurrentMonitor();
+            int monitorWidth = AppWindow.GetMonitorWidth(monitor), monitorHeight = AppWindow.GetMonitorHeight(monitor);
 
             if (game.Fullscreen)
             {
                 // 2. 本物のフルスクリーン。解像度はモニターのまま（切り替えない）
                 //    モニターの解像度を切り替えるのは、落ちたり画面が真っ暗のまま戻らなかったりしやすいので、やらない。
                 //    1920×1080 のキャンバスを、モニターの大きさに合わせて表示する（DrawToWindow）
-                Raylib.SetWindowSize(monitorWidth, monitorHeight);
-                Raylib.ToggleFullscreen();
+                AppWindow.SetWindowSize(monitorWidth, monitorHeight);
+                AppWindow.ToggleFullscreen();
                 return;
             }
 
@@ -240,10 +240,10 @@ namespace TakeTaikoSimulator.Graphics
             //      それが起きるのはこの大きさのときだけ。困ったらウィンドウを小さくすればいい
             if (width >= monitorWidth && height >= monitorHeight)
             {
-                Raylib.SetWindowState(ConfigFlags.UndecoratedWindow);
-                Raylib.SetWindowSize(monitorWidth, monitorHeight);
-                System.Numerics.Vector2 origin = Raylib.GetMonitorPosition(monitor);
-                Raylib.SetWindowPosition((int)origin.X, (int)origin.Y);
+                AppWindow.SetWindowState(ConfigFlags.UndecoratedWindow);
+                AppWindow.SetWindowSize(monitorWidth, monitorHeight);
+                System.Numerics.Vector2 origin = AppWindow.GetMonitorPosition(monitor);
+                AppWindow.SetWindowPosition((int)origin.X, (int)origin.Y);
                 return;
             }
 
@@ -256,20 +256,20 @@ namespace TakeTaikoSimulator.Graphics
                 width = Math.Max(640, (int)(width * fit));
                 height = Math.Max(360, (int)(height * fit));
             }
-            Raylib.SetWindowSize(width, height);
+            AppWindow.SetWindowSize(width, height);
             CenterWindow();
         }
 
         // 垂直同期と目標フレームレートを反映する
         public static void ApplyFrameSettings()
         {
-            if (Platform.MobileHost.Active) { Raylib.SetTargetFPS(0); return; }   // スマホは画面の速さ（120Hz など）に合わせて待つ
+            if (Platform.MobileHost.Active) { AppWindow.SetTargetFPS(0); return; }   // スマホは画面の速さ（120Hz など）に合わせて待つ
             GameConfig game = ConfigManager.Game;
 
-            if (game.VSync) Raylib.SetWindowState(ConfigFlags.VSyncHint);
-            else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
+            if (game.VSync) AppWindow.SetWindowState(ConfigFlags.VSyncHint);
+            else AppWindow.ClearWindowState(ConfigFlags.VSyncHint);
 
-            Raylib.SetTargetFPS(game.TargetFps); // 0 は無制限
+            AppWindow.SetTargetFPS(game.TargetFps); // 0 は無制限
         }
 
         // スクリーンショットを予約する
@@ -302,15 +302,15 @@ namespace TakeTaikoSimulator.Graphics
         // ウィンドウを画面の真ん中に移動する
         public static void CenterWindow()
         {
-            int monitor = Raylib.GetCurrentMonitor();
-            int monitorWidth = Raylib.GetMonitorWidth(monitor);
-            int monitorHeight = Raylib.GetMonitorHeight(monitor);
+            int monitor = AppWindow.GetCurrentMonitor();
+            int monitorWidth = AppWindow.GetMonitorWidth(monitor);
+            int monitorHeight = AppWindow.GetMonitorHeight(monitor);
 
             // 絵の部分(タイトルバーを除く)の左上を決める。モニターが2枚以上でも、今のモニターの中に置く
-            System.Numerics.Vector2 origin = Raylib.GetMonitorPosition(monitor);
-            int x = (int)origin.X + Math.Max(0, (monitorWidth - Raylib.GetScreenWidth()) / 2);
-            int y = (int)origin.Y + Math.Max(0, (monitorHeight - Raylib.GetScreenHeight()) / 2);
-            Raylib.SetWindowPosition(x, y);
+            System.Numerics.Vector2 origin = AppWindow.GetMonitorPosition(monitor);
+            int x = (int)origin.X + Math.Max(0, (monitorWidth - AppWindow.GetScreenWidth()) / 2);
+            int y = (int)origin.Y + Math.Max(0, (monitorHeight - AppWindow.GetScreenHeight()) / 2);
+            AppWindow.SetWindowPosition(x, y);
         }
 
         // キャンバスの座標(1920×1080)を、ウィンドウの中の座標に変換して返す(GetMousePosition の逆)
@@ -325,8 +325,8 @@ namespace TakeTaikoSimulator.Graphics
         // キャンバスをウィンドウのどこに、何倍で表示するか計算する
         private static void GetViewport(out float x, out float y, out float scale)
         {
-            float windowWidth = Raylib.GetScreenWidth();
-            float windowHeight = Raylib.GetScreenHeight();
+            float windowWidth = AppWindow.GetScreenWidth();
+            float windowHeight = AppWindow.GetScreenHeight();
 
             // 縦と横で、はみ出さない方の倍率を使う
             scale = Math.Min(windowWidth / Width, windowHeight / Height);

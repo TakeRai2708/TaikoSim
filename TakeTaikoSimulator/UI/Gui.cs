@@ -210,7 +210,7 @@ namespace TakeTaikoSimulator.UI
         public static void BeginFrame()
         {
             frameNo++;
-            frameDt = Math.Min(Raylib.GetFrameTime(), 1f / 30f);
+            frameDt = Math.Min(AppWindow.GetFrameTime(), 1f / 30f);
             // 1秒(60フレーム)使われなかった動きは捨てる
             if (frameNo % 120 == 0)
             {
@@ -219,17 +219,17 @@ namespace TakeTaikoSimulator.UI
                 foreach (string key in staleAnims) anims.Remove(key);
             }
             mouse = Screen.GetMousePosition();
-            mousePressed = mouseInputEnabled && Raylib.IsMouseButtonPressed(MouseButton.Left);
-            mouseDown = mouseInputEnabled && Raylib.IsMouseButtonDown(MouseButton.Left);
+            mousePressed = mouseInputEnabled && AppWindow.IsMouseButtonPressed(MouseButton.Left);
+            mouseDown = mouseInputEnabled && AppWindow.IsMouseButtonDown(MouseButton.Left);
             clip = FullScreen();   // 前の画面・前のフレームのクリック範囲を引き継がない（しぼる画面は、このあとに SetClip する。12/25）
             blocked = popupId != null;
             popupJustOpened = false;
-            caretTimer += Raylib.GetFrameTime();
+            caretTimer += AppWindow.GetFrameTime();
 
             // マウスを離したらドラッグ終了
             //   本当にボタンを離したときだけ見る(mouseDown は「マウスを受け付けない」間 false になる。
             //   F1 の設定の後ろで選曲画面なども BeginFrame を呼ぶので、mouseDown で見るとドラッグが毎フレーム切れていた)
-            if (!Raylib.IsMouseButtonDown(MouseButton.Left)) draggingId = null;
+            if (!AppWindow.IsMouseButtonDown(MouseButton.Left)) draggingId = null;
         }
 
         // 途中で倍率を変えたとき（Screen.BeginZoom）に、マウスの位置を読み直す
@@ -367,11 +367,11 @@ namespace TakeTaikoSimulator.UI
             // ----- ←→キーで動かす(数値入力中とプルダウン表示中は無効) -----
             if (focused && editingId != id && !blocked)
             {
-                bool shift = Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift);
+                bool shift = AppWindow.IsKeyDown(KeyboardKey.LeftShift) || AppWindow.IsKeyDown(KeyboardKey.RightShift);
                 int step = shift ? 10 : 1;
 
-                if (KeyPresses.IsPressed(KeyboardKey.Right) || Raylib.IsKeyPressedRepeat(KeyboardKey.Right)) value += step;
-                if (KeyPresses.IsPressed(KeyboardKey.Left) || Raylib.IsKeyPressedRepeat(KeyboardKey.Left)) value -= step;
+                if (KeyPresses.IsPressed(KeyboardKey.Right) || AppWindow.IsKeyPressedRepeat(KeyboardKey.Right)) value += step;
+                if (KeyPresses.IsPressed(KeyboardKey.Left) || AppWindow.IsKeyPressedRepeat(KeyboardKey.Left)) value -= step;
 
                 value = Math.Clamp(value, min, max);
             }
@@ -609,7 +609,7 @@ namespace TakeTaikoSimulator.UI
             SmoothShapes.Border(list, ControlRadius, 1.5f, BorderColor);
 
             if (Raylib.CheckCollisionPointRec(mouse, list))
-                popupFirst = Math.Clamp(popupFirst - Math.Sign(Raylib.GetMouseWheelMove()), 0, Math.Max(0, popupOptions.Length - popupRows));
+                popupFirst = Math.Clamp(popupFirst - Math.Sign(AppWindow.GetMouseWheelMove()), 0, Math.Max(0, popupOptions.Length - popupRows));
             for (int row = 0; row < popupRows; row++)
             {
                 int i = popupFirst + row;
