@@ -64,7 +64,7 @@ adb shell ls "'$DIR/Songs/01 ためし/ためしの曲'" | grep -q a.tja || bad 
 # 設定：右上の「設定」で開いて、7ページを全部見る。太鼓の大きさと振動を変える
 tap 2025 100; sleep 7; pressed Settings
 for n in 0 1 2 3 4 5 6; do tap 165 $((110 + 145 * n)); sleep 1; shot "1a-settings$n"; done
-tap 165 110; sleep 1; tap 1645 160; sleep 1; tap 1645 160; sleep 1; tap 1650 760; sleep 1; shot 1a-drum
+tap 165 110; sleep 1; tap 1645 160; sleep 1; tap 1645 160; sleep 1; tap 1650 970; sleep 1; shot 1a-drum
 # 「演奏」：ドパガキ仕様を ON にすると長くなるので、なぞってスクロールして、戻して OFF にする
 tap 165 545; sleep 1; tap 1700 740; sleep 2; shot 1b-settings
 drag() { adb shell input swipe $((L / 2 - 200)) $((S * $1 / 100)) $((L / 2 - 200)) $((S * $2 / 100)) 300; sleep 2; }
