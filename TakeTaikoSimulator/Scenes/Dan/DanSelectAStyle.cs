@@ -245,11 +245,11 @@ namespace TakeTaikoSimulator.Scenes
             }
         }
 
-        // 「814 以上」：右はしをそろえた、黒い字に白い縁
+        // 「814 以上」：右はしをそろえた、白い字に黒い縁（12/26 たけらい「文字の色と輪郭の色逆」）
         private static void NeedRight(string text, float right, float centerY, float size)
         {
             float w = Measure(text, size).X;
-            OutlinedAt(text, right - w, centerY - size * 0.62f, size, Ink, Color.White);
+            OutlinedAt(text, right - w, centerY - size * 0.62f, size, Color.White, Ink);
         }
 
         // ===== 確認ポップアップ =====
