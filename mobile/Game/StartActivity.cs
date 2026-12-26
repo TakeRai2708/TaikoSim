@@ -242,7 +242,9 @@ public class StartActivity : Activity
         {
             string path = Path.Combine(to, Path.GetRelativePath(from, files[i]));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.Copy(files[i], path, overwrite: true);
+            // File.Copy は使わない：受け取り口（Android/media）のファイルに使うと、Android のファイル管理の部品が毎回落ちた（12/26 エミュレーター）
+            using (FileStream read = File.OpenRead(files[i]))
+            using (FileStream write = File.Create(path)) read.CopyTo(write, 1 << 20);
             if (move) File.Delete(files[i]);
             item.Part = (i + 1f) / files.Length;
             item.Note = "";

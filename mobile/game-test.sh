@@ -160,7 +160,7 @@ a, b = (Image.open(f'shots/game-{n}.png').convert('L') for n in ('1b-settings', 
 w, h = a.size; box = (w // 3, h // 5, w // 2, h * 4 // 5)
 d = ImageStat.Stat(ImageChops.difference(a.crop(box), b.crop(box))).mean[0]; print('スクロールの前と後の差', d); raise SystemExit(d < 3)
 PY
-echo '--- 落ちた記録'; adb logcat -d > shots/game-logcat.txt; grep -E 'FATAL|AndroidRuntime: [^>]|Fatal signal|DllNotFound|UnsatisfiedLink|ANR in|raylib *: (WARN|ERR)|WARNING:|止まった' shots/game-logcat.txt | grep -v 'monkey' | tail -30
+echo '--- 落ちた記録'; adb logcat -d > shots/game-logcat.txt; grep -E 'Abort message|DEBUG *: +#0[0-9]|JNI DETECTED' shots/game-logcat.txt | sort | uniq -c | head -20; grep -E 'FATAL|AndroidRuntime: [^>]|Fatal signal|DllNotFound|UnsatisfiedLink|ANR in|raylib *: (WARN|ERR)|WARNING:|止まった' shots/game-logcat.txt | grep -v 'monkey' | tail -30
 adb shell pidof "$APP" >/dev/null || bad '落ちた'
 grep -q 'エラー\]' shots/game-log.txt && bad 'ログにエラーがある'
 [ $failed = 0 ] && echo 'OK：起動から結果まで通った'
