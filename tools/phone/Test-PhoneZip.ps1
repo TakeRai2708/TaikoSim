@@ -16,6 +16,7 @@ Put 'Skins\A-Style\Font\.spritefont-cache\big.bin' 'cache'
 Put 'Skins\TaikoSim-Simple\SkinConfig.json' '{}'
 $env:TAKE_NO_OPEN = '1'
 & "$PSScriptRoot\Test-LightSongs.ps1"   # 曲を軽くするほう
+& "$PSScriptRoot\Test-ZipAll.ps1"
 & "$PSScriptRoot\Make-PhoneZip.ps1" -Songs "$root\Songs" -Skins "$root\Skins" -Out "$root\Out" -Pick '1 3' -Quality same
 $got = @(Get-ChildItem "$root\Out" -Recurse -File | ForEach-Object { $_.FullName.Substring("$root\Out\".Length) } | Sort-Object)
 Write-Host "できたもの：$($got -join ' / ')"
