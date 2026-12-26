@@ -77,6 +77,62 @@ try
             "初期化したデータは控えからも消す");
         PlayerDataStore.Save(3, new NamePlateConfig { Name = "3番目" });
     }
+    // 12/27：入口で変えた音量は、次に入った人へ引きつぐ（前の音量に戻さない）。変えていなければ、その人の音量になる
+    {
+        SoundConfig sound = ConfigManager.Sound;
+        void Master(int slot, int value)
+        {
+            PlayerSettingsFile file = PlayerSettings.ForNewData();
+            file.MasterVolume = value;
+            PlayerSettings.Save(slot, file);
+        }
+        Master(1, 10); Master(2, 40);
+        PlayerSettings.Deactivate();
+        PlayerSettings.Activate(1);
+        Check(sound.MasterVolume == 10, "入口で音量を変えていなければ、その人の音量になる");
+        PlayerSettings.Deactivate();
+        sound.MasterVolume = 0;
+        ConfigManager.SaveSound();
+        Check(PlayerSettings.Load(1).MasterVolume == 10, "だれも入っていない間は、人のデータを変えない");
+        Check(File.ReadAllText(Path.Combine(folder, SoundConfig.FileName)).Contains("\"VolumeChangedAtEntry\": true"),
+            "入口で変えた印をファイルに残す（再起動しても引きつぐ）");
+        PlayerSettings.Activate(1);
+        Check(sound.MasterVolume == 0 && PlayerSettings.Load(1).MasterVolume == 0, "入口で変えた音量のまま入り、その人のデータにも書く");
+        Check(!File.ReadAllText(Path.Combine(folder, SoundConfig.FileName)).Contains("\"VolumeChangedAtEntry\": true"),
+            "引きついだら印を消す");
+        sound.MasterVolume = 25;
+        ConfigManager.SaveSound();
+        PlayerSettings.Deactivate();
+        PlayerSettings.Activate(2);
+        Check(sound.MasterVolume == 40, "遊んでいる間に変えた音量は、次の人へ移らない");
+        Check(PlayerSettings.Load(1).MasterVolume == 25, "遊んでいる間に変えた音量は、その人に残る");
+        PlayerSettings.Deactivate();
+
+        // 起動し直したとき（印の無い、前の版のファイル）：共通の音量が最後の人と違えば、入口で変えた分として引きつぐ
+        string soundPath = Path.Combine(folder, SoundConfig.FileName), gamePath = Path.Combine(folder, GameConfig.FileName);
+        void Restart(string? soundJson, int last)
+        {
+            if (soundJson == null) File.Delete(soundPath); else File.WriteAllText(soundPath, soundJson);
+            File.WriteAllText(gamePath, $"{{\"LastProfile\":{last}}}");
+            typeof(PlayerSettings).GetField("entryVolume", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, null);   // 起動し直すと、覚えていた値も消える
+            ConfigManager.LoadAll();
+            PlayerSettings.Migrate();
+        }
+        Master(1, 10); Master(2, 40);
+        Restart("{\"MasterVolume\":0}", 1);
+        PlayerSettings.Activate(1);
+        Check(ConfigManager.Sound.MasterVolume == 0 && PlayerSettings.Load(1).MasterVolume == 0, "前の版で入口の音量だけ変えて終わっても、起動し直して引きつぐ");
+        PlayerSettings.Deactivate();
+        Restart("{\"MasterVolume\":0}", 1);
+        PlayerSettings.Activate(2);
+        Check(ConfigManager.Sound.MasterVolume == 40, "食い違いが無ければ、別の人はその人の音量になる");
+        PlayerSettings.Deactivate();
+        Master(1, 10);
+        Restart(null, 1);
+        PlayerSettings.Activate(1);
+        Check(ConfigManager.Sound.MasterVolume == 10, "音の設定が無いときは、初期値の音量で人の音量を上書きしない");
+        PlayerSettings.Deactivate();
+    }
     File.WriteAllText(PlayerDataStore.NamePath(3), "{invalid");
     PlayerDataStore.Reload();
     bool rejected = false;
