@@ -19,7 +19,7 @@ namespace TakeTaikoSimulator.Audio
         private const string RandomRollFile = "Sound/SongSelect/RandomRoll.ogg"; // 「ランダムにえらぶ」で回り始めてから決まるまで続く、1本の音（約1.67秒）
         private const string RandomStopFile = "Sound/SongSelect/RandomStop.ogg"; // 決まった瞬間（無ければドン）
         // スキンに無い音の、本体に入っている代わり（自作。A-Style・R-Style の分）。並びはスキンと同じ
-        private static readonly string BundledFolder = Path.Combine(AppContext.BaseDirectory, "Assets", "SkinSounds");
+        private static readonly string BundledFolder = Configs.DataPaths.Data("Assets", "SkinSounds");   // DataPaths.WriteBundled が取り出す所（Windows は exe の横、macOS は書類/TakeTaiko）
 
         private static SoundEffect? don, ka, skip, uraFlip, cancel, random, randomRoll, randomStop;
         private static int loadedSkin = -1;

@@ -2209,3 +2209,18 @@
 - 全曲で約 6GB・約30分は、8曲からの推測。音の良し悪しは、たけらいの耳で確かめる。
 - エミュレーターで、受け取り口にフォルダの残骸が残った（曲は移っている）。部品が落ちた瞬間に「フォルダは無い」と返ってきて、終わったとまちがえていた → 終わったあとに並びを見て、残っていたらやり直す（`StartActivity.cs`。次の APK から）。
 - 再試験（同じコミット）：1つは全部合格、もう1つは部品が 60 秒以上戻らず、準備の画面で止まった。長く戻らないときは、アプリを開き直すと続きから移る（実機では見ていない）。
+
+## PDCA-20261225-20 macOS 版の1歩目：platform-split を今の master に入れ直す（作業ブランチ claude/macos-app）
+
+- たけらい「mac で作業中だから iOS と mac 版作るぞ」。順番は Mac 版が先、Mac での作業は Mac の Claude Code、iPhone は無料の Apple ID（自分の iPhone だけ・7日ごとに入れ直し）。
+- **D**：`claude/platform-split`（11/26 の2コミット）を master（997ee0e）に入れ直した。ぶつかった所：
+  - `DataPaths`：master の「exe の横に置く・前の保存先からコピー」はそのまま。Mac（Root ≠ exe の横）は、アプリのスキン・音色をコピーするだけで、前の保存先からの引きつぎはしない。`WriteBundled` は Root へ、`MenuSounds` の自作の音は Root から読む。
+  - `DiscordPresence`：master の「パイプが無いときは Connect を呼ばない」（12/22）を、Windows の分かれ道に入れた。Mac・Linux はソケット。
+  - csproj：ANGLE の説明は master のまま（Electron 43.10.0）、Windows だけの条件を付けた。`.gitignore` は両方。
+  - `build-app.sh` に `-p:EnableEosSdk=false`。`fast-check` が Mac だけの `.dylib` を「ZIP に入らない」と数えていたのを直した。
+- **C**：osx-arm64 のビルド エラー0 PASS／osx-arm64 の publish（libraylib.dylib・Skins・HitSounds あり）PASS／Windows 向けビルド エラー0 PASS／`fast-check` 65 PASS。Mac での起動・.app・音・AOT は NOT RUN（Mac が要る）。
+- **A**：Mac の Claude Code で `tools/macos/README.md` の「Mac の Claude Code で続きをやるとき」を上から。iOS は Mac 版が動いてから、お試しアプリ（絵・音・タッチ）で始める。
+- 追記（12/26、借りた Mac・Apple シリコン・macOS 26.7.3）：`build-app.sh` が `RID?: unbound variable` で止まった（FAIL）。Mac の bash 3.2 が `$RID、` の「、」まで変数名と読むため。`${RID}` に直した（同じ書き方の `$ARCH）` も）。署名を断られても止まらないようにした。直したあとの Mac での確認は NOT RUN。
+- 追記（12/26、M5 の Mac）：`build-app.sh` → `TakeTaiko.app` → 起動まで PASS（たけらい「いけた！開いた！」）。「画質悪い気がする」→ raylib 6.0 は Mac で `FLAG_WINDOW_HIGHDPI` が無いと Retina の画素を使わない（rcore_desktop_glfw.c の `GLFW_SCALE_FRAMEBUFFER`）。Mac だけ付けた。全画面のマウスの位置も、画素の数に合わせて直した。osx-arm64・Windows 向けのビルド PASS。Mac での見た目・全画面のマウス・重さは NOT RUN。
+- 追記（12/26、M5 の Mac）：Retina の直しは見た目 PASS（スクショで文字がくっきり）。「どちらの太鼓で」のシンプルスキンの名札を、板の上の外側（791, 240）から、絵のあるスキンと同じ板の中（800, 578・0.95倍）へ（たけらい「どんちゃんの下にして欲しい」）。Windows のシンプルスキンも同じに変わる。携帯以外では名札の位置を勝手に変えないこと（たけらい）。ビルド PASS、画面での確認は NOT RUN。
+- 追記（12/26）：曲を持ってこなくても音とキーを確かめられるように `tools/macos/make-test-song.py`（自作の音だけ。約36秒）。`TjaParser` で読めて、最初の音符 2000ms・連打・風船あり PASS。Mac の BASS の音・キーは NOT RUN。
