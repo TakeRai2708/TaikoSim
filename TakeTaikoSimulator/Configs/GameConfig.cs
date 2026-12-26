@@ -195,11 +195,19 @@ namespace TakeTaikoSimulator.Configs
         // Discord に曲名を出さないか(ON なら難易度だけ出す)
         public bool DiscordHideSongTitle { get; set; } = false;
 
+        // スマホの画面の太鼓（12/26 たけらい）：大きさ(%)・演奏中のカッの高さ(画面の下から%)・濃さ(%)
+        public int TouchDrumSize { get; set; } = 100;
+        public int TouchKaHeight { get; set; } = 60;
+        public int TouchDrumOpacity { get; set; } = 100;
+
         // おかしな値を直す
         public void Fix()
         {
             Fast ??= new();
             Fast.Fix();
+            TouchDrumSize = Math.Clamp(TouchDrumSize, 60, 120);
+            TouchKaHeight = Math.Clamp(TouchKaHeight, 40, 80);
+            TouchDrumOpacity = Math.Clamp(TouchDrumOpacity, 20, 100);
             SongsFolder ??= "";
             if (!Enum.IsDefined(RecordGroup)) RecordGroup = RecordGroup.OniAndUra;
             if (!Enum.IsDefined(GraphicsBackend)) GraphicsBackend = Graphics.GraphicsBackendType.OpenGL;

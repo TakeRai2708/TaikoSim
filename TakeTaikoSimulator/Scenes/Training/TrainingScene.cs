@@ -54,6 +54,16 @@ public partial class PlayScene
         KeyboardKey key => key.ToString(),
     };
 
+    // 携帯：キーの案内を指で押せる
+    private static bool TrainingTap(SystemAction action) => InputManager.IsSystemPressed(action)
+        || Platform.MobileHost.Active && Array.FindIndex(TrainingKeys, k => k.Action == action) is >= 0 and var i && Gui.Clicked(TrainingKeyRow(i));
+
+    // 案内の文に書く、始めるボタンの名前
+    private static string TrainingStartName => Platform.MobileHost.Active ? "［演奏する］" : TrainingKey(SystemAction.TrainingPause);
+
+    /// <summary>携帯：特訓の板やボタンを押す画面が出ているか（出ている間は、上に重なる太鼓を隠す）</summary>
+    public bool TouchPanelOpen => isTraining && !trainingOptions.IsOpen && (trainingPaused || trainingMenuOpen || trainingFlowOpen);
+
     private void EnterTraining(Course loaded)
     {
         trainingTimeline = new TrainingTimeline(loaded);
@@ -121,8 +131,10 @@ public partial class PlayScene
         int direction = (TrainingHeld(SystemAction.TrainingNextBar) ? 1 : 0)
             - (TrainingHeld(SystemAction.TrainingPreviousBar) ? 1 : 0);
         int move = trainingPaused ? trainingScroll.Repeat(direction, dt) : 0;
-        int speed = (InputManager.IsSystemPressed(SystemAction.TrainingFaster) ? 1 : 0)
-            - (InputManager.IsSystemPressed(SystemAction.TrainingSlower) ? 1 : 0);
+        if (Platform.MobileHost.Active && trainingPaused && move == 0)
+            move = (TrainingTap(SystemAction.TrainingNextBar) ? 1 : 0) - (TrainingTap(SystemAction.TrainingPreviousBar) ? 1 : 0);
+        int speed = (TrainingTap(SystemAction.TrainingFaster) ? 1 : 0)
+            - (TrainingTap(SystemAction.TrainingSlower) ? 1 : 0);
 
         if (speed != 0)
         {
@@ -153,12 +165,12 @@ public partial class PlayScene
         if (trainingPaused)
         {
             if (move != 0) MoveTraining(TrainingMeasure + move);
-            else if (InputManager.IsSystemPressed(SystemAction.TrainingPreviousSection))
+            else if (TrainingTap(SystemAction.TrainingPreviousSection))
                 MoveTraining(TrainingSection.MoveDivision(TrainingMeasure, trainingTimeline.Count, -1));
-            else if (InputManager.IsSystemPressed(SystemAction.TrainingNextSection))
+            else if (TrainingTap(SystemAction.TrainingNextSection))
                 MoveTraining(TrainingSection.MoveDivision(TrainingMeasure, trainingTimeline.Count, +1));
-            else if (InputManager.IsSystemPressed(SystemAction.TrainingAuto)) ToggleTrainingAuto();
-            else if (InputManager.IsSystemPressed(SystemAction.TrainingBranch)) CycleTrainingBranch();
+            else if (TrainingTap(SystemAction.TrainingAuto)) ToggleTrainingAuto();
+            else if (TrainingTap(SystemAction.TrainingBranch)) CycleTrainingBranch();
             ClearTrainingInput();
             return true;
         }
@@ -372,7 +384,7 @@ public partial class PlayScene
             // 区間の終わり：止めて、開始の小節へ戻る（12/24 たけらい「終わったら止めて最初のところに戻る」）。成績は見えたまま
             SeekTraining(trainingTimeline[trainingSection.Start!.Value], keepReview: !preview);
             trainingScroll.MoveFrom(shown, nowMs);
-            trainingNotice = $"区間の終わりです。{TrainingKey(SystemAction.TrainingPause)} でもう一度";
+            trainingNotice = $"区間の終わりです。{TrainingStartName} でもう一度";
         }
         else
         {

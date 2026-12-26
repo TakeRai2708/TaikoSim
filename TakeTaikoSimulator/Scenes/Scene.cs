@@ -21,6 +21,9 @@
         // キー入力待ち中か(true の間はスクショキーを無視して、キーの登録を優先する)
         public virtual bool IsWaitingKey => false;
 
+        // スマホ：今この画面で使えるキーを、画面のボタンにする（検索・お気に入り・やり直しなど。12/26）
+        public virtual (string Text, Raylib_cs.KeyboardKey Key)[] TouchKeys => [];
+
         // 画面に入ったとき1回だけ呼ばれる
         public virtual void Enter() { }
 

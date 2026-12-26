@@ -293,7 +293,7 @@ public sealed class DressingScene : Scene
             if (category == 1)
             {
                 PuchiChara.DrawAppearance(Current.Appearance, side, "preview", preview: puchiPlace);
-                FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選べます" : "上下で試着　ドン・Enterで適用", 890, 570, 28, Gui.SubTextColor);
+                FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選べます" : Platform.MobileHost.Hint("上下で試着　ドン・Enterで適用"), 890, 570, 28, Gui.SubTextColor);
             }
             if (category == 3)
             {
@@ -303,7 +303,7 @@ public sealed class DressingScene : Scene
             }
         }
         if (error.Length > 0) FontManager.Draw(error, 80, 885, 26, Color.Orange);
-        FontManager.Draw("←→：種類　↑↓・カッ：選択　Tab：プレイヤー　ドン・Enter：適用", 80, 970, 26, Gui.SubTextColor);
+        FontManager.Draw(Platform.MobileHost.Active ? "カッ：選択　ドン：適用　もどる：前の画面へ" : "←→：種類　↑↓・カッ：選択　Tab：プレイヤー　ドン・Enter：適用", 80, 970, 26, Gui.SubTextColor);
         if (Gui.Button(new(1280, 900, 240, 65), "戻る") && !asking && !naming) OnBack();
         if (Gui.PrimaryButton(new(1560, 900, 240, 65), "適用") && !asking && !readFailed && !naming) Apply();
         if (appliedAge >= 0 && !asking && !naming)

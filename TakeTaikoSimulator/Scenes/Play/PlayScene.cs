@@ -405,6 +405,7 @@ namespace TakeTaikoSimulator.Scenes
 
         // 演奏中は設定パネルを開かない
         // 設定（F1）は一時停止中だけ開ける（11/14 たけらい）。スキンと音の出し方は、演奏中はさわれない（Overlays/SettingsOverlay.cs の InPlay）
+        public override (string Text, KeyboardKey Key)[] TouchKeys => isTraining || IsOnline || localPlay || pauseOpen || course == null ? [] : [("やり直し", Platform.MobileHost.Key(SystemAction.QuickRestart))];
         public override bool CanOpenSettings => pauseOpen || (isTraining && trainingPaused);   // 再開のカウント中は開けない
 
         // Discord の「プレイ中」：特訓は曲名、段位道場は挑戦中の段位名を文章で表示する。
@@ -1976,7 +1977,7 @@ namespace TakeTaikoSimulator.Scenes
             if (chart == null || course == null)
             {
                 FontManager.Draw(error, 80, 120, 36, new Color(255, 110, 100, 255));
-                FontManager.Draw("Esc：もどる", 80, 180, 28, Color.LightGray);
+                FontManager.Draw(Platform.MobileHost.Hint("Esc：もどる"), 80, 180, 28, Color.LightGray);
                 return;
             }
 

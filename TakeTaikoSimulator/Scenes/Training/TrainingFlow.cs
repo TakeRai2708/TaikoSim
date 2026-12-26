@@ -24,6 +24,7 @@ public partial class PlayScene
     private float FlowRowHeight => FlowRowHeights[trainingFlowZoom];
     private float FlowVisibleRows => (FlowBottom - FlowTop) / FlowRowHeight;
     private static readonly string[] FlowButtons = { "縮小 Z", "拡大 X", "再生", "とじる Esc" };
+    private static string FlowButtonText(int i) => Platform.MobileHost.Active ? FlowButtons[i].Split(' ')[0] : FlowButtons[i];
     private static Rectangle FlowButton(int i) => new(1130 + i * 178, 40, 166, 56);
     // 選ぶモードに切り替えるボタン（12/24 たけらい「ジャンプポイントもクリックして指定したい」）
     private static readonly Rectangle FlowPickButton = new(884, 40, 234, 56);
@@ -154,7 +155,7 @@ public partial class PlayScene
                 {
                     trainingFlowOpen = false;
                     MoveTraining(trainingSection.Start!.Value);
-                    trainingNotice = $"区間演奏：{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節。{TrainingKey(SystemAction.TrainingPause)} でスタート";
+                    trainingNotice = $"区間演奏：{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節。{TrainingStartName} でスタート";
                 }
             }
             else
@@ -273,10 +274,11 @@ public partial class PlayScene
             bool hover = Gui.IsMouseOver(area);
             SmoothShapes.Rectangle(area, 14, i == 2 ? Gui.AccentColor : hover ? Gui.BoxHoverColor : Gui.BoxColor);
             SmoothShapes.Border(area, 14, 2, i == 2 ? Gui.SakuraColor : Gui.BorderColor);
-            Gui.DrawCentered(i != 2 ? FlowButtons[i] : trainingFlowPlaying ? "停止" : "再生", area, 26, i == 2 ? Gui.OnAccentColor : Gui.TextColor);
+            Gui.DrawCentered(i != 2 ? FlowButtonText(i) : trainingFlowPlaying ? "停止" : "再生", area, 26, i == 2 ? Gui.OnAccentColor : Gui.TextColor);
         }
         Raylib.DrawRectangleRec(new Rectangle(FlowLeft, FlowBottom + 8, FlowWidth, 2), Gui.BorderColor);
-        string help = $"← → ↑ ↓：小節を選ぶ　Enter：{(trainingFlowPick ? "決める" : "この小節へ")}　{TrainingKey(SystemAction.TrainingPause)}：再生／停止　右クリック：ジャンプポイントを決める　Delete：消す"
+        string help = Platform.MobileHost.Active ? $"小節を押す：選ぶ　{(trainingFlowPick ? "開始と終わりを、順番に押してね" : "同じ小節をもう一度押す：この小節へ")}　なぞる：上下に動く"
+            : $"← → ↑ ↓：小節を選ぶ　Enter：{(trainingFlowPick ? "決める" : "この小節へ")}　{TrainingKey(SystemAction.TrainingPause)}：再生／停止　右クリック：ジャンプポイントを決める　Delete：消す"
             + (course.HasBranch ? $"　{TrainingKey(SystemAction.TrainingBranch)}：分岐" : "");
         Gui.DrawCentered(help, new Rectangle(FlowLeft, FlowBottom + 18, FlowWidth, 60), 26, Gui.SubTextColor);
     }

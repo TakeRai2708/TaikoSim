@@ -4,7 +4,6 @@ using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
-using System.IO.Compression;
 
 namespace TakeTaiko.Mobile;
 
@@ -20,8 +19,6 @@ public class StartActivity : Activity
 {
     // 画面が作り直されても続くように、取り出しは画面とは別に1つだけ動かす
     private static Task? job;
-    private static volatile string status = "準備しています";
-    private static volatile int percent;
     private static readonly List<string> problems = [];
     private Handler? timer;
     private TextView? text;
@@ -55,7 +52,7 @@ public class StartActivity : Activity
     private void Tick()
     {
         if (shown || IsFinishing) return;
-        text!.Text = status; bar!.Progress = percent;
+        text!.Text = Unpacker.Status; bar!.Progress = Unpacker.Percent;
         if (job is not { IsCompleted: true }) { timer!.PostDelayed(Tick, 100); return; }
         shown = true;
         if (job.Exception?.InnerException is { } error) problems.Add($"準備に失敗しました：{error.Message}");
@@ -81,7 +78,7 @@ public class StartActivity : Activity
         {
             using var copy = new MemoryStream();
             using (Stream from = Assets!.Open("bundle.zip")) from.CopyTo(copy);
-            Extract(copy, folder, "ゲームの素材");
+            Unpacker.Extract(copy, folder, "ゲームの素材");
             File.WriteAllText(mark, version);
         }
 
@@ -104,7 +101,7 @@ public class StartActivity : Activity
                     if (isFolder) { CopyFolder(path, Path.Combine(to, name), name, move: true); Directory.Delete(path, true); }
                     else
                     {
-                        using (FileStream file = File.OpenRead(path)) Extract(file, to, name, Path.GetFileNameWithoutExtension(path));
+                        using (FileStream file = File.OpenRead(path)) Unpacker.Extract(file, to, name, Path.GetFileNameWithoutExtension(path));
                         File.Delete(path);
                     }
                     Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {(isFolder ? "フォルダを移した" : "zip を取り出した")}：{name}");
@@ -115,14 +112,6 @@ public class StartActivity : Activity
                 }
             }
         }
-    }
-
-    // S25 Ultra で、1回目だけ「もうある」と断られて、開き直したら通った。少し待って、残りを消してからやり直す
-    private static bool Retry(string path)
-    {
-        Thread.Sleep(200);
-        try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return true;
     }
 
     // 0.1.1 までは受け取り口がゲームのデータだった。設定と記録を1回だけ持ってきて、アプリに入っている素材の残りは消す
@@ -148,29 +137,9 @@ public class StartActivity : Activity
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.Copy(files[i], path, overwrite: true);
             if (move) File.Delete(files[i]);
-            percent = (i + 1) * 100 / files.Length;
-            status = $"{label} を移しています　{percent}%";
+            Unpacker.Percent = (i + 1) * 100 / files.Length;
+            Unpacker.Status = $"{label} を移しています　{Unpacker.Percent}%";
         }
     }
 
-    // single：zip の中がフォルダに入っていないとき（いきなり SkinConfig.json があるなど）、この名前のフォルダを作って入れる
-    private static void Extract(Stream from, string to, string label, string? single = null)
-    {
-        using var zip = new ZipArchive(from, ZipArchiveMode.Read);
-        if (single != null && zip.Entries.Any(e => e.Name.Length > 0 && !e.FullName.Contains('/') && !e.FullName.Contains('\\'))) to = Path.Combine(to, single);
-        string root = Path.GetFullPath(to) + "/";
-        long total = Math.Max(1, zip.Entries.Sum(e => e.Length)), done = 0;
-        foreach (ZipArchiveEntry entry in zip.Entries)
-        {
-            string path = Path.GetFullPath(Path.Combine(root, entry.FullName.Replace('\\', '/')));
-            if (!path.StartsWith(root, StringComparison.Ordinal)) throw new InvalidDataException("外のフォルダに書こうとしている zip です");
-            if (entry.Name.Length == 0) { Directory.CreateDirectory(path); continue; }
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            try { entry.ExtractToFile(path, overwrite: true); }
-            catch (IOException) when (Retry(path)) { entry.ExtractToFile(path, overwrite: true); }
-            done += entry.Length;
-            percent = (int)(done * 100 / total);
-            status = $"{label} を取り出しています　{percent}%";
-        }
-    }
 }

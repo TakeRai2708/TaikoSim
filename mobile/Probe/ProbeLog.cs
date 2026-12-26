@@ -1,5 +1,7 @@
 using System.Text;
+#if ANDROID
 using Android.Util;
+#endif
 
 namespace TakeTaiko.Mobile;
 
@@ -11,7 +13,11 @@ internal static class ProbeLog
 
     public static void Add(string text)
     {
+#if ANDROID
         Log.Info(TakeActivity.Tag, text);
+#else
+        Console.WriteLine(text);
+#endif
         lock (lines)
         {
             lines.Enqueue($"{DateTime.Now:HH:mm:ss.fff} {text}");
@@ -22,7 +28,7 @@ internal static class ProbeLog
     public static string Text()
     {
         var s = new StringBuilder();
-        s.AppendLine($"TakeTaiko Android おためし {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        s.AppendLine($"TakeTaiko {ProbeApp.Os} おためし {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         s.AppendLine(TakeActivity.Device);
         s.AppendLine($"使える画面の速さ {TakeActivity.DisplayModes}Hz / {TakeActivity.AudioInfo}");
         s.AppendLine();

@@ -182,6 +182,7 @@ public abstract class TakeActivity : NativeActivity
     }
 
     // ほかのアプリに切り替えている間は音を止める
-    protected override void OnPause() { Bass.Pause(); base.OnPause(); }
-    protected override void OnResume() { base.OnResume(); Bass.Start(); }
+    protected override void OnPause() { Background(true); base.OnPause(); }
+    protected override void OnResume() { base.OnResume(); Background(false); }
+    internal static Action<bool> Background = hidden => { if (hidden) Bass.Pause(); else Bass.Start(); };
 }

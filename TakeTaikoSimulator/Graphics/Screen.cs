@@ -30,6 +30,12 @@ namespace TakeTaikoSimulator.Graphics
         private static void PrepareCanvas(int width, int height)
         {
             width = Math.Max(1, width); height = Math.Max(1, height);
+            if (Platform.MobileHost.Active)
+            {
+                // 携帯の画面は横長（iPhone）か縦長（iPad）なので、黒帯の分は描かない（12/26：描く画素が iPad 13 で25%、iPhone で18% 減る）
+                float fit = Math.Min(width / (float)Width, height / (float)Height);
+                width = Math.Max(1, (int)MathF.Round(Width * fit)); height = Math.Max(1, (int)MathF.Round(Height * fit));
+            }
             bool shrink = width < Width || height < Height;
             if (shrink) { width = Width; height = Height; }
             // 1080p 等倍と縮小は同じサイズの描画先を使うが、フィルターが異なる。
@@ -39,13 +45,31 @@ namespace TakeTaikoSimulator.Graphics
             if (canvas.Texture.Width != width || canvas.Texture.Height != height)
             {
                 if (canvas.Id != 0) Raylib.UnloadRenderTexture(canvas);
-                canvas = Raylib.LoadRenderTexture(width, height);
+                canvas = LoadTarget(width, height);
             }
             // 縮めて出すときはなめらかに(Bilinear)。同じ大きさで写すときは1画素ずつそのまま(Point)
             Raylib.SetTextureFilter(canvas.Texture, downscaled ? TextureFilter.Bilinear : TextureFilter.Point);
             canvasScale = Math.Min(width / (float)Width, height / (float)Height);
             canvasX = (width - Width * canvasScale) / 2;
             canvasY = (height - Height * canvasScale) / 2;
+        }
+
+        // 描く先の絵を作る。携帯では、使わない奥行きの分（1画素4バイト）を作らない（メモリーと、GPU が毎回読み書きする分が減る）
+        internal static unsafe RenderTexture2D LoadTarget(int width, int height)
+        {
+            if (!Platform.MobileHost.Active) return Raylib.LoadRenderTexture(width, height);
+            var target = new RenderTexture2D { Id = Rlgl.LoadFramebuffer() };
+            if (target.Id == 0) return Raylib.LoadRenderTexture(width, height);
+            target.Texture = new Texture2D { Id = Rlgl.LoadTexture(null, width, height, PixelFormat.UncompressedR8G8B8A8, 1),
+                Width = width, Height = height, Format = PixelFormat.UncompressedR8G8B8A8, Mipmaps = 1 };
+            target.Depth = new Texture2D { Width = width, Height = height };
+            Rlgl.EnableFramebuffer(target.Id);
+            Rlgl.FramebufferAttach(target.Id, target.Texture.Id, FramebufferAttachType.ColorChannel0, FramebufferAttachTextureType.Texture2D, 0);
+            bool ok = target.Texture.Id != 0 && Rlgl.FramebufferComplete(target.Id);
+            Rlgl.DisableFramebuffer();
+            if (ok) return target;
+            Raylib.UnloadRenderTexture(target);
+            return Raylib.LoadRenderTexture(width, height);
         }
 
         // 描画座標は従来の1920×1080。切り取りだけを実際の描画先の画素へ変換する。
@@ -151,6 +175,8 @@ namespace TakeTaikoSimulator.Graphics
                 GetViewport(out float vx, out float vy, out float vscale);
                 dest = new Rectangle(vx, vy, Width * vscale, Height * vscale);
             }
+            else if (Platform.MobileHost.Active)   // 絵は表示する大きさちょうど。画素の境目に合わせて、真ん中に置く
+                dest = new Rectangle((Raylib.GetScreenWidth() - canvas.Texture.Width) / 2, (Raylib.GetScreenHeight() - canvas.Texture.Height) / 2, canvas.Texture.Width, canvas.Texture.Height);
 
             // キャンバスの色(RGB)をそのまま写す。キャンバスの透明度(A)は使わない。
             //   半透明の絵(フェード中の光・顔など)をふつうの合成でキャンバスに描くと、

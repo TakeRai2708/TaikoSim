@@ -119,7 +119,8 @@ public sealed class FeedbackScene : Scene
         string url = IssueUrl + "?title=" + Uri.EscapeDataString("TakeTaiko フィードバック") + "&body=" + Uri.EscapeDataString(draft.Text);
         try
         {
-            using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            if (Platform.MobileHost.Open is { } open) open(url);
+            else using (Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })) { }
             SceneManager.Simple(new ModeSelectScene());
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -258,7 +259,7 @@ public sealed class FeedbackScene : Scene
 
         // 下：操作の説明・エラー・ボタン
         if (error.Length > 0) FontManager.Draw(error, 420, 846, 26, UiTheme.P.Error);
-        else FontManager.Draw("Enter：送信画面へ　Shift+Enter：改行　Esc：もどる", 420, 848, 24, Gui.MutedTextColor);
+        else FontManager.Draw(Platform.MobileHost.Hint("Enter：送信画面へ　Shift+Enter：改行　Esc：もどる"), 420, 848, 24, Gui.MutedTextColor);
         if (Gui.Button(BackButton, "もどる")) OnBack();
         if (Gui.PrimaryButton(SendButton, "送信画面へ")) Send();
     }
