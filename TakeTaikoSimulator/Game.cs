@@ -47,6 +47,7 @@ namespace TakeTaikoSimulator
 
         // 重さの確認用：直近1秒で一番時間がかかったフレーム(ミリ秒)
         // 普段は 1000 ÷ FPS くらい(120FPSなら約8ms)。カクッとすると大きくなる
+        private static string SdlMarkerPath => DataPaths.Data("Config", "SdlStarting.txt");   // SDL3 で起動している途中の印
         private bool firstFrameShown;       // 最初の1枚を出したか（描画方式の「起動できた」印を消すため）
         private float frameMaxMs = 0f;      // 今数えている1秒の中の一番大きい値
         private int fpsShown = 0;           // FPSの表示値も1秒間固定する
@@ -76,9 +77,10 @@ namespace TakeTaikoSimulator
 
             // 設定の解像度でウィンドウを作る
             GraphicsBackend.WindowCreating();   // 最初の画面までの時間を測り始める
-            if (Platform.MobileHost.Active) Raylib.InitWindow(0, 0, "TakeTaiko");   // スマホは画面の大きさそのまま
-            else Raylib.InitWindow(ConfigManager.Game.WindowWidth, ConfigManager.Game.WindowHeight, "TakeTaiko");
-            if (!Raylib.IsWindowReady())
+            // スマホは画面の大きさそのまま。Esc で勝手に窓が閉じないようにするのも、この中（Esc は「戻る」に使う）
+            if (Platform.MobileHost.Active) AppWindow.Init(WindowSystemType.Raylib, 0, 0, "TakeTaiko");
+            else AppWindow.Init(ConfigManager.Game.WindowSystem, ConfigManager.Game.WindowWidth, ConfigManager.Game.WindowHeight, "TakeTaiko", SdlMarkerPath);
+            if (!AppWindow.IsWindowReady())
             {
                 // 窓を作れなかった（ANGLE の Vulkan など）。ANGLE なら OpenGL にもどして、もう一度起動する
                 if (GraphicsBackend.FallBackAfterWindowFailure()) StartAgain();
@@ -89,18 +91,18 @@ namespace TakeTaikoSimulator
             RaylibLog.QuietAfterStartup();      // ここからの raylib のログは WARNING 以上だけ
             Platform.AppIcon.Apply();
 
-            // Escで勝手にウィンドウが閉じないようにする(Escは「戻る」に使う)
-            Raylib.SetExitKey(KeyboardKey.Null);
-
             // 画面・フォントの準備(ウィンドウを作った後じゃないとダメ)
             Screen.Init();
             Screen.ApplyWindowSettings(); // 解像度・フルスクリーン・垂直同期・目標FPSを反映
             Took("画面の準備");
+            if (OperatingSystem.IsMacOS())
+                Console.WriteLine($"[起動] ウィンドウ {AppWindow.GetScreenWidth()}×{AppWindow.GetScreenHeight()} / 実際の画素 {AppWindow.GetRenderWidth()}×{AppWindow.GetRenderHeight()}");
             FontManager.Init();
             Took("フォントの準備");
             AudioManager.Init();          // 音の準備(bass.dll が無くても落ちない)
             Took("音の準備");
             WindowsIme.Init();            // 日本語入力の準備(検索の箱の中に変換中の文字を出すため)
+            MacKeyCapture.Start();        // Mac だけ：キーを押した本当の時刻を受け取る
             KeyDeliveryCheck.Start();     // キーが raylib まで届いているかを見張る（12/9。届かなければログ。DirectX 11 / Vulkan なら次は OpenGL）
             KeyProbe.Start();             // Debug ビルドだけ：キーがどこまで届いているかを Logs/KeyProbe_*.txt に書く(11/8 の調べもの)
 
@@ -115,13 +117,14 @@ namespace TakeTaikoSimulator
 
             // ウィンドウの×が押されるか、ShouldExit が true になるまで繰り返す
             bool enteredPlay = false;
-            while (!Raylib.WindowShouldClose() && !ShouldExit)
+            while (!AppWindow.WindowShouldClose() && !ShouldExit)
             {
                 DebugLog.BeginFrame();
                 Platform.MobileHost.BeforeUpdate?.Invoke();
-                float dt = Raylib.GetFrameTime(); // 前のフレームからの経過時間(秒)
+                float dt = AppWindow.GetFrameTime(); // 前のフレームからの経過時間(秒)
                 MeasureFrame(dt);
 
+                KeyPresses.BeginFrame();   // このフレームに押されたキーを受け取る（どの画面の Update よりも先）
                 KeyProbe.Update();
                 KeyDeliveryCheck.Update();
                 if (KeyDeliveryCheck.TakeMessage() is string keyMessage)
@@ -145,8 +148,9 @@ namespace TakeTaikoSimulator
                 enteredPlay = firstFrame;
                 MenuBgm.Update(SceneManager.Current, dt);
                 WindowsIme.EndFrame(); // このフレームで文字の入力を頼まれていなければ IME を切る
+                if (AppWindow.IsSdl) UpdateSdlTextInput();
                 Draw();
-                DebugLog.EndFrame(Raylib.GetFPS());
+                DebugLog.EndFrame(AppWindow.GetFPS());
             }
 
             // 後片付け
@@ -164,7 +168,7 @@ namespace TakeTaikoSimulator
             FontManager.Unload();
             UI.UiTheme.Clear();   // パネル・トーストのグラデーションの絵
             Screen.Unload();
-            Raylib.CloseWindow();
+            AppWindow.CloseWindow();
 
             // 終了時に設定を保存
             ConfigManager.SaveAll();
@@ -174,6 +178,14 @@ namespace TakeTaikoSimulator
 
             // 「再起動しますか？」で［はい］：全部片付けてから、同じ exe をもう一度起動する
             if (restartRequested) StartAgain();
+        }
+
+        // SDL3：文字の欄にいる間だけ日本語入力を使う。候補は、その欄に重ならない所に出してもらう
+        private static void UpdateSdlTextInput()
+        {
+            Rectangle area = WindowsIme.InputArea;
+            System.Numerics.Vector2 from = Screen.CanvasToWindow(new(area.X, area.Y)), to = Screen.CanvasToWindow(new(area.X + area.Width, area.Y + area.Height));
+            Platform.SdlWindow.UpdateTextInput(WindowsIme.TouchWanted, new(from.X, from.Y, to.X - from.X, to.Y - from.Y), Screen.CanvasToWindow(WindowsIme.InputCaret).X);
         }
 
         // 同じ exe をもう一度起動する
@@ -214,7 +226,7 @@ namespace TakeTaikoSimulator
 
             if (frameWindowTimer >= 1f)
             {
-                fpsShown = Raylib.GetFPS();
+                fpsShown = AppWindow.GetFPS();
                 frameMaxShownMs = frameMaxMs;
                 frameMaxMs = 0f;
                 frameWindowTimer = 0f;
@@ -232,9 +244,9 @@ namespace TakeTaikoSimulator
 
             // ファイルやフォルダがウィンドウにドロップされた
             // 設定パネルが開いていればスキンフォルダの変更、そうでなければ今の画面に渡す(.tja のテストなど)
-            if (Raylib.IsFileDropped())
+            if (AppWindow.IsFileDropped())
             {
-                string[] dropped = Raylib.GetDroppedFiles();
+                string[] dropped = AppWindow.GetDroppedFiles();
                 if (settings.IsOpen) settings.OnFilesDropped(dropped);
                 else SceneManager.Current?.OnFilesDropped(dropped);
             }
@@ -358,7 +370,7 @@ namespace TakeTaikoSimulator
 
             // ② キャンバスをウィンドウの大きさに縮小して表示(画面合成)
             t = DebugLog.Begin();
-            Raylib.BeginDrawing();
+            AppWindow.BeginDrawing();
             Raylib.ClearBackground(Color.Black);
             Screen.DrawToWindow();
             Platform.MobileHost.AfterCompose?.Invoke();
@@ -372,8 +384,8 @@ namespace TakeTaikoSimulator
 
             // 画面を入れ替える(垂直同期・FPS の上限の待ちもここに入る)
             t = DebugLog.Begin();
-            Raylib.EndDrawing();
-            if (!firstFrameShown) { firstFrameShown = true; GraphicsBackend.FirstFrameShown(); }
+            AppWindow.EndDrawing();
+            if (!firstFrameShown) { firstFrameShown = true; GraphicsBackend.FirstFrameShown(); AppWindow.FirstFrameShown(SdlMarkerPath); }
             DebugLog.End(PerfSection.Present, t);
         }
 
@@ -465,7 +477,7 @@ namespace TakeTaikoSimulator
             const float size = 20f;
             System.Numerics.Vector2 measured = FontManager.Measure(toastText, size);
 
-            float x = Raylib.GetScreenWidth() - measured.X - 24;
+            float x = AppWindow.GetScreenWidth() - measured.X - 24;
             float y = 12;
 
             Raylib.DrawRectangleRec(new Rectangle(x - 12, y - 6, measured.X + 24, measured.Y + 12), new Color(0, 0, 0, 200));

@@ -64,9 +64,9 @@ namespace TakeTaikoSimulator.Diagnostics
                 callback = OnMessage;
                 hook = SetWindowsHookExW(WhGetMessage, callback, 0, thread);
                 Write($"開始 pid={Environment.ProcessId} hwnd=0x{windowHandle:X} thread={thread} hook={(hook != 0 ? "OK" : $"失敗 {Marshal.GetLastWin32Error()}")}");
-                Write($"画面 fullscreen={Raylib.IsWindowFullscreen()} undecorated={Raylib.IsWindowState(ConfigFlags.UndecoratedWindow)} " +
-                      $"topmost={Raylib.IsWindowState(ConfigFlags.TopmostWindow)} pos={Raylib.GetWindowPosition()} " +
-                      $"size={Raylib.GetScreenWidth()}x{Raylib.GetScreenHeight()} monitor={Raylib.GetCurrentMonitor()}");
+                Write($"画面 fullscreen={AppWindow.IsWindowFullscreen()} undecorated={AppWindow.IsWindowState(ConfigFlags.UndecoratedWindow)} " +
+                      $"topmost={AppWindow.IsWindowState(ConfigFlags.TopmostWindow)} pos={AppWindow.GetWindowPosition()} " +
+                      $"size={AppWindow.GetScreenWidth()}x{AppWindow.GetScreenHeight()} monitor={AppWindow.GetCurrentMonitor()}");
                 writer.Flush();
             }
             catch (Exception ex)
@@ -81,21 +81,21 @@ namespace TakeTaikoSimulator.Diagnostics
         {
             if (writer == null) return;
 
-            bool focused = Raylib.IsWindowFocused();
+            bool focused = AppWindow.IsWindowFocused();
             nint fg = GetForegroundWindow();
             bool foreground = fg == windowHandle;
             if (firstFrame || focused != lastFocused || foreground != lastForeground)
             {
                 GetWindowThreadProcessId(fg, out uint fgPid);
                 Write($"フォーカス raylib={focused} 前面={foreground} (前面のウィンドウ 0x{fg:X} pid={fgPid}) " +
-                      $"fullscreen={Raylib.IsWindowFullscreen()} pos={Raylib.GetWindowPosition()}");
+                      $"fullscreen={AppWindow.IsWindowFullscreen()} pos={AppWindow.GetWindowPosition()}");
                 lastFocused = focused;
                 lastForeground = foreground;
             }
 
             foreach (KeyboardKey key in Watched)
             {
-                bool down = Raylib.IsKeyDown(key);
+                bool down = AppWindow.IsKeyDown(key);
                 lastDown.TryGetValue(key, out bool was);
                 if (down != was)
                 {

@@ -27,7 +27,7 @@ internal sealed partial class RoomPanel
 
     void Paste()
     {
-        string text = (Raylib.GetClipboardText_() ?? "").Trim();
+        string text = AppWindow.GetClipboardText().Trim();
         if (text.Length is 0 or > MaxCode || text.Any(char.IsControl)) return;
         if (secret) password.Insert(text, 32);
         else if (page == Page.Create) input.Insert(text, 24);
@@ -139,7 +139,7 @@ internal sealed partial class RoomPanel
             return;
         }
         Rectangle make = new(104, 410, 556, 80);
-        Gui.Glow(make, 14, Gui.AccentColor, 0.45f + 0.35f * MathF.Sin((float)Raylib.GetTime() * 3f));
+        Gui.Glow(make, 14, Gui.AccentColor, 0.45f + 0.35f * MathF.Sin((float)AppWindow.GetTime() * 3f));
         if (Gui.PrimaryButton(make, "＋ 作る", 34)) { Form(Page.Create, DefaultRoomName()); return; }
         Field(false, "ここに貼り付け（Ctrl+V）");
         bool typed = input.Text.Trim().Length > 0;

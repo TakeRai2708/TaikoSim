@@ -72,7 +72,7 @@ public partial class PlayScene
     // 一時停止中の入力を再開後の打鍵にしない。小節移動と速度変更でも時刻の基準を切り直す。
     private void ClearTrainingInput()
     {
-        while (Raylib.GetKeyPressed() != 0) { }
+        while (KeyPresses.Next() != 0) { }
         windowsInput.Reset();
         inputScheduler.Reset();
     }
@@ -98,7 +98,7 @@ public partial class PlayScene
     private bool UpdateTrainingControls(float dt)
     {
         if (course == null || trainingTimeline == null) return false;
-        if (!Raylib.IsWindowFocused())
+        if (!AppWindow.IsWindowFocused())
         {
             if (!trainingPaused) PauseTraining();
             ClearTrainingInput();
@@ -117,7 +117,7 @@ public partial class PlayScene
         if (InputManager.IsSystemPressed(SystemAction.TrainingMenu) || Gui.Clicked(TrainingButton(1))) { OpenTrainingMenu(); return true; }
 
         bool space = InputManager.IsSystemPressed(SystemAction.TrainingPause) || Gui.Clicked(TrainingButton(0))
-            || trainingPaused && (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter));
+            || trainingPaused && (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter));
         int direction = (TrainingHeld(SystemAction.TrainingNextBar) ? 1 : 0)
             - (TrainingHeld(SystemAction.TrainingPreviousBar) ? 1 : 0);
         int move = trainingPaused ? trainingScroll.Repeat(direction, dt) : 0;
@@ -267,9 +267,9 @@ public partial class PlayScene
     {
         bool open = trainingOptions.IsOpen || trainingFlowOpen || trainingMenuOpen;
         bool mouse = Gui.IsMouseOver(TrainingButton(2));   // ボタンをマウスで長押ししてもよい
-        bool down = Raylib.IsKeyDown(KeyConfig.BackKey) || mouse && Raylib.IsMouseButtonDown(MouseButton.Left);
+        bool down = AppWindow.IsKeyDown(KeyConfig.BackKey) || mouse && AppWindow.IsMouseButtonDown(MouseButton.Left);
         if (open || !down) trainingExitHold = -1f;
-        else if (Raylib.IsKeyPressed(KeyConfig.BackKey) || mouse && Raylib.IsMouseButtonPressed(MouseButton.Left)) trainingExitHold = 0f;
+        else if (KeyPresses.IsPressed(KeyConfig.BackKey) || mouse && AppWindow.IsMouseButtonPressed(MouseButton.Left)) trainingExitHold = 0f;
         else if (trainingExitHold >= 0f) trainingExitHold += dt;
         if (trainingExitHold < TrainingExitSeconds) return false;
         trainingExitHold = -1f;
@@ -383,7 +383,7 @@ public partial class PlayScene
     }
 
     private static bool TrainingHeld(SystemAction action) =>
-        ConfigManager.Key.SystemKeys.TryGetValue(action, out KeyboardKey key) && Raylib.IsKeyDown(key);
+        ConfigManager.Key.SystemKeys.TryGetValue(action, out KeyboardKey key) && AppWindow.IsKeyDown(key);
 
     private void ResetTrainingReview()
     {

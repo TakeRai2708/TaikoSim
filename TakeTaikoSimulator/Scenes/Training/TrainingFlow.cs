@@ -89,15 +89,15 @@ public partial class PlayScene
         {
             int move = (TrainingPressed(KeyboardKey.Right) ? 1 : 0) - (TrainingPressed(KeyboardKey.Left) ? 1 : 0)
                 + ((TrainingPressed(KeyboardKey.Down) ? 1 : 0) - (TrainingPressed(KeyboardKey.Up) ? 1 : 0)) * FlowColumns;
-            float wheel = Raylib.GetMouseWheelMove();
+            float wheel = AppWindow.GetMouseWheelMove();
             if (wheel != 0) move -= Math.Sign(wheel) * FlowColumns;
             trainingFlowCursor = Math.Clamp(trainingFlowCursor + move, 0, count - 1);
             if (trainingFlowCursor != before) MenuSounds.Ka();
         }
 
         bool play = InputManager.IsSystemPressed(SystemAction.TrainingPause) || Gui.Clicked(FlowButton(2));
-        int zoom = (Raylib.IsKeyPressed(KeyboardKey.Z) || Gui.Clicked(FlowButton(0)) ? 1 : 0)
-            - (Raylib.IsKeyPressed(KeyboardKey.X) || Gui.Clicked(FlowButton(1)) ? 1 : 0);
+        int zoom = (KeyPresses.IsPressed(KeyboardKey.Z) || Gui.Clicked(FlowButton(0)) ? 1 : 0)
+            - (KeyPresses.IsPressed(KeyboardKey.X) || Gui.Clicked(FlowButton(1)) ? 1 : 0);
         if (Gui.Clicked(FlowButton(3))) { CloseTrainingFlow(); return true; }
         if (Gui.Clicked(FlowPickButton))
         {
@@ -124,10 +124,10 @@ public partial class PlayScene
         if (trainingFlowPlaying) return false;
 
         if (InputManager.IsSystemPressed(SystemAction.TrainingBranch)) CycleTrainingBranch();
-        if (Raylib.IsKeyPressed(KeyboardKey.Delete) || Raylib.IsKeyPressed(KeyboardKey.Backspace)) { trainingSection.Clear(); MenuSounds.Ka(); }
+        if (KeyPresses.IsPressed(KeyboardKey.Delete) || KeyPresses.IsPressed(KeyboardKey.Backspace)) { trainingSection.Clear(); MenuSounds.Ka(); }
 
-        bool decide = Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
-        bool right = Raylib.IsMouseButtonPressed(MouseButton.Right);
+        bool decide = KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
+        bool right = AppWindow.IsMouseButtonPressed(MouseButton.Right);
         for (int m = FirstFlowMeasure; m < count && FlowCell(m).Y < FlowBottom; m++)
         {
             if (FlowCell(m).Y < FlowTop - 1) continue;

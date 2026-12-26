@@ -117,20 +117,43 @@ public static class PlayerSettings
     /// <summary>メニューを動かす人のデータが決まったとき：その人の値を今の設定に入れる</summary>
     public static void Activate(int slot)
     {
+        NoteEntryVolume();
         PlayerSettingsFile file = Load(slot);
+        // 入口で音量を変えていたら、その音量のまま入る（前の音量に戻さない）。その人のファイルにも書く
+        bool keepVolume = ConfigManager.Sound.VolumeChangedAtEntry;
+        if (keepVolume) { ReadSound(ConfigManager.Sound, file); Save(slot, file); }
+        ConfigManager.Sound.VolumeChangedAtEntry = false;
         ApplyGame(file, ConfigManager.Game);
         ApplySound(file, ConfigManager.Sound);
         ConfigManager.Game.Fix();
         ConfigManager.Sound.Fix();
         ActiveSlot = slot;
+        Console.WriteLine($"[PlayerSettings] データ{slot} の音量：Master {ConfigManager.Sound.MasterVolume}（{(keepVolume ? "入口の音量を引きついだ" : "その人の音量")}）");
+        if (keepVolume) ConfigManager.SaveSound();   // 印を消したことも残す
         if (!PlayerDataStore.IsGuest(slot) && !Exists(slot)) Save(slot, FromCurrent());
         Scenes.SceneManager.Current?.ApplyVolume();   // 今鳴っている曲に、その人の音量をかける
+    }
+
+    // だれも入っていない間の、変える前の音量（null = まだ見ていない）
+    private static (int, int, int, int, int)? entryVolume;
+    private static (int, int, int, int, int) VolumeOf(SoundConfig s) =>
+        (s.MasterVolume, s.SeVolume, s.MusicVolume, s.BgmVolume, s.VoiceVolume);
+
+    /// <summary>だれも入っていない間に音量が変わっていたら、印をつける（保存の前と、人が決まる前に呼ぶ）</summary>
+    public static void NoteEntryVolume()
+    {
+        if (ActiveSlot >= 0) return;
+        var now = VolumeOf(ConfigManager.Sound);
+        if (entryVolume is { } before && before != now) ConfigManager.Sound.VolumeChangedAtEntry = true;
+        entryVolume = now;
     }
 
     /// <summary>エントリーに戻ったとき：だれのファイルにも書かない。ゲストの設定・記録も忘れる</summary>
     public static void Deactivate()
     {
+        NoteEntryVolume();
         ActiveSlot = -1;
+        entryVolume = VolumeOf(ConfigManager.Sound);
         guest = null;
         SongHistory.ForgetGuest();
     }
@@ -146,6 +169,21 @@ public static class PlayerSettings
     {
         for (int slot = 1; slot <= 3; slot++)
             if (PlayerDataStore.HasName(slot) && !Exists(slot)) Save(slot, FromCurrent());
+        FindEntryVolume();
+    }
+
+    // 起動のとき：共通の音量と、最後に遊んだ人の音量が違えば、入口で変えたまま終わったということ（印が無い前の版の分も拾う）
+    //   遊んでいる間の保存は、いつも両方に同じ音量を書く（SaveActive）ので、ふつうは違わない
+    private static void FindEntryVolume()
+    {
+        int last = ConfigManager.Game.LastProfile;
+        if (!ConfigManager.SoundWasRead || !Exists(last)) return;
+        SoundConfig own = new();
+        ApplySound(Load(last), own);
+        own.Fix();
+        if (VolumeOf(own) == VolumeOf(ConfigManager.Sound)) return;
+        ConfigManager.Sound.VolumeChangedAtEntry = true;
+        Console.WriteLine($"[PlayerSettings] 入口で変えた音量（Master {ConfigManager.Sound.MasterVolume}）を、次に入る人へ引きつぎます（データ{last} は Master {own.MasterVolume}）");
     }
 
     public static void Delete(int slot)

@@ -49,6 +49,7 @@ namespace TakeTaikoSimulator.Charts
         //   ・全角/半角をそろえる(ＡＢＣ→ABC、ｶﾀｶﾅ→カタカナ)
         //   ・大文字/小文字をそろえる(ABC→abc)
         //   ・カタカナをひらがなにする(ドン→どん)
+        //   ・スペースを取る(「Angel Dream」も「angeldream」も同じ。全角も)。改行は曲名・サブタイトル・フォルダ名の境目なので残す
         public static string Normalize(string text)
         {
             string normalized = text.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
@@ -56,6 +57,7 @@ namespace TakeTaikoSimulator.Charts
             StringBuilder builder = new(normalized.Length);
             foreach (char c in normalized)
             {
+                if (c != '\n' && char.IsWhiteSpace(c)) continue;
                 // ァ(U+30A1)〜ヶ(U+30F6) → ぁ〜ゖ(0x60 引くとひらがなになる)
                 builder.Append(c >= '\u30A1' && c <= '\u30F6' ? (char)(c - 0x60) : c);
             }

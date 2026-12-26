@@ -34,7 +34,7 @@ public sealed class FeedbackScene : Scene
 
     public override void Enter()
     {
-        while (Raylib.GetCharPressed() != 0) { }
+        while (AppWindow.GetCharPressed() != 0) { }
         WindowsIme.TakeResultText();
         Gui.Reset();
     }
@@ -49,7 +49,7 @@ public sealed class FeedbackScene : Scene
     {
         bool composing = WindowsIme.IsComposing;
         string old = draft.Text;
-        for (int c; (c = Raylib.GetCharPressed()) > 0;)
+        for (int c; (c = AppWindow.GetCharPressed()) > 0;)
             if (!composing && Rune.IsValid(c) && !Rune.IsControl(new Rune(c))) draft.Insert(char.ConvertFromUtf32(c), MaxLength);
         string result = WindowsIme.TakeResultText();
         draft.Insert(result, MaxLength);
@@ -64,7 +64,7 @@ public sealed class FeedbackScene : Scene
         if (!own) confirmGuard = 2;
         if (confirmGuard > 0) { confirmGuard--; return; }
         if (!TextField.Enter) return;
-        if (Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift)) draft.Insert("\n", MaxLength);
+        if (AppWindow.IsKeyDown(KeyboardKey.LeftShift) || AppWindow.IsKeyDown(KeyboardKey.RightShift)) draft.Insert("\n", MaxLength);
         else Send();
     }
 

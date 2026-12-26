@@ -4,6 +4,7 @@ using System.Diagnostics;
 using TakeTaikoSimulator.Charts;
 using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
+using TakeTaikoSimulator.Input;
 
 namespace TakeTaikoSimulator.Scenes
 {
@@ -83,7 +84,7 @@ namespace TakeTaikoSimulator.Scenes
                 return;
             }
 
-            logoClock += Raylib.GetFrameTime();
+            logoClock += AppWindow.GetFrameTime();
             float pulse = 1f + 0.15f * MathF.Sin(logoClock * MathF.PI * 2f / 4f);
             Vector2 center = new Vector2(cx, LogoCenterY);
             if (logoGlow.Id == 0) logoGlow = MakeLogoGlow();
@@ -150,7 +151,7 @@ namespace TakeTaikoSimulator.Scenes
         public static void DrawLift()
         {
             if (liftTime < 0f) return;
-            liftTime += Math.Min(Raylib.GetFrameTime(), 1f / 30f);
+            liftTime += Math.Min(AppWindow.GetFrameTime(), 1f / 30f);
             float k = Math.Clamp(liftTime / LiftSeconds, 0f, 1f);
             if (k >= 1f) { liftTime = -1f; FreeSnapshot(); return; }
             float e = k < 0.5f ? 4f * k * k * k : 1f - MathF.Pow(-2f * k + 2f, 3f) / 2f;
@@ -170,10 +171,10 @@ namespace TakeTaikoSimulator.Scenes
             FreeSnapshot();
             RenderTexture2D rt = Raylib.LoadRenderTexture(Screen.Width, Screen.Height);
             if (rt.Id == 0) return;
-            Raylib.BeginTextureMode(rt);
+            AppWindow.BeginTextureMode(rt);
             Raylib.ClearBackground(BackColor);
             DrawCurtain(1f, liftSkin, null);
-            Raylib.EndTextureMode();
+            AppWindow.EndTextureMode();
             // 半透明の重ね描きで、絵の透明度(α)が1より下がったところがあると、そこだけ早く消えて見える。全部 α=255 にそろえる
             Image img = Raylib.LoadImageFromTexture(rt.Texture);
             Raylib.UnloadRenderTexture(rt);
@@ -282,7 +283,7 @@ namespace TakeTaikoSimulator.Scenes
                     if (shownProgress < 0.995f) return;   // 100% を見せてから
                     doneTimer += dt;
                     float wait = SongList.ErrorCount > 0 ? ErrorWait : DoneWait;
-                    bool skip = Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+                    bool skip = KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
                     if (doneTimer >= wait || skip) GoNext();
                     break;
             }
@@ -300,7 +301,7 @@ namespace TakeTaikoSimulator.Scenes
             int slot = game.LastProfile;
             if (game.EnabledFast?.QuickBoot != true || slot is < 1 or > 3 || !PlayerDataStore.HasName(slot)
                 || game.LastSide is < 0 or > 1 || game.LastKeySet is < 0 or > 1
-                || Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift))
+                || AppWindow.IsKeyDown(KeyboardKey.LeftShift) || AppWindow.IsKeyDown(KeyboardKey.RightShift))
                 return new EntryScene();
             try
             {
@@ -351,7 +352,7 @@ namespace TakeTaikoSimulator.Scenes
             float songs = step >= Step.Done ? 1f
                 : (float)SongList.ScanProgress;
             float actual = skin * 0.5f + songs * 0.5f;
-            shownProgress += (actual - shownProgress) * (1f - MathF.Exp(-10f * Raylib.GetFrameTime()));
+            shownProgress += (actual - shownProgress) * (1f - MathF.Exp(-10f * AppWindow.GetFrameTime()));
             if (actual - shownProgress < 0.002f) shownProgress = actual;
 
             DrawCurtain(shownProgress, SkinLine(), () =>
@@ -374,7 +375,7 @@ namespace TakeTaikoSimulator.Scenes
 
             if (fadeInTime < FadeInSeconds)
             {
-                fadeInTime += Math.Min(Raylib.GetFrameTime(), 1f / 30f);
+                fadeInTime += Math.Min(AppWindow.GetFrameTime(), 1f / 30f);
                 float k = Math.Clamp(fadeInTime / FadeInSeconds, 0f, 1f);
                 float shown = 1f - MathF.Pow(1f - k, 3f);
                 Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, Raylib.ColorAlpha(Color.Black, 1f - shown));

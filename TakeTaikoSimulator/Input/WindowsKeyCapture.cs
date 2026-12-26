@@ -27,7 +27,7 @@ namespace TakeTaikoSimulator.Input
         public bool CaptureEnabled { get; set; }
         public bool IsActive => hookHandle != 0 || touchActive;
 
-        // Android 版：タッチの時刻を、Windows のキーの時刻と同じ道に流す（mobile/Game/TouchDrum.cs から）
+        // Android 版のタッチと Mac のキー（MacKeyCapture）：押した時刻を、Windows のキーの時刻と同じ道に流す（mobile/Game/TouchDrum.cs から）
         private static readonly List<WindowsKeyCapture> touchTargets = new();
         private bool touchActive;
         internal static void AddTouch(KeyboardKey key, bool down, long at, double ageMs)
@@ -55,6 +55,13 @@ namespace TakeTaikoSimulator.Input
                 touchActive = true;
                 touchTargets.Add(this);
                 Status = "タッチの時刻：動作中";
+                return true;
+            }
+            if (MacKeyCapture.Active)
+            {
+                touchActive = true;
+                touchTargets.Add(this);
+                Status = "Mac のキーの時刻：動作中";
                 return true;
             }
             if (!OperatingSystem.IsWindows())

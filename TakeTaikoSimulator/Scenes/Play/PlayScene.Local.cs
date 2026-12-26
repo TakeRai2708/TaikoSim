@@ -1,5 +1,6 @@
 using Raylib_cs;
 using TakeTaikoSimulator.Charts;
+using TakeTaikoSimulator.Input;
 
 namespace TakeTaikoSimulator.Scenes;
 
@@ -25,7 +26,7 @@ public partial class PlayScene
     }
 
     internal void EnqueueLocalKey(int key) { if (LocalResult == null) localKeys.Enqueue(key); }
-    private int NextLocalKey() => localPlay ? (localKeys.TryDequeue(out int key) ? key : 0) : Raylib.GetKeyPressed();
+    private int NextLocalKey() => localPlay ? (localKeys.TryDequeue(out int key) ? key : 0) : KeyPresses.Next();
 
     internal void RestartLocal(double start)
     {

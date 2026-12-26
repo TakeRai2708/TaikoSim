@@ -222,7 +222,7 @@ namespace TakeTaikoSimulator.Scenes
             if (UpdateSwitch()) return;
 
             bool pressed = InputManager.IsDonPressed()
-                           || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+                           || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
             if (!pressed) return;
 
             if (!Switched && age < FullyShownAt)

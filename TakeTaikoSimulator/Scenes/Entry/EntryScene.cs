@@ -211,7 +211,7 @@ public sealed class EntryScene : Scene
         if (exitOpen) { UpdateExit(dt); return; }
 
         // ① 黄色い板：どちらのキーの組でも始められる（Enter は1Pのキーの組）
-        if (InputManager.IsKeySetDonPressed(0) || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter)) OpenData(0);
+        if (InputManager.IsKeySetDonPressed(0) || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)) OpenData(0);
         else if (InputManager.IsKeySetDonPressed(1)) OpenData(1);
     }
 
@@ -221,15 +221,15 @@ public sealed class EntryScene : Scene
         exitAge += dt;
         if (exitAge < ExitOpenSeconds) return;
         int move = 0;
-        if (Raylib.IsKeyPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, 0) || InputManager.IsKeySetPressed(DrumPart.LeftKa, 1)) move--;
-        if (Raylib.IsKeyPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, 0) || InputManager.IsKeySetPressed(DrumPart.RightKa, 1)) move++;
+        if (KeyPresses.IsPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, 0) || InputManager.IsKeySetPressed(DrumPart.LeftKa, 1)) move--;
+        if (KeyPresses.IsPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, 0) || InputManager.IsKeySetPressed(DrumPart.RightKa, 1)) move++;
         if (move != 0)
         {
             int next = Math.Clamp(exitCursor + move, 0, 1);
             if (next != exitCursor) { exitCursor = next; MenuSounds.Ka(); }
             return;
         }
-        if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter)
+        if (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)
             || InputManager.IsKeySetDonPressed(0) || InputManager.IsKeySetDonPressed(1))
             DecideExit(exitCursor);
     }
@@ -298,15 +298,15 @@ public sealed class EntryScene : Scene
         }
         if (sideAge < SideOpenSeconds) return;   // 出てくる途中は押せない（開いたドンで、そのまま決まらないように）
         int move = 0;
-        if (Raylib.IsKeyPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, sideKeySet)) move--;
-        if (Raylib.IsKeyPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, sideKeySet)) move++;
+        if (KeyPresses.IsPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, sideKeySet)) move--;
+        if (KeyPresses.IsPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, sideKeySet)) move++;
         if (move != 0)
         {
             int next = Math.Clamp(sideCursor + move, 0, 2);
             if (next != sideCursor) { sideCursor = next; MenuSounds.Ka(); }
             return;
         }
-        if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter) || InputManager.IsKeySetDonPressed(sideKeySet))
+        if (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter) || InputManager.IsKeySetDonPressed(sideKeySet))
             DecideSide(sideCursor);
     }
 
@@ -499,6 +499,7 @@ public sealed class EntryScene : Scene
 
     // ③ どちらの太鼓で
     private const float SideGuideDrop = 44f;
+    private const float SidePlateX = 800f, SidePlateY = 578f, SidePlateScale = 0.95f;   // 名札：板の中、どんちゃんの下（どのスキンでも同じ）
     private void DrawSide(bool interactive)
     {
         float open = Math.Clamp(sideAge / SideOpenSeconds, 0f, 1f);
@@ -531,7 +532,7 @@ public sealed class EntryScene : Scene
                 var (charaX, charaY, charaScale) = SideCharaPlace(chara.ContentArea());
                 chara.Draw(charaX, charaY, charaScale, alpha: open);
                 if (open >= 1f) PuchiChara.Draw(profile, sideKeySet, "sideSelect");
-                NamePlate.Draw(profile, sideKeySet, 800f, 578f, 0.95f, open);
+                NamePlate.Draw(profile, sideKeySet, SidePlateX, SidePlateY, SidePlateScale, open);
             }
             // 下の操作の表示（えらぶ・決定）。本家のスクショで、白い台が x 778〜1142・y 865〜950（データ選択より 44px 下）
             join.DrawGuideOnly(SideGuideDrop, open);
@@ -545,7 +546,7 @@ public sealed class EntryScene : Scene
             SmoothShapes.Border(panel, 28f, 1.5f, Gui.WithAlpha(Gui.BorderColor, open));
             Gui.DrawCentered("どちらの太鼓であそびますか？", new Rectangle(panel.X, panel.Y + 70, panel.Width, 70), 52, Gui.WithAlpha(Gui.TextColor, open));
             Gui.DrawCentered("ひだり = 1P　　みぎ = 2P　　（叩くキーは、今叩いた方のまま）", new Rectangle(panel.X, panel.Y + 170, panel.Width, 40), 26, Gui.WithAlpha(Gui.SubTextColor, open));
-            if (open >= 1f) NamePlate.Draw(profile, sideKeySet, 791f, 240f, 1f);   // 名札（絵が無いスキンでも、だれのか分かるように）
+            NamePlate.Draw(profile, sideKeySet, SidePlateX, SidePlateY, SidePlateScale, open);   // 名札（12/26 たけらい「どんちゃんの下にして欲しい」。前は板の上の外側）
             Color[] colors = { new(226, 58, 58, 255), Gui.TrackColor, new(58, 120, 226, 255) };
             for (int i = 0; i < 3; i++)
             {

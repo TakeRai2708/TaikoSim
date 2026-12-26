@@ -303,7 +303,7 @@ namespace TakeTaikoSimulator.Scenes
             float scale = Math.Min(1f, 7f / scoreText.Length);
             float bounce = 0.15f * MathF.Sin(MathF.PI * scoreBounceElapsed / ScoreBounceSeconds);
             if (!DrawDigits(scoreText, 272, 287, scale, bounce, true))
-                Raylib.DrawText(scoreText, Math.Max(8, 272 - scoreText.Length * 25), 292, 42, Color.White);
+                FontManager.DrawPlain(scoreText, Math.Max(8, 272 - scoreText.Length * 25), 292, 42, Color.White);
         }
 
         private void DrawCourseSymbol(Course course)
@@ -407,7 +407,7 @@ namespace TakeTaikoSimulator.Scenes
                             new Rectangle(x + i * spacing, y, width, height), Vector2.Zero, 0f,
                             Raylib.ColorAlpha(Color.White, alpha));
                     }
-                    else Raylib.DrawText(ScoreDigitText[digit], (int)(x + i * spacing), (int)y, 32,
+                    else FontManager.DrawPlain(ScoreDigitText[digit], (int)(x + i * spacing), (int)y, 32,
                         Raylib.ColorAlpha(Color.Orange, alpha));
                 }
             }
@@ -588,7 +588,7 @@ namespace TakeTaikoSimulator.Scenes
                     DrawPart(text, new Rectangle(0, 2 * height, text.Width, height), 1792, soulY,
                         tint: Raylib.ColorAlpha(Color.White, 1f - soulFlashAge / 0.16f));
             }
-            else Raylib.DrawText("SOUL", 1805, 232, 28, Color.White);
+            else FontManager.DrawPlain("SOUL", 1805, 232, 28, Color.White);
         }
 
         private static float[] CreateCellAges()
@@ -696,7 +696,7 @@ namespace TakeTaikoSimulator.Scenes
                 stats.IsClear ? Color.Gold : Color.Red);
             int border = (int)(GaugeX + 6 + 1050 * stats.Norma / 100);
             Raylib.DrawRectangle(border, 230, 3, 50, Color.White);
-            Raylib.DrawText(stats.IsClear ? "CLEAR" : "SOUL", 1800, 238, 28, Color.White);
+            FontManager.DrawPlain(stats.IsClear ? "CLEAR" : "SOUL", 1800, 238, 28, Color.White);
         }
 
         private static void DrawPart(Texture2D texture, Rectangle source, float x, float y,

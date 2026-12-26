@@ -29,6 +29,8 @@ dotnet build TakeTaikoSimulator.csproj -c Release -p:EnableWindowsTargeting=true
 | `bot-check` | みんなで演奏の AUTO の演奏の計算 | `dotnet run --project tools/bot-check` |
 | `search-input-check` | 検索の入力欄 | `dotnet run --project tools/search-input-check` |
 | `selection-skip-check` | 選曲のダブルタップ | `dotnet run --project tools/selection-skip-check` |
+| `mac-key-check` | 短く押したキー・引っかかったときの連打（**Mac だけ**。小さい窓が少し出る） | `dotnet run --project tools/mac-key-check`。SDL3 の窓は後ろに `-- sdl` |
+| `sdl-window-check` | 窓・マウス・文字・日本語入力・全画面と、raylib の窓と同じ絵になるか（**Mac だけ**。先に `tools/macos/get-sdl3.sh`。動いている間は、ほかのアプリを触らない） | `dotnet run --project tools/sdl-window-check -- check raylib`、`-- check sdl`、`-- compare TakeTaikoSimulator` の順。間隔は `-- pace sdl 60 1 5` |
 
 ## B. 先に Release でビルドが要るもの（`TaikoSim/bin/Release/net10.0-windows/TakeTaiko.dll` を使う）
 

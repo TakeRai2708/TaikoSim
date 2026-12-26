@@ -7,6 +7,7 @@ internal static class AppIcon
 {
     public static void Apply()
     {
+        if (AppWindow.IsSdl) return;   // 今の SDL3 は Mac だけ。Mac のアイコンはアプリ（.app）のもので、窓には無い
         // 埋め込みなので、作業フォルダやスキンに関係なく読み込める。
         using var stream = typeof(AppIcon).Assembly.GetManifestResourceStream("TakeTaikoSimulator.AppIcon.png");
         if (stream == null) { Console.WriteLine("[Icon] 埋め込み画像が見つかりません"); return; }

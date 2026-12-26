@@ -6,7 +6,13 @@ public static class DataPaths
 {
     public const string FolderName = "TakeTaikoSimulator";
     public static string AppFolder => AppContext.BaseDirectory;
-    public static string Root => AppFolder;
+    // データ(設定・曲・スキン・ログ)を置く場所
+    //   Windows … exe の横(今までどおり)
+    //   macOS   … 書類(~/Documents)の TakeTaiko。.app の中は書き換えられない(署名がこわれる)ので外に出す。曲を入れやすいように書類にした
+    //   そのほか … exe の横
+    public static string Root { get; } = OperatingSystem.IsMacOS()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "TakeTaiko") + Path.DirectorySeparatorChar
+        : AppFolder;
     public static string Data(params string[] parts) => Path.Combine(new[] { Root }.Concat(parts).ToArray());
 
     private const string BundledPrefix = "Bundled/";
@@ -94,6 +100,12 @@ public static class DataPaths
     //   曲が多いと長くかかる。前は何も出ず、固まって見えた（12/24 たけらい「初回起動長い」）→ すぐ終わらなければ進み具合を出す
     public static void Prepare()
     {
+        // macOS：データは書類/TakeTaiko。アプリのスキン・音色をコピーするだけで、Windows の前の保存先からの引きつぎはしない
+        if (!string.Equals(Path.GetFullPath(Root), Path.GetFullPath(AppFolder), StringComparison.OrdinalIgnoreCase))
+        {
+            CopyBundled();
+            return;
+        }
         string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         if (string.IsNullOrEmpty(documents)) return;
         string source = Path.Combine(documents, FolderName);
@@ -186,4 +198,38 @@ public static class DataPaths
             file.CopyTo(target);
             progress?.Add(file.Length);
         });
+
+    // データの場所が exe の横でないとき(macOS)：アプリに入れて配った Simple スキンと音色を、無ければデータの場所へコピーする
+    //   上書きはしない(自分で変えたものを消さないように)。新しい版のスキンは、あとで更新のしくみで届ける
+    private static readonly string[] BundledFolders = [Path.Combine("Skins", "TaikoSim-Simple"), "HitSounds"];
+
+    private static void CopyBundled()
+    {
+        try
+        {
+            Directory.CreateDirectory(Root);
+            foreach (string name in BundledFolders)
+            {
+                string source = Path.Combine(AppFolder, name);
+                string target = Path.Combine(Root, name);
+                if (!Directory.Exists(source) || Directory.Exists(target)) continue;
+                CopyFolder(source, target);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[データ] アプリのスキン・音色をコピーできませんでした: {ex.Message}");
+        }
+    }
+
+    private static void CopyFolder(string source, string destination)
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+        foreach (string file in Directory.EnumerateFiles(source, "*", options))
+        {
+            string target = Path.Combine(destination, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+    }
 }

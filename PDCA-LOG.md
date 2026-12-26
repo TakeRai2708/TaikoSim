@@ -2170,3 +2170,69 @@
   - 効果音が出ないのはシンプルスキンだけ（たけらい「simpleskinが悪いかもしれない」のとおり）：素材 243 個のうち 13 個目で取り出しが止まって、225 個目からの音 16 個が無かった。0.1.4 で直っているはず（実機は未確認）。
   - 演奏の背景が真っ黒：zip を作る道具が `.aup2` を編集用とまちがえて外していた（Claude のミス）。本体は背景・演出の動きに使う。`スキンの背景を直す.cmd` で足りない分だけ送る。
   - 録音の最大が 0dB にはりついている所がある（全体の約1.5%）。音の割れは未確認。
+
+## PDCA-20261225-20 macOS 版の1歩目：platform-split を今の master に入れ直す（作業ブランチ claude/macos-app）
+
+- たけらい「mac で作業中だから iOS と mac 版作るぞ」。順番は Mac 版が先、Mac での作業は Mac の Claude Code、iPhone は無料の Apple ID（自分の iPhone だけ・7日ごとに入れ直し）。
+- **D**：`claude/platform-split`（11/26 の2コミット）を master（997ee0e）に入れ直した。ぶつかった所：
+  - `DataPaths`：master の「exe の横に置く・前の保存先からコピー」はそのまま。Mac（Root ≠ exe の横）は、アプリのスキン・音色をコピーするだけで、前の保存先からの引きつぎはしない。`WriteBundled` は Root へ、`MenuSounds` の自作の音は Root から読む。
+  - `DiscordPresence`：master の「パイプが無いときは Connect を呼ばない」（12/22）を、Windows の分かれ道に入れた。Mac・Linux はソケット。
+  - csproj：ANGLE の説明は master のまま（Electron 43.10.0）、Windows だけの条件を付けた。`.gitignore` は両方。
+  - `build-app.sh` に `-p:EnableEosSdk=false`。`fast-check` が Mac だけの `.dylib` を「ZIP に入らない」と数えていたのを直した。
+- **C**：osx-arm64 のビルド エラー0 PASS／osx-arm64 の publish（libraylib.dylib・Skins・HitSounds あり）PASS／Windows 向けビルド エラー0 PASS／`fast-check` 65 PASS。Mac での起動・.app・音・AOT は NOT RUN（Mac が要る）。
+- **A**：Mac の Claude Code で `tools/macos/README.md` の「Mac の Claude Code で続きをやるとき」を上から。iOS は Mac 版が動いてから、お試しアプリ（絵・音・タッチ）で始める。
+- 追記（12/26、借りた Mac・Apple シリコン・macOS 26.7.3）：`build-app.sh` が `RID?: unbound variable` で止まった（FAIL）。Mac の bash 3.2 が `$RID、` の「、」まで変数名と読むため。`${RID}` に直した（同じ書き方の `$ARCH）` も）。署名を断られても止まらないようにした。直したあとの Mac での確認は NOT RUN。
+- 追記（12/26、M5 の Mac）：`build-app.sh` → `TakeTaiko.app` → 起動まで PASS（たけらい「いけた！開いた！」）。「画質悪い気がする」→ raylib 6.0 は Mac で `FLAG_WINDOW_HIGHDPI` が無いと Retina の画素を使わない（rcore_desktop_glfw.c の `GLFW_SCALE_FRAMEBUFFER`）。Mac だけ付けた。全画面のマウスの位置も、画素の数に合わせて直した。osx-arm64・Windows 向けのビルド PASS。Mac での見た目・全画面のマウス・重さは NOT RUN。
+- 追記（12/26、M5 の Mac）：Retina の直しは見た目 PASS（スクショで文字がくっきり）。「どちらの太鼓で」のシンプルスキンの名札を、板の上の外側（791, 240）から、絵のあるスキンと同じ板の中（800, 578・0.95倍）へ（たけらい「どんちゃんの下にして欲しい」）。Windows のシンプルスキンも同じに変わる。携帯以外では名札の位置を勝手に変えないこと（たけらい）。ビルド PASS、画面での確認は NOT RUN。
+- 追記（12/26）：曲を持ってこなくても音とキーを確かめられるように `tools/macos/make-test-song.py`（自作の音だけ。約36秒）。`TjaParser` で読めて、最初の音符 2000ms・連打・風船あり PASS。Mac の BASS の音・キーは NOT RUN。
+
+## PDCA-20261226-01 macOS 版：キーがときどき反応しない（作業ブランチ claude/macos-app、基点 fa9c883・未コミット）
+
+- **P**：Mac の実機で「メニューでも演奏でもキーが反応しないときがある」。コードから見えた原因は2つ。
+  - メニュー：`Raylib.IsKeyPressed` は、1フレームの間に押して離したキーを見のがす。
+  - 演奏：Mac では押した時刻が取れず、受け取った時刻で 25ms のチャタリング除けをしていた。画面が引っかかると、同じキーのふつうの連打まで捨てていた。
+- **D**：
+  - `KeyPresses`：フレームの最初に raylib の押下の列を全部受け取る。`Raylib.IsKeyPressed`・`GetKeyPressed` を使っていた所は全部これに変えた（Windows・Android も同じ道を通る）。
+  - `MacKeyCapture`：`NSEvent` の時刻を `WindowsKeyCapture.AddTouch` に渡す。Mac の判定も、フレームの時刻ではなく押した時刻になる。
+  - `KeyChatter`：チャタリング除けを `PlayScene` から分けた。押した時刻が分からないキーは捨てない（Windows の動きは変えていない）。
+- **C**：`tools/mac-key-check`（Mac の本物の窓に NSEvent を流す）全部 PASS。前の見かたでは、短く押したキーが消え、40ms おきの5打が1打になることも同じテストで確認。osx-arm64 の Release ビルド エラー0。`.app` の起動 PASS。実際のキーボード PASS（12/26 ユーザー「直った」）。Windows・Android・AOT は NOT RUN。
+- **A**：また反応しないときは、内蔵キーボードの同時押しの限界（`E R D F` など、かたまったキー）を調べる。Windows も受け取った時刻で見ているので、大きく引っかかると同じことが起きうる（未確認）。
+
+## PDCA-20261226-02S SDL3（Metal）の試作（作業ブランチ claude/sdl3-prototype）
+
+- **P**：ユーザー「raylib じゃなくていいんじゃない」。本体を変えずに、同じ場面を raylib と SDL3 で描いて比べる。
+- **D**：`tools/sdl3-prototype`。本体は変えていない。SDL3 3.4.22 は公式から取り、`work/` に置いた（Git には入れない）。
+- **C**：数字は `tools/sdl3-prototype/README.md`。絵の差は最大 1/255。縁取り文字の多い場面で 7.8ms → 0.3ms。
+- **見つけたこと**：Mac の raylib で上限 60 にすると実際は 58.4 FPS で、60Hz の画面では1秒に約2回、同じ絵が続く。上限 124（垂直同期オフ）なら 120.0 FPS でそろう。raylib の垂直同期は 60Hz にそろわなかった。実際のゲームでの見た目は NOT RUN。
+- **A**：移すなら、raylib と同じ名前の関数を SDL3 で作り、中身を順番に差し替える。
+
+## PDCA-20261227-01S SDL3 への移行の1段目：窓とキー入力（作業ブランチ claude/sdl3-prototype）
+
+- **P**：ユーザー「窓とキー入力を SDL3 で作る。raylib 版も遊べるまま残す」。
+- **D**：
+  - `AppWindow`：窓・キー・マウス・時計・画面の入れ替えの、ただ1つの入り口。約190か所の `Raylib.…` をここに通した。raylib と SDL3 のどちらかに渡す。
+  - `SdlWindow`：SDL3 の窓。絵は、この窓の OpenGL に raylib の `rlgl` で描く（Metal にするのは次の段階）。文字の欄にいる間だけ日本語入力を使う。上限 FPS は「前の予定＋1枚ぶん」まで待つ。
+  - 設定「画面 → 窓とキー入力」。初期値は raylib。`libSDL3.dylib` がある Mac だけに出る。起動できなければ raylib で起動する。
+  - `tools/macos/get-sdl3.sh`（公式から取り、SHA-256 を確かめる。Git には入れない）、`tools/sdl-window-check`。
+- **C**：
+  - PASS：sdl-window-check（raylib・SDL3。窓の絵の差 0）、mac-key-check（raylib・SDL3。キー 91 個）、fast・training・dan・bot・search・search-input・selection-skip・display-index・chara、Release と AOT（osx-arm64）のビルド。
+  - 60Hz・上限 60・垂直同期オフ・5秒：raylib 59.3 FPS で絵なし 5/299、SDL3 60.1 FPS で 0/299。
+  - 本物のゲームを SDL3 で起動して、入口・モード選択・設定・終了まで動いた。
+  - FAIL（変更前の f71b349 でも同じ）：nameplate-check・record-check。Mac のデータの置き場所に合っていない。
+  - NOT RUN：SDL3 での選曲・演奏・再起動ボタン・本物の日本語入力（イベントを直接流して確認しただけ）、AOT 版の起動、Windows・Android（どちらも raylib のまま。入り口を通す変更は入る）。
+- **A**：実機で演奏して問題がなければ、2段目（画像と図形を SDL3 の GPU＝Metal で描く）へ。
+
+## PDCA-20261227-02S 入口で変えた音量が、人が決まると前の音量に戻る（作業ブランチ claude/sdl3-prototype）
+
+- **P**：ユーザー「どちらの太鼓を使いますかの画面になると、音量が変わる」。
+- **D**：音量は人ごとに保存していて、入る人が決まると `PlayerSettings.Activate` がその人の前の値で上書きしていた。だれも入っていない間に音量が変わったら `SoundConfig.VolumeChangedAtEntry` に印を残し、次に入った人へその音量を引きついで保存する。変えていなければ、今までどおりその人の音量になる。
+  - 1回目の直し方では「まだ変わる」。印の無い前の版で食い違ったファイル（共通 0・データ1 は 10）を拾えていなかった。起動のとき、共通の音量が最後に遊んだ人と違えば、入口で変えた分として引きつぐ。音の設定を読めなかったときは引きつがない（初期値の 100 で上書きしない）。
+- **C**：nameplate-check に10件を追加（全98件 PASS。1回目の版では、起動し直しの件が FAIL）。fast 65・training 904・dan 24 PASS。使い捨てデータで同じ食い違いを作り、本物のゲーム（SDL3）で入って、Master 0 のまま保存されることをログとファイルで確認。ユーザーから「なおった」（1回目の版で、両方が 10 にそろった後）。
+- **A**：音量がまた変わったら、ログの `[PlayerSettings]` の行で、どちらの音量になったかを見る。
+
+## PDCA-20261227-04S 曲の検索でスペースを無視する
+
+- **P**：ユーザー「検索、スペース考慮しないようにして欲しい」。
+- **D**：`SongSearch.Normalize` で、曲名側・入力側の両方からスペース（全角も）を取る。改行は曲名・サブタイトル・フォルダ名の境目なので残す。
+- **C**：search-check に6件を追加し、25件 PASS（変更前の版では FAIL）。実機の検索画面は NOT RUN。
+- **A**：実機で「スペースのある曲名」をスペースなしで探す。

@@ -58,16 +58,16 @@ namespace TakeTaikoSimulator.Scenes
 
         public override void Update(float dt)
         {
-            float wheel = Raylib.GetMouseWheelMove();
-            if (Raylib.IsKeyDown(KeyboardKey.Down)) wheel -= dt * 12f;
-            if (Raylib.IsKeyDown(KeyboardKey.Up)) wheel += dt * 12f;
-            if (Raylib.IsKeyPressed(KeyboardKey.PageDown)) wheel -= ViewHeight / 40f;
-            if (Raylib.IsKeyPressed(KeyboardKey.PageUp)) wheel += ViewHeight / 40f;
-            if (Raylib.IsKeyPressed(KeyboardKey.End)) wheel -= 9999f;
-            if (Raylib.IsKeyPressed(KeyboardKey.Home)) wheel += 9999f;
+            float wheel = AppWindow.GetMouseWheelMove();
+            if (AppWindow.IsKeyDown(KeyboardKey.Down)) wheel -= dt * 12f;
+            if (AppWindow.IsKeyDown(KeyboardKey.Up)) wheel += dt * 12f;
+            if (KeyPresses.IsPressed(KeyboardKey.PageDown)) wheel -= ViewHeight / 40f;
+            if (KeyPresses.IsPressed(KeyboardKey.PageUp)) wheel += ViewHeight / 40f;
+            if (KeyPresses.IsPressed(KeyboardKey.End)) wheel -= 9999f;
+            if (KeyPresses.IsPressed(KeyboardKey.Home)) wheel += 9999f;
             scroll = Math.Clamp(scroll - wheel * 40f, 0f, MaxScroll);
 
-            if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter) || InputManager.IsDonPressed())
+            if (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter) || InputManager.IsDonPressed())
                 OnBack();
         }
 

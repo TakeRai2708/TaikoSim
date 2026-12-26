@@ -130,16 +130,16 @@ public sealed class DressingScene : Scene
             }
             return;
         }
-        if (Raylib.IsKeyPressed(KeyboardKey.Tab) && LocalSession.Count > 1)
+        if (KeyPresses.IsPressed(KeyboardKey.Tab) && LocalSession.Count > 1)
         { side = 1 - side; SyncCursor(); }
-        int tab = (Raylib.IsKeyPressed(KeyboardKey.Right) ? 1 : 0) - (Raylib.IsKeyPressed(KeyboardKey.Left) ? 1 : 0);
+        int tab = (KeyPresses.IsPressed(KeyboardKey.Right) ? 1 : 0) - (KeyPresses.IsPressed(KeyboardKey.Left) ? 1 : 0);
         if (tab != 0) { category = Math.Clamp(category + tab, 0, Categories.Length - 1); SyncCursor(); }
-        int move = (Raylib.IsKeyPressed(KeyboardKey.Down) || Raylib.IsKeyPressedRepeat(KeyboardKey.Down) || InputManager.IsDrumPressed(DrumPart.RightKa, side) ? 1 : 0)
-            - (Raylib.IsKeyPressed(KeyboardKey.Up) || Raylib.IsKeyPressedRepeat(KeyboardKey.Up) || InputManager.IsDrumPressed(DrumPart.LeftKa, side) ? 1 : 0);
-        float wheel = Raylib.GetMouseWheelMove();
+        int move = (KeyPresses.IsPressed(KeyboardKey.Down) || AppWindow.IsKeyPressedRepeat(KeyboardKey.Down) || InputManager.IsDrumPressed(DrumPart.RightKa, side) ? 1 : 0)
+            - (KeyPresses.IsPressed(KeyboardKey.Up) || AppWindow.IsKeyPressedRepeat(KeyboardKey.Up) || InputManager.IsDrumPressed(DrumPart.LeftKa, side) ? 1 : 0);
+        float wheel = AppWindow.GetMouseWheelMove();
         if (wheel != 0 && Raylib.CheckCollisionPointRec(Screen.GetMousePosition(), List)) move -= Math.Sign(wheel);
         if (move != 0 && Count > 0) Select(cursor + move);
-        if (InputManager.IsDonPressed(side) || Raylib.IsKeyPressed(KeyboardKey.Enter))
+        if (InputManager.IsDonPressed(side) || KeyPresses.IsPressed(KeyboardKey.Enter))
         {
             if (category == 3 && cursor < NameRows) BeginNameEdit(cursor == 1);
             else Apply();

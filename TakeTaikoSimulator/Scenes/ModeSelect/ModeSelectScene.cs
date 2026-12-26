@@ -263,7 +263,7 @@ namespace TakeTaikoSimulator.Scenes
                 join.OpenForNewPlayer();
                 return;
             }
-            if (Raylib.IsKeyPressed(KeyboardKey.F5))
+            if (KeyPresses.IsPressed(KeyboardKey.F5))
             {
                 SceneManager.Simple(new EntryScene(selectData: true));
                 return;
@@ -272,12 +272,12 @@ namespace TakeTaikoSimulator.Scenes
             int move = 0;
             if (InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPressed(KeyboardKey.Up)) move--;
             if (InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPressed(KeyboardKey.Down)) move++;
-            float wheel = Raylib.GetMouseWheelMove();
+            float wheel = AppWindow.GetMouseWheelMove();
             if (wheel > 0) move--;
             else if (wheel < 0) move++;
             if (move != 0) Move(move);
 
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 Decide();
         }
 
@@ -363,12 +363,12 @@ namespace TakeTaikoSimulator.Scenes
             int move = 0;
             if (InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPressed(KeyboardKey.Left)) move--;
             if (InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPressed(KeyboardKey.Right)) move++;
-            float wheel = Game.IsSettingsOpen ? 0f : Raylib.GetMouseWheelMove();   // ホイールでも変えられる（上で左、下で右）
+            float wheel = Game.IsSettingsOpen ? 0f : AppWindow.GetMouseWheelMove();   // ホイールでも変えられる（上で左、下で右）
             if (wheel > 0) move--;
             else if (wheel < 0) move++;
             if (move != 0) MoveCategory(move);
 
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 DecideCategory();
         }
 
@@ -420,7 +420,7 @@ namespace TakeTaikoSimulator.Scenes
             if (tja != null) SceneManager.ChangeScene(new PlayScene(tja));
         }
 
-        private static bool KeyPressed(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
+        private static bool KeyPressed(KeyboardKey key) => KeyPresses.IsPressed(key) || AppWindow.IsKeyPressedRepeat(key);
 
         // ===== 描画 =====
 

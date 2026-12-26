@@ -196,7 +196,7 @@ namespace TakeTaikoSimulator.UI
             if (IsOpen && !Closing) return;
             IsOpen = true;
             // マウスで「オプション」を押して開いた（どの画面も、押したコマのうちに Open を呼ぶ）
-            wide = Raylib.IsMouseButtonPressed(MouseButton.Left);
+            wide = AppWindow.IsMouseButtonPressed(MouseButton.Left);
             wideKeys = false;
             undoReset = null;
             openTime = 0f;
@@ -252,7 +252,7 @@ namespace TakeTaikoSimulator.UI
             openTime += step;
             if (!Opened || Game.IsSettingsOpen)
             {
-                while (Raylib.GetKeyPressed() != 0) { }
+                while (KeyPresses.Next() != 0) { }
                 DiscardTypedChars();
                 windowsInput.Reset();
                 return;
@@ -266,7 +266,7 @@ namespace TakeTaikoSimulator.UI
             long frameClock = Stopwatch.GetTimestamp();
             double nowMs = Stopwatch.GetElapsedTime(0, frameClock).TotalMilliseconds;
             windowsInput.Drain(null, 0, nowMs);
-            OptionPress press = ReadPress(Raylib.GetKeyPressed, LocalSession.MenuPlayer);
+            OptionPress press = ReadPress(KeyPresses.Next, LocalSession.MenuPlayer);
 
             if (editRow >= 0)
             {
@@ -278,7 +278,7 @@ namespace TakeTaikoSimulator.UI
             if (press.Action == OptionAction.None)
             {
                 int c;
-                while ((c = Raylib.GetCharPressed()) > 0)
+                while ((c = AppWindow.GetCharPressed()) > 0)
                 {
                     if (!NoTyping(items[cursor].Kind)
                         && (char.IsAsciiDigit((char)c) || (c == '.' && items[cursor].Kind == Kind.HiSpeed)))
@@ -312,12 +312,12 @@ namespace TakeTaikoSimulator.UI
             }
             if (press.Action != OptionAction.None) return;
 
-            if (Raylib.IsKeyPressedRepeat(KeyboardKey.Left)) ApplyAction(OptionAction.Decrease);
-            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.Right)) ApplyAction(OptionAction.Increase);
-            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.Up)) ApplyAction(OptionAction.Up);
-            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.Down)) ApplyAction(OptionAction.Down);
-            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.PageUp)) ApplyAction(OptionAction.PreviousPage);
-            else if (Raylib.IsKeyPressedRepeat(KeyboardKey.PageDown)) ApplyAction(OptionAction.NextPage);
+            if (AppWindow.IsKeyPressedRepeat(KeyboardKey.Left)) ApplyAction(OptionAction.Decrease);
+            else if (AppWindow.IsKeyPressedRepeat(KeyboardKey.Right)) ApplyAction(OptionAction.Increase);
+            else if (AppWindow.IsKeyPressedRepeat(KeyboardKey.Up)) ApplyAction(OptionAction.Up);
+            else if (AppWindow.IsKeyPressedRepeat(KeyboardKey.Down)) ApplyAction(OptionAction.Down);
+            else if (AppWindow.IsKeyPressedRepeat(KeyboardKey.PageUp)) ApplyAction(OptionAction.PreviousPage);
+            else if (AppWindow.IsKeyPressedRepeat(KeyboardKey.PageDown)) ApplyAction(OptionAction.NextPage);
         }
 
         // 同じ入力ポーリングでドンとカッが来たら、先に届いた有効な1打だけ使う。
@@ -608,7 +608,7 @@ namespace TakeTaikoSimulator.UI
             }
             bool input = active && !Closing && Opened && !keyboardUsed && inputScheduler.PendingCount == 0;
             Vector2 mouse = Screen.GetMousePosition();
-            bool pressed = input && Raylib.IsMouseButtonPressed(MouseButton.Left);
+            bool pressed = input && AppWindow.IsMouseButtonPressed(MouseButton.Left);
 
             Rectangle panel = new Rectangle(px, py, wide ? WideWidth : PanelWidth, PanelHeight);
             // 板の外をクリックしたら閉じる（数字を入力中なら、決定してから）
@@ -657,7 +657,7 @@ namespace TakeTaikoSimulator.UI
             if (PageCount > 1)
             {
                 Outlined($"{Page + 1}/{PageCount}", px + PanelWidth - 62f, py + TitleCenterY, 24f, Color.White, Ink, centerX: true);
-                int turn = input ? -Math.Sign(Raylib.GetMouseWheelMove()) : 0;
+                int turn = input ? -Math.Sign(AppWindow.GetMouseWheelMove()) : 0;
                 if (turn != 0 && Page + turn >= 0 && Page + turn < PageCount)
                 {
                     FinishEdit();
@@ -773,11 +773,11 @@ namespace TakeTaikoSimulator.UI
             else SmoothShapes.Triangle(new Vector2(cx - 9, cy), new Vector2(cx + 7, cy + 11), new Vector2(cx + 7, cy - 11), c);
         }
 
-        private static bool EnterPressed() => Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+        private static bool EnterPressed() => KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
 
         private static void DiscardTypedChars()
         {
-            while (Raylib.GetCharPressed() > 0) { }
+            while (AppWindow.GetCharPressed() > 0) { }
         }
     }
 }
