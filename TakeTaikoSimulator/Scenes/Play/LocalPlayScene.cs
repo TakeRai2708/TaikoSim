@@ -140,7 +140,7 @@ public sealed class LocalPlayScene : Scene
                 Screen.EndScissorMode();
             }
         }
-        Outlined(error.Length > 0 ? error : finished ? "ドン・Enter・Esc：選曲へ" : "Esc：演奏をやめる　F5：2人とも最初から", new(40, 940, 1840, 90), 30, Color.White, Color.Black);
+        Outlined(error.Length > 0 ? error : Platform.MobileHost.Hint(finished ? "ドン・Enter・Esc：選曲へ" : Platform.MobileHost.Active ? "Esc：演奏をやめる" : "Esc：演奏をやめる　F5：2人とも最初から"), new(40, 940, 1840, 90), 30, Color.White, Color.Black);
     }
 }
 

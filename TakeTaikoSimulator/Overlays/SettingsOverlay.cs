@@ -782,7 +782,9 @@ namespace TakeTaikoSimulator.Overlays
             game.RecordGroup = (RecordGroup)DropdownRow("recordGroup", "王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup);
             NoteRow("表示する獲得数の難易度です。曲ごとの記録は難易度別に保存します。");
 
-            // ----- Discord(「プレイ中」の表示) -----
+            // ----- Discord(「プレイ中」の表示。スマホの Discord には出せないので、スマホでは出さない) -----
+            if (!Platform.MobileHost.Active)
+            {
             SubHeader("Discord");
             game.DiscordPresence = CheckboxRow("Discord に遊んでいる内容を出す", game.DiscordPresence);
             game.DiscordHideSongTitle = CheckboxRow("曲名を出さない（難易度だけ出す）", game.DiscordHideSongTitle);
@@ -793,6 +795,7 @@ namespace TakeTaikoSimulator.Overlays
                 Platform.DiscordPresence.Status.NoId => "Application ID がまだ入っていません（Platform/DiscordPresence.cs）",
                 _ => "OFF",
             });
+            }
 
             // ----- 曲(前は選曲画面の上にあったボタン) -----
             SubHeader("曲");
@@ -954,7 +957,8 @@ namespace TakeTaikoSimulator.Overlays
             try
             {
                 if (!SongList.FolderMissing) Directory.CreateDirectory(SongList.SongsFolder);
-                Process.Start(new ProcessStartInfo { FileName = SongList.SongsFolder, UseShellExecute = true });
+                if (Platform.MobileHost.Open is { } open) open(SongList.SongsFolder);
+                else Process.Start(new ProcessStartInfo { FileName = SongList.SongsFolder, UseShellExecute = true });
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
             {
@@ -1124,15 +1128,18 @@ namespace TakeTaikoSimulator.Overlays
         // プルダウンの中身(AudioOutputType の番号と同じ並び)
         private static readonly string[] OutputTypeNames = { "BASS（標準）", "DirectSound", "WASAPI 共有", "WASAPI 排他", "ASIO", "TakeAudioEngine" };
 
+        private static readonly string[] OtherOutputTypeNames = { "BASS（標準）", "TakeAudioEngine" };
+
         // 方式ごとの説明
         private static string GetOutputDescription(AudioOutputType type) => type switch
         {
+            AudioOutputType.Bass when !OperatingSystem.IsWindows() => "BASS におまかせで鳴らします。いちばん安定しています。音が聞こえるまでの遅れも、自動で引いて合わせます。",
             AudioOutputType.Bass => "BASS におまかせで鳴らします（中では WASAPI 共有）。いちばん安定しています。Windows の音声エンジンを通る分の遅れ（ふつう約20ms）も、自動で引いて合わせます。",
             AudioOutputType.DirectSound => "昔の方式です。ほかの方式でうまく鳴らないときに使ってください。遅延は少し増えます。Windows の音声エンジンの遅れ（ふつう約20ms）は、自動で引いて合わせます。",
             AudioOutputType.WasapiShared => "Windows の普通の出し方です。ほかのアプリの音も一緒に鳴ります。Windows の音声エンジンの遅れ（ふつう約20ms）は、自動で引いて合わせます。※ bassmix.dll と basswasapi.dll が必要です",
             AudioOutputType.WasapiExclusive => "TakeTaikoSimulator が音の出口を独り占めします。遅延がかなり減るかわりに、起動中はほかのアプリの音が出なくなります。※ bassmix.dll と basswasapi.dll が必要です",
             AudioOutputType.Asio => "ASIO ドライバで出します。いちばん速いですが、対応した機器（オーディオインターフェースなど）が必要です。※ bassmix.dll と bassasio.dll が必要です",
-            AudioOutputType.TakeAudioEngine => "TakeTaiko 独自の音声エンジン（試作）です。曲・打音・効果音を1つにまとめて、Windows の WASAPI 共有へ直接出します（BASS は音源の読み込みだけ）。演奏中の曲は、Windows が実際に鳴らした位置で譜面と合わせます。使えないときは自動で WASAPI 共有（BASS）に戻ります。",
+            AudioOutputType.TakeAudioEngine => "TakeTaiko 独自の音声エンジン（試作）です。曲・打音・効果音を1つにまとめて、" + (OperatingSystem.IsWindows() ? "Windows の WASAPI 共有" : $"音の出口（{TakeAudioOutput.ApiName}）") + "へ直接出します（BASS は音源の読み込みだけ）。演奏中の曲は、実際に鳴った位置で譜面と合わせます。使えないときは自動で" + (OperatingSystem.IsWindows() ? " WASAPI 共有（BASS）" : " BASS ") + "に戻ります。",
             _ => "",
         };
 
@@ -1158,10 +1165,18 @@ namespace TakeTaikoSimulator.Overlays
             }
 
             // ----- 出力方式 -----
-            // Windows 以外は BASS だけ(DirectSound・WASAPI・ASIO は Windows の仕組み)
-            string[] names = OperatingSystem.IsWindows() ? OutputTypeNames : OutputTypeNames[..1];
-            int selected = Math.Clamp((int)sound.OutputType, 0, names.Length - 1);
-            sound.OutputType = (AudioOutputType)DropdownRow("outputType", "出力方式", names, selected);
+            if (OperatingSystem.IsWindows())
+            {
+                int selected = Math.Clamp((int)sound.OutputType, 0, OutputTypeNames.Length - 1);
+                sound.OutputType = (AudioOutputType)DropdownRow("outputType", "出力方式", OutputTypeNames, selected);
+            }
+            else
+            {
+                // Windows 以外は BASS と TakeAudioEngine だけ(DirectSound・WASAPI・ASIO は Windows の仕組み)
+                int selected = sound.OutputType == AudioOutputType.TakeAudioEngine ? 1 : 0;
+                selected = DropdownRow("outputType", "出力方式", OtherOutputTypeNames, selected);
+                sound.OutputType = selected == 1 ? AudioOutputType.TakeAudioEngine : AudioOutputType.Bass;
+            }
             HelpTip(GetOutputDescription(sound.OutputType));
 
             // ----- バッファ(方式ごと) -----
@@ -2119,7 +2134,7 @@ namespace TakeTaikoSimulator.Overlays
             Rectangle backButton = new Rectangle(box.X + 40, box.Y + 300, 340, 60);
             Rectangle closeButton = new Rectangle(box.X + box.Width - 380, box.Y + 300, 340, 60);
 
-            bool backClicked = Gui.Button(backButton, "設定に戻る（Esc）");
+            bool backClicked = Gui.Button(backButton, Platform.MobileHost.Active ? "設定に戻る" : "設定に戻る（Esc）");
             bool closeClicked = Gui.Button(closeButton, "このまま閉じる");
 
             if (backClicked) confirmOpen = false;
@@ -2239,7 +2254,8 @@ namespace TakeTaikoSimulator.Overlays
             try
             {
                 Directory.CreateDirectory(folder);
-                Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
+                if (Platform.MobileHost.Open is { } open) open(folder);
+                else Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
             }
             catch (Exception ex)
             {

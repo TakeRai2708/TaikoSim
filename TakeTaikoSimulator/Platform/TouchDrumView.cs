@@ -30,7 +30,15 @@ public static class TouchDrumView
             SmoothShapes.Circle(c + new Vector2(MathF.Sin(angle), -MathF.Cos(angle)) * (face + rim) / 2, (rim - face) * 0.32f, new Color(255, 226, 160, (int)(255 * edge)));
         }
         Raylib.DrawRectangleRec(new Rectangle(c.X - 1.5f * scale, c.Y - face, 3 * scale, face), new Color(60, 40, 30, (int)(150 * a)));
+        DrawLight(bottom, scale, config, light);
+    }
+
+    // 叩いた所の光だけ
+    public static void DrawLight(Vector2 bottom, float scale, GameConfig config, ReadOnlySpan<float> light)
+    {
         if (light.Length < 4) return;
+        Vector2 c = Center(bottom, scale, config);
+        float face = FaceRadius(scale, config), rim = RimRadius(scale, config);
         Color red = new(226, 58, 91, 255), blue = new(84, 180, 205, 255);
         Half(0, face, true, red, light[1]); Half(0, face, false, red, light[2]);
         Half(face, rim + 46 * scale, true, blue, light[0]); Half(face, rim + 46 * scale, false, blue, light[3]);

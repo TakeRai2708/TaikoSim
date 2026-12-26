@@ -1,4 +1,5 @@
 using Raylib_cs;
+using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.UI;
 
@@ -12,6 +13,9 @@ public partial class PlayScene
 
     // 横のボタン用：板やメニューが出ているか
     internal bool TrainingPanelOpen => trainingOptions.IsOpen || trainingFlowOpen || trainingMenuOpen;
+
+    // 案内の文に書く、始めるボタンの名前
+    private static string TrainingStartName => Platform.MobileHost.Active ? "「つづける」" : TrainingKey(SystemAction.TrainingPause);
 
     private static Rectangle TouchArea(TouchButton button) => button switch
     {

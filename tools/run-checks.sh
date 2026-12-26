@@ -9,6 +9,14 @@ server=""
 cleanup() { [ -n "$server" ] && { pkill -P "$server"; kill "$server"; } 2>/dev/null; rm -rf "$work"; }
 trap cleanup EXIT
 
+# Mac：データの場所が 書類/TakeTaiko なので、そのまま流すと本物の設定・記録を触る。書類の場所を一時フォルダに変える
+if [ "$(uname)" = Darwin ]; then
+  mkdir -p "$work/home/Documents"
+  export CFFIXED_USER_HOME="$work/home"
+fi
+# Mac には timeout が無い
+command -v timeout >/dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+
 echo "== 本体のコンパイル"
 bash "$root/tools/build-check/setup.sh" >/dev/null || exit 1
 if ! dotnet build "$root/tools/build-check/Check.csproj" >"$work/build.log" 2>&1; then

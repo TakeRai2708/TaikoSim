@@ -1976,7 +1976,7 @@ namespace TakeTaikoSimulator.Scenes
             if (chart == null || course == null)
             {
                 FontManager.Draw(error, 80, 120, 36, new Color(255, 110, 100, 255));
-                FontManager.Draw("Esc：もどる", 80, 180, 28, Color.LightGray);
+                FontManager.Draw(Platform.MobileHost.Hint("Esc：もどる"), 80, 180, 28, Color.LightGray);
                 return;
             }
 

@@ -32,8 +32,8 @@ Check(bestRecord.Improve(SongClearType.None, 1, 0).After == bestRecord, "低い�
 var anotherDifficulty = new SongBestRecord(SongClearType.Cleared, 1, 1);
 totals = SongRecordSummary.From(new[] { bestRecord, anotherDifficulty });
 Check(totals.Cleared == 1 && totals.DondaFullCombo == 1 && totals.Ranks.Sum() == 2, "難易度ごとの独立記録");
-// テスト実行ファイルの隣だけを使い、前のテスト用ファイルがあれば最後に戻す。
-string historyPath = Path.Combine(AppContext.BaseDirectory, "Config", SongHistory.FileName);
+// ゲームと同じデータの場所を使い、前のファイルがあれば最後に戻す（Mac は書類/TakeTaiko。本物を触らないように run-checks.sh から流す）。
+string historyPath = Path.Combine(ConfigManager.ConfigFolder, SongHistory.FileName);
 var extraBackups = new Dictionary<string, byte[]?>();
 foreach (int slot in new[] { 2, 3 })
 {

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- iPad・iPhone のお試しアプリ（12/26）：絵・音・タッチが、本当に動くかだけを確かめる。画面の中身は Android 版と同じ（../Probe） -->
+	<PropertyGroup>
+		<TargetFramework>net10.0-ios</TargetFramework>
+		<SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+		<RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">ios-arm64</RuntimeIdentifier>
+		<OutputType>Exe</OutputType>
+		<RootNamespace>TakeTaiko.Mobile</RootNamespace>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<!-- 無料の Apple ID では、ほかの人が使っていない名前にする。Xcode で作る仮のアプリと同じ名前（README.md） -->
+		<ApplicationId>io.github.takerai2708.taketaiko.probe</ApplicationId>
+		<ApplicationTitle>TakeTaiko おためし</ApplicationTitle>
+		<ApplicationVersion>1</ApplicationVersion>
+		<ApplicationDisplayVersion>0.0.1</ApplicationDisplayVersion>
+		<RaylibFolder>ios</RaylibFolder>
+		<RaylibFolder Condition="$(RuntimeIdentifier.StartsWith('iossimulator'))">ios-sim</RaylibFolder>
+	</PropertyGroup>
+	<ItemGroup>
+		<Using Remove="UIKit" />
+		<Using Remove="CoreGraphics" />
+		<Compile Include="../Shared/Native.cs;../SharedIos/*.cs" LinkBase="Shared" />
+		<Compile Include="../Probe/ProbeApp.cs;../Probe/ProbeAudio.cs;../Probe/ProbeLog.cs" LinkBase="Probe" />
+		<BundleResource Include="../../TakeTaikoSimulator/Assets/Fonts/NotoSansJP-Regular.ttf" LogicalName="NotoSansJP-Regular.ttf" />
+	</ItemGroup>
+	<ItemGroup>
+		<!-- 中に入っている Mac・Windows 用の raylib は使わない（native/build-native-ios.sh で作ったものを入れる） -->
+		<PackageReference Include="Raylib-cs" Version="8.1.0" ExcludeAssets="native" />
+		<PackageReference Include="ManagedBass" Version="3.1.1" />
+	</ItemGroup>
+	<ItemGroup>
+		<NativeReference Include="../native/libs/$(RaylibFolder)/raylib.framework" Kind="Framework" />
+		<NativeReference Include="../native/libs/ios/bass.xcframework" Kind="Framework" />
+	</ItemGroup>
+</Project>

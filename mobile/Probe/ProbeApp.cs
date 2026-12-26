@@ -8,6 +8,11 @@ namespace TakeTaiko.Mobile;
 //   ゲームと同じように、1920×1080 の絵に描いてから、画面に合わせて出す
 internal static unsafe class ProbeApp
 {
+#if ANDROID
+    internal const string Os = "Android", LogPlace = "ダウンロード";
+#else
+    internal const string Os = "iPad", LogPlace = "ファイル";
+#endif
     private const int W = 1920, H = 1080;
     private const string Kanji = "×使保停備出動取受叩右合同回均変外大太始字存安定実左平押指数時最本止消準画目秒終絵裏見設速遅開際面音鳴鼓（）：";
     private static readonly Vector2 Drum = new(960, 1010);
@@ -63,7 +68,7 @@ internal static unsafe class ProbeApp
         Summary();
         ProbeLog.Add($"数えた数 左カッ {counts[0]} 左ドン {counts[1]} 右ドン {counts[2]} 右カッ {counts[3]}");
         bool saved = TakeActivity.ShareLog();
-        notice = saved ? "ログを「ダウンロード」に保存して、コピーもしたよ" : "ファイルに保存できなかった（コピーはしたよ）";
+        notice = saved ? $"ログを「{LogPlace}」に保存して、コピーもしたよ" : "ファイルに保存できなかった（コピーはしたよ）";
         noticeLeft = 6;
         ProbeLog.Add(saved ? "ログを保存した" : "ログを保存できなかった");
     }
@@ -165,7 +170,7 @@ internal static unsafe class ProbeApp
         Half(Drum, DonRadius, true, red, light[1]); Half(Drum, DonRadius, false, red, light[2]);
         Raylib.DrawRectangleRec(new Rectangle(Drum.X - 2, Drum.Y - DrumRadius, 4, DrumRadius), new Color(0, 0, 0, 90));
 
-        Text("TakeTaiko　Android おためし", 40, 28, 44, Color.White);
+        Text($"TakeTaiko　{Os} おためし", 40, 28, 44, Color.White);
         Text($"{TakeActivity.Device}　画面 {Raylib.GetScreenWidth()}×{Raylib.GetScreenHeight()}　使える速さ {TakeActivity.DisplayModes}Hz", 40, 92, 30, Soft);
         Text($"FPS {Raylib.GetFPS()}　1秒でいちばん遅いコマ {worstShown * 1000:0.0}ms", 40, 140, 38, Color.White);
         Text(ProbeAudio.Status, 40, 196, 32, Soft);

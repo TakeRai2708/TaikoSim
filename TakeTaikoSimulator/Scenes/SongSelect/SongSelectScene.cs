@@ -193,6 +193,8 @@ namespace TakeTaikoSimulator.Scenes
         internal DuelRoom? Duel { get; init; }
         public override bool IsWaitingKey => searchFocused || join.Naming || options.IsTyping;
         public override bool CanOpenSettings => !join.Naming && !join.Busy;
+        public override (string Text, KeyboardKey Key)[] TouchKeys => CanTouchOption && diffCursor == 5 && HasCourse(CourseType.Oni) && HasCourse(CourseType.Edit)
+            ? [(ura ? "おにへ" : "裏へ", KeyboardKey.Tab)] : [];
         public override bool IsOnline => Sharing != null || RoomSong != null || Duel != null;
         public bool InRoom => Sharing != null;
         // 設定を開いている間も、ルームの通信は続ける(曲が変わった・始まったときは、ルームの画面に戻る)
@@ -986,7 +988,7 @@ namespace TakeTaikoSimulator.Scenes
                     if (item.SongCount == 0)
                     {
                         MenuSounds.Ka();
-                        ShowToast(item.Special == Special.Favorites ? "お気に入りはまだありません（曲をえらんで F4 で入れられます）" : "曲がありません");
+                        ShowToast(item.Special == Special.Favorites ? Platform.MobileHost.Active ? "お気に入りはまだありません" : "お気に入りはまだありません（曲をえらんで F4 で入れられます）" : "曲がありません");
                         return;
                     }
                     if (item.Special == Special.DanSongs && !danPick)
@@ -2727,11 +2729,12 @@ namespace TakeTaikoSimulator.Scenes
         private static void DrawEmpty()
         {
             Text("曲がありません", 160, 360, 40, ErrorColor);
-            Text("下のフォルダに、曲のフォルダ（.tja と .ogg が入ったもの）を入れてください。", 160, 430, 28, Color.White);
+            Text(OperatingSystem.IsIOS() ? "「ファイル」アプリの TakeTaiko の中に、曲の zip かフォルダを入れて、TakeTaiko を開き直してください。"
+                : "下のフォルダに、曲のフォルダ（.tja と .ogg が入ったもの）を入れてください。", 160, 430, 28, Color.White);
             // フォルダのパスは薄い灰色だと読めないので、うすい黄色にする
             Text(SongList.SongsFolder, 160, 480, 24, new Color(255, 236, 160, 255));
             Text("カテゴリ分けしたいときは、box.def の入ったフォルダの中に入れてください。", 160, 530, 28, Color.White);
-            Text("入れたら、設定（F1）の「一般設定」→［曲の一覧を更新］を押してください。", 160, 580, 28, Color.White);
+            Text(Platform.MobileHost.Hint("入れたら、設定（F1）の「一般設定」→［曲の一覧を更新］を押してください。"), 160, 580, 28, Color.White);
         }
     }
 }

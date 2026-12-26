@@ -100,7 +100,7 @@ namespace TakeTaikoSimulator.Scenes
                 SmoothShapes.Rounded(new Rectangle(trackX, barY, 8, barH), 1f, 4, new Color(255, 255, 255, 140));
             }
 
-            FontManager.Draw("↑↓・ホイール・PageUp/Down：動かす　Esc・Enter・ドン：もどる", Left, Screen.Height - 70, 24, Color.SkyBlue);
+            FontManager.Draw(Platform.MobileHost.Active ? "なぞる：動かす　ドン：もどる" : "↑↓・ホイール・PageUp/Down：動かす　Esc・Enter・ドン：もどる", Left, Screen.Height - 70, 24, Color.SkyBlue);
             if (Gui.Button(new Rectangle(Screen.Width - 270, Screen.Height - 90, 190, 56), "もどる")) OnBack();
         }
     }

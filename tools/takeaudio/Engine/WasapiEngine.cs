@@ -29,6 +29,10 @@ public sealed record OutputInfo(
     public SharedEnginePeriod? ActivePeriod { get; init; }
     public int ActivePeriodHResult { get; init; }
     public int QueueTargetFrames { get; init; }
+    // 出口の呼び名（画面とログに出す）
+    public string Api { get; init; } = "WASAPI 共有";
+    // 書いてから聞こえるまでを直接測れる出口（Core Audio・AAudio）だけ。無ければキューと周期から見積もる
+    public double? LatencyMs { get; init; }
 }
 
 public readonly record struct RenderStats(
@@ -36,76 +40,17 @@ public readonly record struct RenderStats(
     long ClockSamples, ClockSample FirstClock, ClockSample LastClock, long RenderThreadAllocatedBytes,
     uint FinalQueueTargetFrames, long ClippedSamples);
 
-public sealed class WasapiEngine
+public sealed class WasapiEngine : OutputEngine
 {
-    private readonly TaskCompletionSource<OutputInfo> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<Exception?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private PcmMixer? mixer;
-    private OutputClock? outputClock;
-    private int started;
-
-    public Task<OutputInfo> Ready => ready.Task;
-
-    // 終了時に完了する。通常停止なら null、出力障害なら例外を返す。
-    public Task<Exception?> Completion => completion.Task;
-
-    // 計測値は Run が戻ってから読む。
-    public RenderStats Stats { get; private set; }
-
-    // true は要求を受理したことを示す。書き込みの成否を知る場合は、要求ごとに marker を渡す。
-    public bool TryPlay(PcmClip clip, float gain = 1f, bool loop = false, PlaybackMarker? marker = null) =>
-        Volatile.Read(ref mixer)?.TryPlay(clip, gain, loop, marker) ?? false;
-
-    // Ready の後、同時に1本だけ曲を受け付ける。結果は source.ReadSubmission() で読む。
-    // 前の曲が終わるか source.RequestStop() で外れた後なら、次の曲を登録できる（やりなおし・ポーズ後の再開）。
-    public bool TryStartSong(PcmSongStream source) => Volatile.Read(ref mixer)?.TryStartSong(source) ?? false;
-
-    // ゲーム側のミキサーをつなぐ。Ready の後に呼ぶ。null で外す。Ready 前なら false。
-    public bool TrySetBus(IPcmSource? source)
-    {
-        if (Volatile.Read(ref mixer) is not { } pcm) return false;
-        pcm.SetBus(source);
-        return true;
-    }
-
-    // つないだ音源が例外を出して外れた回数。
-    public long BusFailures => Volatile.Read(ref mixer)?.BusFailures ?? 0;
-
-    // Ready の後に使える出力の時計。曲の位置は SongClock.Evaluate(source.ReadSubmission(), reading, now, 上限) で求める。
-    public OutputClock? Clock => Volatile.Read(ref outputClock);
-
     // 専用スレッドで1回だけ呼ぶ。COMの生成、使用、解放をすべてここで行う。
     public void Run(CancellationToken cancellationToken, bool lowLatency = true, bool trimQueue = false, float outputGain = 1f)
     {
-        if (Interlocked.Exchange(ref started, 1) != 0)
-            throw new InvalidOperationException("同じ出力インスタンスは再起動できません。");
-
-        Exception? failure = null;
-        try
+        RunOnce(cancellationToken, outputGain, () =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!float.IsFinite(outputGain) || outputGain is < 0f or > 1f)
-                throw new ArgumentOutOfRangeException(nameof(outputGain));
             if (!OperatingSystem.IsWindowsVersionAtLeast(10))
                 throw new PlatformNotSupportedException("Windows 10 以降が必要です。");
-
             RunCore(cancellationToken, lowLatency, trimQueue, outputGain);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            ready.TrySetCanceled(cancellationToken);
-            throw;
-        }
-        catch (Exception error)
-        {
-            failure = error;
-            ready.TrySetException(error);
-            throw;
-        }
-        finally
-        {
-            completion.SetResult(failure);
-        }
+        });
     }
 
     [SupportedOSPlatform("windows10.0")]
@@ -189,7 +134,7 @@ public sealed class WasapiEngine
 
             Volatile.Write(ref outputClock, playedClock);
             Volatile.Write(ref mixer, pcm);
-            ready.SetResult(new OutputInfo(endpointId, format.Rate, format.Channels,
+            SetReady(new OutputInfo(endpointId, format.Rate, format.Channels,
                 format.BlockAlign * 8 / format.Channels, (int)capacity, periodMs,
                 latency / 10000d, fallback, usingAudioClient3, mmcss != 0, clockFrequency)
             {

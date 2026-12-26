@@ -180,7 +180,7 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         /// <summary>シェーダー（#version 330 で書いたもの）を、今の描画方式で読める形にする</summary>
-        public static string Glsl(string fragment) => !IsAngle && !OperatingSystem.IsAndroid() ? fragment
+        public static string Glsl(string fragment) => !IsAngle && !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS() ? fragment
             : fragment.Replace("#version 330", "#version 300 es\nprecision highp float;");
 
         public static string Name(GraphicsBackendType type) => type switch

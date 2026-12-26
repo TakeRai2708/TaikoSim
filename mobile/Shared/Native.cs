@@ -24,4 +24,7 @@ internal static unsafe class Native
     [DllImport("raylib")] public static extern int TakeFlushes();
     [DllImport("raylib")] public static extern void TakeKey(int key, int down);
     [DllImport("raylib")] public static extern long TakeNowNs();
+#if !ANDROID
+    [DllImport("raylib")] public static extern float TakeSafeSide();   // 左右の、角の丸みやカメラで欠ける幅（画素）
+#endif
 }

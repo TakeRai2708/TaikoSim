@@ -13,6 +13,8 @@ bash tools/run-checks.sh             # 本体のコンパイル＋テスト13本
 `tools/build-check` で本体をコンパイルして、一時フォルダのコピーでテストを流す（リポジトリは変えない）。
 EOS の部分・Windows の画面と音・AOT は確かめられない。GitHub でも、PR と master への push のたびに同じものが流れる（`.github/workflows/checks.yml`。12/24〜）。下は、1本ずつ流すときの説明。
 
+**Mac では、`record-check`・`nameplate-check` などを1本ずつ直接流さない**（本物の書類/TakeTaiko を触る）。`run-checks.sh` から流すか、先に `export CFFIXED_USER_HOME=<空の一時フォルダ>`（中に `Documents` を作る）をする。この2つは同じ設定フォルダを使うので、同時にも流さない。
+
 ## 0. 最初に1回だけ
 
 ```sh

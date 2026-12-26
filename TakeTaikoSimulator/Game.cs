@@ -223,6 +223,7 @@ namespace TakeTaikoSimulator
                 frameMaxShownMs = frameMaxMs;
                 frameMaxMs = 0f;
                 frameWindowTimer = 0f;
+                Screen.FollowMonitor();
             }
         }
 

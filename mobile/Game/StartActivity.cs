@@ -3,7 +3,6 @@ using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
-using System.IO.Compression;
 
 namespace TakeTaiko.Mobile;
 
@@ -134,7 +133,7 @@ public class StartActivity : Activity
             StartItem item = now.Add("ゲームの素材", "", copy.Length);
             List(now, inbox);   // 曲やスキンも、先に全部並べておく
             item.State = StartState.Now;
-            Extract(copy, folder, item);
+            Unpacker.Extract(copy, folder, part => { item.Part = part; item.Note = ""; });
             File.WriteAllText(mark, version);
             item.State = StartState.Done;
         }
@@ -162,14 +161,17 @@ public class StartActivity : Activity
                     {
                         // 全部移せたときだけ、置いてあったものを消す
                         if (!Directory.Exists(from)) throw new IOException("置き場所が、今は読めません");
-                        if (isFolder) { if (Directory.Exists(path)) { CopyFolder(path, Path.Combine(to, name), item, move: true); Directory.Delete(path, true); } }
+                        if (isFolder)
+                        {
+                            if (!Directory.Exists(path)) throw new IOException("フォルダが、今は読めません");   // 部品が落ちた瞬間は、あるフォルダも「無い」と返ってくる
+                            CopyFolder(path, Path.Combine(to, name), item, move: true);
+                            RemoveEmpty(path);
+                        }
                         else
                         {
-                            using (FileStream file = File.OpenRead(path)) Extract(file, to, item, Path.GetFileNameWithoutExtension(path));
+                            using (FileStream file = File.OpenRead(path)) Unpacker.Extract(file, to, part => { item.Part = part; item.Note = ""; }, Path.GetFileNameWithoutExtension(path));
                             File.Delete(path);
                         }
-                        // 部品が落ちた瞬間は、あるフォルダも「無い」と返ってくる。まだ並んでいたら、消し残しなのでやり直す（12/26 エミュレーター）
-                        if (Directory.GetFileSystemEntries(from).Any(p => Path.GetFileName(p) == name)) throw new IOException("置いたものが、まだ残っています");
                         Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {(isFolder ? "フォルダを移した" : "zip を取り出した")}：{name}{(attempt > 1 ? $"（{attempt} 回目）" : "")}");
                         item.State = StartState.Done;
                         break;
@@ -205,17 +207,10 @@ public class StartActivity : Activity
                 string name = Path.GetFileName(path);
                 bool isFolder = Directory.Exists(path);
                 if (name.StartsWith('.') || name == "TaikoSim-Simple" || !isFolder && !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-                now.Add(name, kind, isFolder ? new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : new FileInfo(path).Length, isFolder);
+                FileInfo[] files = isFolder ? new DirectoryInfo(path).GetFiles("*", SearchOption.AllDirectories) : [new FileInfo(path)];
+                if (files.Length > 0) now.Add(name, kind, files.Sum(f => f.Length), isFolder);   // 前に移し終わって、空の入れ物だけ残っているフォルダは数えない
             }
         }
-    }
-
-    // S25 Ultra で、1回目だけ「もうある」と断られて、開き直したら通った。少し待って、残りを消してからやり直す
-    private static bool Retry(string path)
-    {
-        Thread.Sleep(200);
-        try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return true;
     }
 
     // 0.1.1 までは受け取り口がゲームのデータだった。設定と記録を1回だけ持ってきて、アプリに入っている素材の残りは消す
@@ -231,6 +226,14 @@ public class StartActivity : Activity
         }
     }
 
+    // 移し終わって空になった入れ物を消す。消すと Android のファイル管理の部品が落ちることがある（12/26 エミュレーター）。
+    //   中身はもう移っているので、消せなくても終わりにする（空のフォルダは、次から数えない）
+    private static void RemoveEmpty(string path)
+    {
+        try { Directory.Delete(path, true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Android.Util.Log.Info(TakeActivity.Tag, $"[Android] 空のフォルダを消せなかった：{Path.GetFileName(path)} {ex.Message}"); }
+    }
+
     // move：1つ移すたびに元を消す（何GBもある曲でも、空きが2倍いらない。途中で閉じても、次に開いたときに続きから移る）
     private static void CopyFolder(string from, string to, StartItem item, bool move = false)
     {
@@ -244,26 +247,4 @@ public class StartActivity : Activity
             item.Part = (i + 1f) / files.Length;
             item.Note = "";
         }
-    }
-
-    // single：zip の中がフォルダに入っていないとき（いきなり SkinConfig.json があるなど）、この名前のフォルダを作って入れる
-    private static void Extract(Stream from, string to, StartItem item, string? single = null)
-    {
-        using var zip = new ZipArchive(from, ZipArchiveMode.Read);
-        if (single != null && zip.Entries.Any(e => e.Name.Length > 0 && !e.FullName.Contains('/') && !e.FullName.Contains('\\'))) to = Path.Combine(to, single);
-        string root = Path.GetFullPath(to) + "/";
-        long total = Math.Max(1, zip.Entries.Sum(e => e.Length)), done = 0;
-        foreach (ZipArchiveEntry entry in zip.Entries)
-        {
-            string path = Path.GetFullPath(Path.Combine(root, entry.FullName.Replace('\\', '/')));
-            if (!path.StartsWith(root, StringComparison.Ordinal)) throw new InvalidDataException("外のフォルダに書こうとしている zip です");
-            if (entry.Name.Length == 0) { Directory.CreateDirectory(path); continue; }
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            try { entry.ExtractToFile(path, overwrite: true); }
-            catch (IOException) when (Retry(path)) { entry.ExtractToFile(path, overwrite: true); }
-            done += entry.Length;
-            item.Part = (float)((double)done / total);
-            item.Note = "";
-        }
-    }
-}
+    }}

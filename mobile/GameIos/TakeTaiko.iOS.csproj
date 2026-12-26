@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- TakeTaiko の iPhone・iPad 版。本体（TakeTaikoSimulator）のコードをそのまま入れて、画面・タッチ・置き場所だけここで足す。オンラインはまだ無し -->
+	<PropertyGroup>
+		<TargetFramework>net10.0-ios</TargetFramework>
+		<SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+		<RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">ios-arm64</RuntimeIdentifier>
+		<OutputType>Exe</OutputType>
+		<AssemblyName>TakeTaiko</AssemblyName>
+		<RootNamespace>TakeTaikoSimulator</RootNamespace>
+		<StartupObject>TakeTaiko.Mobile.IosMain</StartupObject>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+		<ApplicationId>io.github.takerai2708.taketaiko</ApplicationId>
+		<ApplicationTitle>TakeTaiko</ApplicationTitle>
+		<ApplicationVersion>2</ApplicationVersion>
+		<ApplicationDisplayVersion>0.2.2</ApplicationDisplayVersion>
+		<AppIcon>AppIcon</AppIcon>
+		<!-- 全部を先に機械語にする。機械語にできない残りだけ、止まらずに動くように読みながら動かす -->
+		<MtouchInterpreter Condition="$(RuntimeIdentifier.StartsWith('ios-'))">-all</MtouchInterpreter>
+		<!-- 本体は Windows 用の部品も入ったままコンパイルする（使う所は OperatingSystem で分けてある） -->
+		<NoWarn>$(NoWarn);CA1416;CA1422;CS0618;CS8632</NoWarn>
+		<SrcDir>$(MSBuildThisFileDirectory)../../TakeTaikoSimulator/</SrcDir>
+		<RaylibFolder>ios</RaylibFolder>
+		<RaylibFolder Condition="$(RuntimeIdentifier.StartsWith('iossimulator'))">ios-sim</RaylibFolder>
+	</PropertyGroup>
+	<ItemGroup>
+		<!-- 本体の Color・Screen などと名前がぶつからないように -->
+		<Using Remove="UIKit" />
+		<Using Remove="CoreGraphics" />
+		<Using Remove="Foundation" />
+		<Compile Include="$(SrcDir)**/*.cs" Exclude="$(SrcDir)obj/**;$(SrcDir)bin/**" LinkBase="Core" />
+		<Compile Include="../Shared/Native.cs;../Shared/Unpacker.cs;../SharedIos/*.cs;../Game/TouchDrum.cs;../Game/StartScreen.cs" LinkBase="Shared" />
+		<ProjectReference Include="../../tools/takeaudio/Engine/TakeAudio.Engine.csproj" />
+		<PackageReference Include="Raylib-cs" Version="8.1.0" ExcludeAssets="native" />
+		<PackageReference Include="ManagedBass" Version="3.1.1" />
+		<PackageReference Include="ManagedBass.Mix" Version="3.1.1" />
+		<PackageReference Include="ManagedBass.Wasapi" Version="3.1.1" />
+		<PackageReference Include="ManagedBass.Asio" Version="3.1.1" />
+	</ItemGroup>
+	<ItemGroup>
+		<NativeReference Include="../native/libs/$(RaylibFolder)/raylib.framework" Kind="Framework" />
+		<NativeReference Include="../native/libs/ios/bass.xcframework" Kind="Framework" />
+		<NativeReference Include="../native/libs/ios/bassmix.xcframework" Kind="Framework" />
+		<!-- フォント・シンプルスキン・打音・ライセンス（mobile/native/pack-assets.sh で作る。最初の起動で取り出す） -->
+		<BundleResource Include="../native/libs/bundle.zip" LogicalName="bundle.zip" />
+		<EmbeddedResource Include="$(SrcDir)Assets/Branding/AppIcon.png" LogicalName="TakeTaikoSimulator.AppIcon.png" />
+		<EmbeddedResource Include="$(SrcDir)Assets/Branding/Logo.png" LogicalName="TakeTaikoSimulator.Logo.png" />
+		<EmbeddedResource Include="$(SrcDir)Global/PuchiChara/もちリーフ/**/*" LogicalName="Bundled/Global/PuchiChara/もちリーフ/%(RecursiveDir)%(Filename)%(Extension)" />
+		<EmbeddedResource Include="$(SrcDir)Assets/SkinSounds/**/*" LogicalName="Bundled/Assets/SkinSounds/%(RecursiveDir)%(Filename)%(Extension)" />
+	</ItemGroup>
+</Project>

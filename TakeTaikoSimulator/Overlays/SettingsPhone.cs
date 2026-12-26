@@ -120,20 +120,23 @@ public partial class SettingsOverlay
             SmoothShapes.Circle(note, 52 * scale, Color.White);
             SmoothShapes.Circle(note, 46 * scale, i is 1 or 3 or 6 ? new Color(58, 172, 220, 255) : new Color(232, 72, 58, 255));
         }
+        // 演奏中にカッになる所（面の外）
+        Raylib.DrawRectangleRec(new Rectangle(view.X, view.Y + height * (1 - game.TouchKaHeight / 100f), width, height * game.TouchKaHeight / 100f), new Color(84, 180, 205, 60));
         TouchDrumView.Draw(new Vector2(view.X + width / 2, view.Y + height), scale, game, default);
         Screen.EndScissorMode();
         SmoothShapes.Border(view, 4, 2, Gui.BorderColor);
         if (Gui.Button(new Rectangle(PhoneLeft, 480, 400, 104), "太鼓を初期に戻す", 34))
         {
             var first = new GameConfig();
-            (game.TouchDrumSize, game.TouchDrumAlpha, game.TouchDrumUp) = (first.TouchDrumSize, first.TouchDrumAlpha, first.TouchDrumUp);
+            (game.TouchDrumSize, game.TouchDrumAlpha, game.TouchDrumUp, game.TouchKaHeight) = (first.TouchDrumSize, first.TouchDrumAlpha, first.TouchDrumUp, first.TouchKaHeight);
         }
 
         phoneX = PhoneLeft + width + 36; phoneWidth = PhoneRight - phoneX;
         game.TouchDrumSize = PhoneSlider("大きさ", game.TouchDrumSize, GameConfig.TouchSizeMin, GameConfig.TouchSizeMax, 5, "%");
         game.TouchDrumAlpha = PhoneSlider("濃さ", game.TouchDrumAlpha, 0, 100, 5, "%");
         game.TouchDrumUp = PhoneSlider("高さ", game.TouchDrumUp, GameConfig.TouchUpMin, GameConfig.TouchUpMax, 10, "");
-        game.TouchVibration = PhoneToggle("叩いたら振動", game.TouchVibration);
+        game.TouchKaHeight = PhoneSlider("カッの高さ", game.TouchKaHeight, GameConfig.TouchKaMin, GameConfig.TouchKaMax, 5, "%");
+        if (MobileHost.CanVibrate) game.TouchVibration = PhoneToggle("叩いたら振動", game.TouchVibration);
     }
 
     private void PhoneScreenPage()
@@ -158,7 +161,10 @@ public partial class SettingsOverlay
         if (InPlay) PhoneNote("音のバッファ", InPlayNote);
         else
         {
-            sound.BassBufferMs = PhoneSlider("音のバッファ", sound.BassBufferMs, AudioManager.BufferMin, AudioManager.BufferMax, 1, "ms",
+            int engine = PhoneChoice("音の出し方", new[] { "BASS", "TakeAudio" }, sound.OutputType == AudioOutputType.TakeAudioEngine ? 1 : 0);
+            sound.OutputType = engine == 1 ? AudioOutputType.TakeAudioEngine : AudioOutputType.Bass;
+            if (engine == 1) PhoneNote("TakeAudio（試作）", $"音の出口（{TakeAudioOutput.ApiName}）へ直接出して、遅れを減らします。使えないときは BASS に戻ります");
+            else sound.BassBufferMs = PhoneSlider("音のバッファ", sound.BassBufferMs, AudioManager.BufferMin, AudioManager.BufferMax, 1, "ms",
                 "小さいほど早く鳴ります。音が切れたら増やします");
             if (AudioOutputPending(sound) && PhoneButton("まだ反映していません", "反映する", "押すと、音を準備し直します", main: true)) ApplyAudioOutput();
         }
@@ -203,7 +209,7 @@ public partial class SettingsOverlay
         }
         GameConfig game = ConfigManager.Game;
         game.RecordGroup = (RecordGroup)PhoneChoice("王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup, tall: true);
-        PhoneNote("曲を足すとき", "パソコンの「スマホに入れる.cmd」で送るか、zip をスマホの Android/media/（TakeTaiko）/Songs に置いて、アプリを開き直します");
+        PhoneNote("曲を足すとき", OperatingSystem.IsIOS() ? "「ファイル」アプリの TakeTaiko に、曲やスキンの zip かフォルダを置いて、アプリを開き直します" : "パソコンの「スマホに入れる.cmd」で送るか、zip をスマホの Android/media/（TakeTaiko）/Songs に置いて、アプリを開き直します");
     }
 
     private void PhoneSkinPage()
@@ -229,7 +235,7 @@ public partial class SettingsOverlay
     private void PhoneDataPage()
     {
         PhoneNote("TakeTaiko", AppVersionText);
-        if (MobileHost.SaveLog != null && PhoneButton("ログ", "保存して送る", "調子が悪いときに使います。「ダウンロード」にも残ります"))
+        if (MobileHost.SaveLog != null && PhoneButton("ログ", "保存して送る", OperatingSystem.IsIOS() ? "調子が悪いときに使います。「ファイル」アプリの TakeTaiko にも残ります" : "調子が悪いときに使います。「ダウンロード」にも残ります"))
         {
             if (MobileHost.SaveLog()) ShowMessage("ログを保存しました", SuccessColor);
             else ShowMessage("ログを保存できませんでした", ErrorColor);

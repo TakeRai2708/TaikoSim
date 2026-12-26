@@ -4,7 +4,7 @@ using TakeAudio;
 namespace TakeTaikoSimulator.Audio
 {
     // TakeAudio（TakeTaiko 独自の音声エンジン）を動かす係
-    //   ・WASAPI 共有へ直接出す出力（WasapiEngine）を専用のスレッドで動かす
+    //   ・OS の音の出口へ直接出す出力を動かす（Windows：WASAPI 共有／Mac・iPhone・iPad：Core Audio／Android：AAudio）
     //   ・メニューの BGM・プレビュー・効果音・打音は、今までどおり BASS のミキサー（デコード専用）に入れて、
     //     出力のたびに音声スレッドがそのミキサーから直接取り出して混ぜる（先にためる仕組みが無いので、遅れは出力の周期ぶんだけ）
     //   ・演奏中の曲だけは、曲の時計（SongClock）が使えるように TakeAudioSong で流す
@@ -13,12 +13,18 @@ namespace TakeTaikoSimulator.Audio
     {
         private const int ReadyTimeoutMs = 3000;
 
-        private static WasapiEngine? engine;
+        private static OutputEngine? engine;
         private static Thread? thread;
         private static CancellationTokenSource? stop;
         private static bool failureLogged;
 
-        public static WasapiEngine? Engine => engine;
+        public static OutputEngine? Engine => engine;
+
+        // この OS に出口があるか
+        public static bool Supported => OperatingSystem.IsWindowsVersionAtLeast(10) || OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
+
+        // この OS の出口の名前（説明用）
+        public static string ApiName => OperatingSystem.IsWindows() ? "WASAPI 共有" : OperatingSystem.IsAndroid() ? "AAudio" : "Core Audio";
         public static OutputInfo? Info { get; private set; }
 
         // 動いているか（出力が途中で止まったら false）
@@ -31,7 +37,8 @@ namespace TakeTaikoSimulator.Audio
 
         // 出力に書いてから聞こえるまでの目安(ms)：出力のキューの長さ＋Windows の音声エンジンの1周期
         //   メニューの曲（BASS のミキサーの中の曲）の再生位置から引く。演奏中の曲は曲の時計を使うので、これは使わない
-        public static double LatencyEstimateMs => Info is { } info && info.SampleRate > 0
+        //   Core Audio・AAudio は、OS が教えてくれる値をそのまま使う
+        public static double LatencyEstimateMs => Info is { LatencyMs: { } measured } ? measured : Info is { } info && info.SampleRate > 0
             ? info.QueueTargetFrames * 1000.0 / info.SampleRate + info.PeriodMs
             : 0;
 
@@ -45,7 +52,7 @@ namespace TakeTaikoSimulator.Audio
             if (Info is not { } info) return "TakeAudioEngine（停止）";
             string period = $"{info.PeriodMs:0.##}ms";
             string queue = info.SampleRate > 0 ? $"{info.QueueTargetFrames * 1000.0 / info.SampleRate:0.#}ms" : "?";
-            return $"TakeAudioEngine（WASAPI 共有・周期 {period}・キュー {queue}・{info.SampleRate}Hz{(info.UsingAudioClient3 ? "・低遅延" : "")}）";
+            return $"TakeAudioEngine（{info.Api}・周期 {period}・キュー {queue}・{info.SampleRate}Hz{(info.UsingAudioClient3 ? "・低遅延" : "")}）";
         }
 
         // 出力を始めて、準備ができるまで待つ。だめなら false と理由
@@ -53,20 +60,25 @@ namespace TakeTaikoSimulator.Audio
         {
             Stop();
             failureLogged = false;
-            if (!OperatingSystem.IsWindowsVersionAtLeast(10))
+            if (!Supported)
             {
-                error = "Windows 10 以降が必要です";
+                error = "この OS では使えません（Windows は 10 以降）";
                 return false;
             }
 
-            var output = new WasapiEngine();
+            OutputEngine output = OperatingSystem.IsWindows() ? new WasapiEngine() : OperatingSystem.IsAndroid() ? new AAudioEngine() : new CoreAudioEngine();
             var cancel = new CancellationTokenSource();
             var worker = new Thread(() =>
             {
                 try
                 {
                     // 低遅延の共有周期を頼み、キューは実周期の2回分に詰める（tools/takeaudio の測定で一番よかった組み合わせ）
-                    output.Run(cancel.Token, lowLatency: true, trimQueue: true);
+                    switch (output)
+                    {
+                        case WasapiEngine wasapi: wasapi.Run(cancel.Token, lowLatency: true, trimQueue: true); break;
+                        case CoreAudioEngine core: core.Run(cancel.Token, deviceLatencyMs: Platform.MobileHost.PrepareAudio); break;
+                        case AAudioEngine android: android.Run(cancel.Token); break;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -114,6 +126,12 @@ namespace TakeTaikoSimulator.Audio
         public static void SetBus(int mixer)
         {
             engine?.TrySetBus(mixer != 0 ? new BassBus(mixer) : null);
+        }
+
+        // アプリが裏に回った・戻った（携帯だけ。画面のスレッドから呼ばれる）
+        public static void SetBackground(bool hidden)
+        {
+            if (hidden) engine?.Pause(); else engine?.Resume();
         }
 
         // 出力が途中で止まっていたら、1回だけ記録する（毎フレーム呼んでよい）

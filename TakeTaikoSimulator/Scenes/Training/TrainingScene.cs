@@ -376,7 +376,7 @@ public partial class PlayScene
             // 区間の終わり：止めて、開始の小節へ戻る（12/24 たけらい「終わったら止めて最初のところに戻る」）。成績は見えたまま
             SeekTraining(trainingTimeline[trainingSection.Start!.Value], keepReview: !preview);
             trainingScroll.MoveFrom(shown, nowMs);
-            trainingNotice = $"区間の終わりです。{TrainingKey(SystemAction.TrainingPause)} でもう一度";
+            trainingNotice = $"区間の終わりです。{TrainingStartName} でもう一度";
         }
         else
         {

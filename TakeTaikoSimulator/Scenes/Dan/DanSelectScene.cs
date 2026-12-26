@@ -86,6 +86,7 @@ namespace TakeTaikoSimulator.Scenes
 
         // 確認ポップアップ
         private DanCourse? confirming;
+        public override (string Text, KeyboardKey Key)[] TouchKeys => confirming == null ? [("読み直し", KeyboardKey.F2)] : [];
         private int confirmChoice = 1;   // 0＝スパナ（演奏オプション。A-Style のときだけ）・1＝挑戦する・2＝挑戦しない
         private float confirmAge;
         public override bool IsWaitingKey => options.IsTyping;
@@ -845,7 +846,7 @@ namespace TakeTaikoSimulator.Scenes
             Text(SongList.SongsFolder, 160, 480, 24, new Color(255, 236, 160, 255));
             Text("段位をまとめるフォルダに dan.def（中に #TITLE:名前）を置き、", 160, 540, 28, Color.White);
             Text("その下の段位ごとのフォルダに dan.json と譜面・音源を入れます。", 160, 582, 28, Color.White);
-            Text("入れたら F2 で読み込み直してください。", 160, 640, 28, Color.White);
+            Text(Platform.MobileHost.Active ? "入れたら、アプリを開き直してください。" : "入れたら F2 で読み込み直してください。", 160, 640, 28, Color.White);
         }
 
         private Texture2D? Plate(DanCourse course)
