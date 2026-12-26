@@ -7,6 +7,7 @@
 #     AOT=1 ./tools/macos/build-app.sh      … Native AOT（逆コンパイル対策）でビルドする（Xcode のコマンドラインツールが必要）
 #   できあがり：work/macos/TakeTaiko.app
 set -euo pipefail
+# Mac の bash（3.2）は、変数のすぐ後ろに日本語があると変数名の続きと読んでしまう。文の中では ${名前} と書く
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PROJECT="$ROOT/TakeTaikoSimulator/TakeTaikoSimulator.csproj"
@@ -22,7 +23,7 @@ if [ -z "$ARCH" ]; then
 fi
 case "$ARCH" in
   arm64|x64) ;;
-  *) echo "arm64 か x64 を指定してください（今：$ARCH）"; exit 1 ;;
+  *) echo "arm64 か x64 を指定してください（今：${ARCH}）"; exit 1 ;;
 esac
 RID="osx-$ARCH"
 
@@ -40,7 +41,7 @@ PUBLISH="$OUT/publish-$RID"
 rm -rf "$PUBLISH"
 AOT_FLAG="-p:PublishAot=false"
 if [ "${AOT:-0}" = "1" ]; then AOT_FLAG="-p:PublishAot=true"; fi
-echo "▶ ビルド中（$RID、${AOT_FLAG#-p:}）…"
+echo "▶ ビルド中（${RID}、${AOT_FLAG#-p:}）…"
 # EOS（オンライン）は Windows だけ。External/EOS があっても Mac では入れない
 dotnet publish "$PROJECT" -c Release -r "$RID" --self-contained true $AOT_FLAG -p:EnableEosSdk=false -o "$PUBLISH"
 
@@ -92,7 +93,12 @@ fi
 
 # ----- 自分用の署名（アドホック署名）。これが無いと Apple シリコンの Mac では起動できない -----
 echo "▶ 署名しています（アドホック）…"
-codesign --force --deep --sign - "$APP"
+#   Contents/MacOS に「99.Common」のような点の入ったフォルダがあると、codesign が断ることがある。
+#   そのときは止めずに続ける（実行ファイルには、dotnet publish が Mac の上で署名を付けている）
+if ! codesign --force --deep --sign - "$APP"; then
+  echo "（アプリ全体の署名はできませんでした。実行ファイルの署名だけで続けます）"
+  codesign --verify "$APP/Contents/MacOS/TakeTaiko" || true
+fi
 
 echo ""
 echo "✅ できました：$APP"

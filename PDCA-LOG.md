@@ -2181,3 +2181,4 @@
   - `build-app.sh` に `-p:EnableEosSdk=false`。`fast-check` が Mac だけの `.dylib` を「ZIP に入らない」と数えていたのを直した。
 - **C**：osx-arm64 のビルド エラー0 PASS／osx-arm64 の publish（libraylib.dylib・Skins・HitSounds あり）PASS／Windows 向けビルド エラー0 PASS／`fast-check` 65 PASS。Mac での起動・.app・音・AOT は NOT RUN（Mac が要る）。
 - **A**：Mac の Claude Code で `tools/macos/README.md` の「Mac の Claude Code で続きをやるとき」を上から。iOS は Mac 版が動いてから、お試しアプリ（絵・音・タッチ）で始める。
+- 追記（12/26、借りた Mac・Apple シリコン・macOS 26.7.3）：`build-app.sh` が `RID?: unbound variable` で止まった（FAIL）。Mac の bash 3.2 が `$RID、` の「、」まで変数名と読むため。`${RID}` に直した（同じ書き方の `$ARCH）` も）。署名を断られても止まらないようにした。直したあとの Mac での確認は NOT RUN。
