@@ -2185,3 +2185,15 @@
 - 追記（12/26、M5 の Mac）：`build-app.sh` → `TakeTaiko.app` → 起動まで PASS（たけらい「いけた！開いた！」）。「画質悪い気がする」→ raylib 6.0 は Mac で `FLAG_WINDOW_HIGHDPI` が無いと Retina の画素を使わない（rcore_desktop_glfw.c の `GLFW_SCALE_FRAMEBUFFER`）。Mac だけ付けた。全画面のマウスの位置も、画素の数に合わせて直した。osx-arm64・Windows 向けのビルド PASS。Mac での見た目・全画面のマウス・重さは NOT RUN。
 - 追記（12/26、M5 の Mac）：Retina の直しは見た目 PASS（スクショで文字がくっきり）。「どちらの太鼓で」のシンプルスキンの名札を、板の上の外側（791, 240）から、絵のあるスキンと同じ板の中（800, 578・0.95倍）へ（たけらい「どんちゃんの下にして欲しい」）。Windows のシンプルスキンも同じに変わる。携帯以外では名札の位置を勝手に変えないこと（たけらい）。ビルド PASS、画面での確認は NOT RUN。
 - 追記（12/26）：曲を持ってこなくても音とキーを確かめられるように `tools/macos/make-test-song.py`（自作の音だけ。約36秒）。`TjaParser` で読めて、最初の音符 2000ms・連打・風船あり PASS。Mac の BASS の音・キーは NOT RUN。
+
+## PDCA-20261226-01 macOS 版：キーがときどき反応しない（作業ブランチ claude/macos-app、基点 fa9c883・未コミット）
+
+- **P**：Mac の実機で「メニューでも演奏でもキーが反応しないときがある」。コードから見えた原因は2つ。
+  - メニュー：`Raylib.IsKeyPressed` は、1フレームの間に押して離したキーを見のがす。
+  - 演奏：Mac では押した時刻が取れず、受け取った時刻で 25ms のチャタリング除けをしていた。画面が引っかかると、同じキーのふつうの連打まで捨てていた。
+- **D**：
+  - `KeyPresses`：フレームの最初に raylib の押下の列を全部受け取る。`Raylib.IsKeyPressed`・`GetKeyPressed` を使っていた所は全部これに変えた（Windows・Android も同じ道を通る）。
+  - `MacKeyCapture`：`NSEvent` の時刻を `WindowsKeyCapture.AddTouch` に渡す。Mac の判定も、フレームの時刻ではなく押した時刻になる。
+  - `KeyChatter`：チャタリング除けを `PlayScene` から分けた。押した時刻が分からないキーは捨てない（Windows の動きは変えていない）。
+- **C**：`tools/mac-key-check`（Mac の本物の窓に NSEvent を流す）全部 PASS。前の見かたでは、短く押したキーが消え、40ms おきの5打が1打になることも同じテストで確認。osx-arm64 の Release ビルド エラー0。`.app` の起動 PASS。実際のキーボード PASS（12/26 ユーザー「直った」）。Windows・Android・AOT は NOT RUN。
+- **A**：また反応しないときは、内蔵キーボードの同時押しの限界（`E R D F` など、かたまったキー）を調べる。Windows も受け取った時刻で見ているので、大きく引っかかると同じことが起きうる（未確認）。

@@ -60,21 +60,21 @@ public sealed class LocalDifficultyScene(SongEntry song) : Scene
             if (!options.IsOpen) optionPlayer = -1;
             return;
         }
-        if (Raylib.IsKeyPressed(KeyboardKey.Tab)) focus = 1 - focus;
+        if (KeyPresses.IsPressed(KeyboardKey.Tab)) focus = 1 - focus;
         if (InputManager.IsSystemPressed(SystemAction.QuickOption)) { OpenOptions(focus); return; }
         // 曲決定に使ったドンを、そのまま難易度の決定にも使わない。
         if (age < .25f) return;
         for (int p = 0; p < 2; p++)
         {
-            bool left = InputManager.IsDrumPressed(DrumPart.LeftKa, p) || p == focus && Raylib.IsKeyPressed(KeyboardKey.Left);
-            bool right = InputManager.IsDrumPressed(DrumPart.RightKa, p) || p == focus && Raylib.IsKeyPressed(KeyboardKey.Right);
+            bool left = InputManager.IsDrumPressed(DrumPart.LeftKa, p) || p == focus && KeyPresses.IsPressed(KeyboardKey.Left);
+            bool right = InputManager.IsDrumPressed(DrumPart.RightKa, p) || p == focus && KeyPresses.IsPressed(KeyboardKey.Right);
             if (left || right)
             {
                 ready[p] = false;
                 cursor[p] = Math.Clamp(cursor[p] + (right ? 1 : -1), 0, courses.Length);
                 MenuSounds.Ka();
             }
-            if (InputManager.IsDonPressed(p) || p == focus && Raylib.IsKeyPressed(KeyboardKey.Enter))
+            if (InputManager.IsDonPressed(p) || p == focus && KeyPresses.IsPressed(KeyboardKey.Enter))
             {
                 if (cursor[p] == courses.Length) { OpenOptions(p); return; }
                 ready[p] = true;

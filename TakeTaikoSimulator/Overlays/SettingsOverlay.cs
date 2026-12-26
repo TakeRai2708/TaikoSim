@@ -422,7 +422,7 @@ namespace TakeTaikoSimulator.Overlays
 
             if (ShowingFastHelp)
             {
-                if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+                if (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                     ShowingFastHelp = false;
                 return;
             }
@@ -441,7 +441,7 @@ namespace TakeTaikoSimulator.Overlays
             if (waitingFastQuit is bool quit)
             {
                 if (InputManager.IsBackPressed()) { waitingFastQuit = null; return; }
-                KeyboardKey key = (KeyboardKey)Raylib.GetKeyPressed();
+                KeyboardKey key = (KeyboardKey)KeyPresses.Next();
                 if (key != KeyboardKey.Null)
                 {
                     AssignFastKey(quit, key);
@@ -509,7 +509,7 @@ namespace TakeTaikoSimulator.Overlays
                     return;
                 }
 
-                int pressed = Raylib.GetKeyPressed();
+                int pressed = KeyPresses.Next();
                 if (pressed != 0)
                 {
                     KeyboardKey newKey = (KeyboardKey)pressed;
@@ -1940,7 +1940,7 @@ namespace TakeTaikoSimulator.Overlays
             // 文字の入力中・キーの割り当て待ち・ドロップダウンを開いているときは数えない
             if (Gui.IsEditing || Gui.IsPopupOpen || IsWaitingKey) { secretIndex = 0; return; }
             // キーの順番待ちの列（GetKeyPressed）は使わない。ほかの画面のキー入力を横取りしないように
-            if (Raylib.IsKeyPressed(SecretWord[secretIndex]))
+            if (KeyPresses.IsPressed(SecretWord[secretIndex]))
             {
                 secretIndex++;
                 secretKeyTimer = SecretKeyGap;
@@ -1950,7 +1950,7 @@ namespace TakeTaikoSimulator.Overlays
             if (secretIndex == 0) return;
             for (KeyboardKey k = KeyboardKey.A; k <= KeyboardKey.Z; k++)
             {
-                if (!Raylib.IsKeyPressed(k)) continue;
+                if (!KeyPresses.IsPressed(k)) continue;
                 secretIndex = k == SecretWord[0] ? 1 : 0;   // ちがう文字を打ったら、最初から
                 secretKeyTimer = SecretKeyGap;
                 break;

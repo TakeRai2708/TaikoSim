@@ -29,6 +29,7 @@ dotnet build TakeTaikoSimulator.csproj -c Release -p:EnableWindowsTargeting=true
 | `bot-check` | みんなで演奏の AUTO の演奏の計算 | `dotnet run --project tools/bot-check` |
 | `search-input-check` | 検索の入力欄 | `dotnet run --project tools/search-input-check` |
 | `selection-skip-check` | 選曲のダブルタップ | `dotnet run --project tools/selection-skip-check` |
+| `mac-key-check` | 短く押したキー・引っかかったときの連打（**Mac だけ**。小さい窓が少し出る） | `dotnet run --project tools/mac-key-check` |
 
 ## B. 先に Release でビルドが要るもの（`TaikoSim/bin/Release/net10.0-windows/TakeTaiko.dll` を使う）
 

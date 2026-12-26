@@ -4,6 +4,7 @@ using System.Diagnostics;
 using TakeTaikoSimulator.Charts;
 using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
+using TakeTaikoSimulator.Input;
 
 namespace TakeTaikoSimulator.Scenes
 {
@@ -282,7 +283,7 @@ namespace TakeTaikoSimulator.Scenes
                     if (shownProgress < 0.995f) return;   // 100% を見せてから
                     doneTimer += dt;
                     float wait = SongList.ErrorCount > 0 ? ErrorWait : DoneWait;
-                    bool skip = Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+                    bool skip = KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
                     if (doneTimer >= wait || skip) GoNext();
                     break;
             }

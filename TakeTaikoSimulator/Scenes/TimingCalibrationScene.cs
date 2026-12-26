@@ -127,7 +127,7 @@ public sealed class TimingCalibrationScene : Scene
         long frameClockAt = Stopwatch.GetTimestamp();
         windowsInput.Drain(null, 0, nowMs);
         int key;
-        while ((key = Raylib.GetKeyPressed()) != 0)
+        while ((key = KeyPresses.Next()) != 0)
         {
             KeyboardKey pressed = (KeyboardKey)key;
             if (!IsDon(pressed)) continue;

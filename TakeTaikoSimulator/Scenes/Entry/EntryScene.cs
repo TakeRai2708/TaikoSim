@@ -211,7 +211,7 @@ public sealed class EntryScene : Scene
         if (exitOpen) { UpdateExit(dt); return; }
 
         // ① 黄色い板：どちらのキーの組でも始められる（Enter は1Pのキーの組）
-        if (InputManager.IsKeySetDonPressed(0) || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter)) OpenData(0);
+        if (InputManager.IsKeySetDonPressed(0) || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)) OpenData(0);
         else if (InputManager.IsKeySetDonPressed(1)) OpenData(1);
     }
 
@@ -221,15 +221,15 @@ public sealed class EntryScene : Scene
         exitAge += dt;
         if (exitAge < ExitOpenSeconds) return;
         int move = 0;
-        if (Raylib.IsKeyPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, 0) || InputManager.IsKeySetPressed(DrumPart.LeftKa, 1)) move--;
-        if (Raylib.IsKeyPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, 0) || InputManager.IsKeySetPressed(DrumPart.RightKa, 1)) move++;
+        if (KeyPresses.IsPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, 0) || InputManager.IsKeySetPressed(DrumPart.LeftKa, 1)) move--;
+        if (KeyPresses.IsPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, 0) || InputManager.IsKeySetPressed(DrumPart.RightKa, 1)) move++;
         if (move != 0)
         {
             int next = Math.Clamp(exitCursor + move, 0, 1);
             if (next != exitCursor) { exitCursor = next; MenuSounds.Ka(); }
             return;
         }
-        if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter)
+        if (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)
             || InputManager.IsKeySetDonPressed(0) || InputManager.IsKeySetDonPressed(1))
             DecideExit(exitCursor);
     }
@@ -298,15 +298,15 @@ public sealed class EntryScene : Scene
         }
         if (sideAge < SideOpenSeconds) return;   // 出てくる途中は押せない（開いたドンで、そのまま決まらないように）
         int move = 0;
-        if (Raylib.IsKeyPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, sideKeySet)) move--;
-        if (Raylib.IsKeyPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, sideKeySet)) move++;
+        if (KeyPresses.IsPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, sideKeySet)) move--;
+        if (KeyPresses.IsPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, sideKeySet)) move++;
         if (move != 0)
         {
             int next = Math.Clamp(sideCursor + move, 0, 2);
             if (next != sideCursor) { sideCursor = next; MenuSounds.Ka(); }
             return;
         }
-        if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter) || InputManager.IsKeySetDonPressed(sideKeySet))
+        if (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter) || InputManager.IsKeySetDonPressed(sideKeySet))
             DecideSide(sideCursor);
     }
 

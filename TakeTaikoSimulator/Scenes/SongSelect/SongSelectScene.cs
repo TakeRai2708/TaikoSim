@@ -579,7 +579,7 @@ namespace TakeTaikoSimulator.Scenes
             if (wheel > 0) left = true;
             else if (wheel < 0) right = true;
             if (left != right) MoveDanCat(right ? 1 : -1);
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 DecideDanPick();
         }
 
@@ -864,8 +864,8 @@ namespace TakeTaikoSimulator.Scenes
                 ToggleFavorite(fav.Song!);
 
             // 最初の側を0.25秒保持。逆側は無視し、同じ側の2打目だけでスキップする。
-            bool freshUp = InputManager.IsDrumPressed(DrumPart.LeftKa) || Raylib.IsKeyPressed(KeyboardKey.Up);
-            bool freshDown = InputManager.IsDrumPressed(DrumPart.RightKa) || Raylib.IsKeyPressed(KeyboardKey.Down);
+            bool freshUp = InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPresses.IsPressed(KeyboardKey.Up);
+            bool freshDown = InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPresses.IsPressed(KeyboardKey.Down);
             bool up = freshUp || KeyPressed(KeyboardKey.Up);
             bool down = freshDown || KeyPressed(KeyboardKey.Down);
             int move = (down ? 1 : 0) - (up ? 1 : 0);
@@ -897,7 +897,7 @@ namespace TakeTaikoSimulator.Scenes
                 else Move(move);
             }
 
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 Decide();
         }
 
@@ -1178,7 +1178,7 @@ namespace TakeTaikoSimulator.Scenes
             toastTimer = Gui.NoticeSeconds;
         }
 
-        private static bool KeyPressed(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
+        private static bool KeyPressed(KeyboardKey key) => KeyPresses.IsPressed(key) || Raylib.IsKeyPressedRepeat(key);
 
         // ===== 難易度をえらぶ =====
 
@@ -1302,7 +1302,7 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             // おにの上で右を数えるのは、押し直したときだけ(→キーの押しっぱなしのくり返しは数えない)
-            bool freshRight = InputManager.IsDrumPressed(DrumPart.RightKa) || Raylib.IsKeyPressed(KeyboardKey.Right);
+            bool freshRight = InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPresses.IsPressed(KeyboardKey.Right);
             bool right = freshRight || KeyPressed(KeyboardKey.Right);
             bool left = InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPressed(KeyboardKey.Left);
             if (right && (diffCursor < 5 || freshRight)) DiffRight();
@@ -1315,9 +1315,9 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             // Tab：おにを選んでいるときに裏おにへ(TaikøNauts と同じ)
-            if (Raylib.IsKeyPressed(KeyboardKey.Tab) && diffCursor == 5) ToggleUra();
+            if (KeyPresses.IsPressed(KeyboardKey.Tab) && diffCursor == 5) ToggleUra();
 
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 DecideDifficulty();
         }
 
@@ -1505,7 +1505,7 @@ namespace TakeTaikoSimulator.Scenes
                 new Vector2(SearchTextX - searchScrollX + SearchCaretWidth(WindowsIme.CompositionText), SearchTextY));
 
             // Enter：検索の結果を開く
-            if (imeResult.Length == 0 && !composing && !WindowsIme.IsComposing && (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter)))
+            if (imeResult.Length == 0 && !composing && !WindowsIme.IsComposing && (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)))
                 searchSubmitQueued = true;
         }
 

@@ -82,7 +82,7 @@ namespace TakeTaikoSimulator.Scenes
             }
             roll.Time += dt;
             roll.SinceDon += dt;
-            bool don = InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+            bool don = InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
             if (don && CanStopRoll && !roll.Settled && roll.SinceDon >= RollDebounce)   // 回し始めたドンの2打目（両手で叩いたとき）では止めない
             {
                 roll.Final = roll.Shown ?? roll.Final;   // 見えていた曲に決める

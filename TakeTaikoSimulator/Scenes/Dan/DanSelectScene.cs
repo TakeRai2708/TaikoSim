@@ -251,7 +251,7 @@ namespace TakeTaikoSimulator.Scenes
 
             if (confirming != null) { UpdateConfirm(dt); return; }
 
-            if (Raylib.IsKeyPressed(KeyboardKey.F2))
+            if (KeyPresses.IsPressed(KeyboardKey.F2))
             {
                 DanList.Reload();
                 ShowToast("段位リストを読み込み直しています…");
@@ -284,11 +284,11 @@ namespace TakeTaikoSimulator.Scenes
             else if (wheel < 0) move++;
             if (move != 0) Move(move);
 
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 OpenConfirm();
         }
 
-        private static bool KeyPressed(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
+        private static bool KeyPressed(KeyboardKey key) => KeyPresses.IsPressed(key) || Raylib.IsKeyPressedRepeat(key);
 
         private void Move(int direction)
         {
@@ -356,7 +356,7 @@ namespace TakeTaikoSimulator.Scenes
                 if (next != confirmChoice) { confirmChoice = next; MenuSounds.Ka(); }
             }
 
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 ChooseConfirm(confirmChoice);
         }
 

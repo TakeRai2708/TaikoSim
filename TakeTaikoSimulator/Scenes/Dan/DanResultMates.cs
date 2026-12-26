@@ -85,8 +85,8 @@ public sealed partial class DanResultScene
     {
         if (!CanSwitch || !Switched && age < FullyShownAt) return false;
         int count = Mates!.Count + 1;
-        int step = (InputManager.IsDrumPressed(DrumPart.RightKa) || Raylib.IsKeyPressed(KeyboardKey.Right) ? 1 : 0)
-            - (InputManager.IsDrumPressed(DrumPart.LeftKa) || Raylib.IsKeyPressed(KeyboardKey.Left) ? 1 : 0);
+        int step = (InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPresses.IsPressed(KeyboardKey.Right) ? 1 : 0)
+            - (InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPresses.IsPressed(KeyboardKey.Left) ? 1 : 0);
         if (step != 0) { ShowPlayer((viewing + step + count) % count); return true; }
         if (!Raylib.IsMouseButtonPressed(MouseButton.Left)) return false;
         for (int i = 0; i < count; i++)

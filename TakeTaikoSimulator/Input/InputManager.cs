@@ -21,7 +21,7 @@ namespace TakeTaikoSimulator.Input
 
             foreach (KeyboardKey key in keys)
             {
-                if (Raylib.IsKeyPressed(key)) return true;
+                if (KeyPresses.IsPressed(key)) return true;
             }
             return false;
         }
@@ -64,7 +64,7 @@ namespace TakeTaikoSimulator.Input
         {
             if (!ConfigManager.Key.SystemKeys.TryGetValue(action, out KeyboardKey key)) return false;
             if (key == KeyboardKey.Null) return false;
-            return Raylib.IsKeyPressed(key);
+            return KeyPresses.IsPressed(key);
         }
 
         private static readonly EscapeHold escape = new();
@@ -81,9 +81,9 @@ namespace TakeTaikoSimulator.Input
                 escape.Update(false, false, false, false, 0);
                 previousHoldKey = key;
             }
-            bool esc = Raylib.IsKeyPressed(KeyConfig.BackKey);
+            bool esc = KeyPresses.IsPressed(KeyConfig.BackKey);
             EscapeAction action = escape.Update(enabled, Raylib.IsWindowFocused(),
-                enabled && Raylib.IsKeyPressed(key), enabled && Raylib.IsKeyDown(key),
+                enabled && KeyPresses.IsPressed(key), enabled && Raylib.IsKeyDown(key),
                 Raylib.GetTime(), (options?.HoldTenths ?? 30) / 10.0);
             back = enabled && key == KeyConfig.BackKey ? action == EscapeAction.Back : esc;
             return action == EscapeAction.Quit;

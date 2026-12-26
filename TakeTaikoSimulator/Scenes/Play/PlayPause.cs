@@ -99,11 +99,11 @@ public partial class PlayScene
         {
             pauseAge += dt;
             int count = PauseItems.Length;
-            bool up = Raylib.IsKeyPressed(KeyboardKey.Up) || InputManager.IsDrumPressed(DrumPart.LeftKa);
-            bool down = Raylib.IsKeyPressed(KeyboardKey.Down) || InputManager.IsDrumPressed(DrumPart.RightKa);
+            bool up = KeyPresses.IsPressed(KeyboardKey.Up) || InputManager.IsDrumPressed(DrumPart.LeftKa);
+            bool down = KeyPresses.IsPressed(KeyboardKey.Down) || InputManager.IsDrumPressed(DrumPart.RightKa);
             if (up) { pauseCursor = (pauseCursor + count - 1) % count; MenuSounds.Ka(); }
             else if (down) { pauseCursor = (pauseCursor + 1) % count; MenuSounds.Ka(); }
-            else if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter) || InputManager.IsDonPressed())
+            else if (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter) || InputManager.IsDonPressed())
                 ChoosePause(pauseCursor);
         }
         else

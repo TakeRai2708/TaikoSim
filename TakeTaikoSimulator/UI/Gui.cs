@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 using Raylib_cs;
 using TakeTaikoSimulator.Graphics;
+using TakeTaikoSimulator.Input;
 
 namespace TakeTaikoSimulator.UI
 {
@@ -369,8 +370,8 @@ namespace TakeTaikoSimulator.UI
                 bool shift = Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift);
                 int step = shift ? 10 : 1;
 
-                if (Raylib.IsKeyPressed(KeyboardKey.Right) || Raylib.IsKeyPressedRepeat(KeyboardKey.Right)) value += step;
-                if (Raylib.IsKeyPressed(KeyboardKey.Left) || Raylib.IsKeyPressedRepeat(KeyboardKey.Left)) value -= step;
+                if (KeyPresses.IsPressed(KeyboardKey.Right) || Raylib.IsKeyPressedRepeat(KeyboardKey.Right)) value += step;
+                if (KeyPresses.IsPressed(KeyboardKey.Left) || Raylib.IsKeyPressedRepeat(KeyboardKey.Left)) value -= step;
 
                 value = Math.Clamp(value, min, max);
             }
@@ -460,7 +461,7 @@ namespace TakeTaikoSimulator.UI
                 }
 
                 // Enter か、ほかの場所をクリックしたら決定
-                bool enter = Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+                bool enter = KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
                 bool clickOutside = mousePressed && !IsMouseOver(box);
                 if (enter || clickOutside)
                 {

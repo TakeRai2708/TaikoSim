@@ -252,7 +252,7 @@ namespace TakeTaikoSimulator.UI
             openTime += step;
             if (!Opened || Game.IsSettingsOpen)
             {
-                while (Raylib.GetKeyPressed() != 0) { }
+                while (KeyPresses.Next() != 0) { }
                 DiscardTypedChars();
                 windowsInput.Reset();
                 return;
@@ -266,7 +266,7 @@ namespace TakeTaikoSimulator.UI
             long frameClock = Stopwatch.GetTimestamp();
             double nowMs = Stopwatch.GetElapsedTime(0, frameClock).TotalMilliseconds;
             windowsInput.Drain(null, 0, nowMs);
-            OptionPress press = ReadPress(Raylib.GetKeyPressed, LocalSession.MenuPlayer);
+            OptionPress press = ReadPress(KeyPresses.Next, LocalSession.MenuPlayer);
 
             if (editRow >= 0)
             {
@@ -773,7 +773,7 @@ namespace TakeTaikoSimulator.UI
             else SmoothShapes.Triangle(new Vector2(cx - 9, cy), new Vector2(cx + 7, cy + 11), new Vector2(cx + 7, cy - 11), c);
         }
 
-        private static bool EnterPressed() => Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+        private static bool EnterPressed() => KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
 
         private static void DiscardTypedChars()
         {

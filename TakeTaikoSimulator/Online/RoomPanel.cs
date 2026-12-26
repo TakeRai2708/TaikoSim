@@ -428,7 +428,7 @@ internal sealed partial class RoomPanel
     void UpdateMatchInput(bool keys)
     {
         if (!keys || !Open || page != Page.Inside || matchState != "gathering" || songPath == null || chatting || offering) return;
-        bool don = InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter);
+        bool don = InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter);
         if (readyCourse >= 0)
         {
             if (don && !readyOk) SetOk(true);

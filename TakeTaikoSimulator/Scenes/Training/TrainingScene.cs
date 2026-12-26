@@ -72,7 +72,7 @@ public partial class PlayScene
     // 一時停止中の入力を再開後の打鍵にしない。小節移動と速度変更でも時刻の基準を切り直す。
     private void ClearTrainingInput()
     {
-        while (Raylib.GetKeyPressed() != 0) { }
+        while (KeyPresses.Next() != 0) { }
         windowsInput.Reset();
         inputScheduler.Reset();
     }
@@ -117,7 +117,7 @@ public partial class PlayScene
         if (InputManager.IsSystemPressed(SystemAction.TrainingMenu) || Gui.Clicked(TrainingButton(1))) { OpenTrainingMenu(); return true; }
 
         bool space = InputManager.IsSystemPressed(SystemAction.TrainingPause) || Gui.Clicked(TrainingButton(0))
-            || trainingPaused && (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter));
+            || trainingPaused && (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter));
         int direction = (TrainingHeld(SystemAction.TrainingNextBar) ? 1 : 0)
             - (TrainingHeld(SystemAction.TrainingPreviousBar) ? 1 : 0);
         int move = trainingPaused ? trainingScroll.Repeat(direction, dt) : 0;
@@ -269,7 +269,7 @@ public partial class PlayScene
         bool mouse = Gui.IsMouseOver(TrainingButton(2));   // ボタンをマウスで長押ししてもよい
         bool down = Raylib.IsKeyDown(KeyConfig.BackKey) || mouse && Raylib.IsMouseButtonDown(MouseButton.Left);
         if (open || !down) trainingExitHold = -1f;
-        else if (Raylib.IsKeyPressed(KeyConfig.BackKey) || mouse && Raylib.IsMouseButtonPressed(MouseButton.Left)) trainingExitHold = 0f;
+        else if (KeyPresses.IsPressed(KeyConfig.BackKey) || mouse && Raylib.IsMouseButtonPressed(MouseButton.Left)) trainingExitHold = 0f;
         else if (trainingExitHold >= 0f) trainingExitHold += dt;
         if (trainingExitHold < TrainingExitSeconds) return false;
         trainingExitHold = -1f;

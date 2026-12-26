@@ -14,8 +14,8 @@ namespace TakeTaikoSimulator.UI;
 //   曲の検索（SongSelectScene）とフィードバック（複数行）は、描き方が違うので自前。操作は同じ
 internal static class TextField
 {
-    public static bool Hit(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
-    public static bool Enter => Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+    public static bool Hit(KeyboardKey key) => KeyPresses.IsPressed(key) || Raylib.IsKeyPressedRepeat(key);
+    public static bool Enter => KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
 
     // 伏せる欄（合言葉）は、1文字を●1つにして見せる
     private static string Shown(string text, bool hidden) => hidden ? new string('●', new StringInfo(text).LengthInTextElements) : text;
@@ -41,7 +41,7 @@ internal static class TextField
     // Ctrl+V が押されたら、貼り付ける文字（押されていなければ null）。lines が false なら、改行は空白にする
     public static string? Pasted(bool lines = false)
     {
-        if (!Raylib.IsKeyDown(KeyboardKey.LeftControl) && !Raylib.IsKeyDown(KeyboardKey.RightControl) || !Raylib.IsKeyPressed(KeyboardKey.V)) return null;
+        if (!Raylib.IsKeyDown(KeyboardKey.LeftControl) && !Raylib.IsKeyDown(KeyboardKey.RightControl) || !KeyPresses.IsPressed(KeyboardKey.V)) return null;
         string text = (Raylib.GetClipboardText_() ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace('\t', ' ');
         return lines ? text : text.Trim().Replace('\n', ' ');
     }

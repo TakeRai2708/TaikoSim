@@ -36,7 +36,7 @@ public partial class PlayScene
             trainingMenuCursor = (trainingMenuCursor + move + TrainingItemCount) % TrainingItemCount;
             MenuSounds.Ka();
         }
-        bool decide = Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter)
+        bool decide = KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)
             || InputManager.IsSystemPressed(SystemAction.TrainingPause);
         for (int i = 0; i < TrainingItemCount; i++)
             if (Gui.Clicked(TrainingMenuArea(i))) { trainingMenuCursor = i; decide = true; }
@@ -44,7 +44,7 @@ public partial class PlayScene
         if (decide) ChooseTrainingItem((TrainingItem)trainingMenuCursor);
     }
 
-    private static bool TrainingPressed(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
+    private static bool TrainingPressed(KeyboardKey key) => KeyPresses.IsPressed(key) || Raylib.IsKeyPressedRepeat(key);
 
     private void ChooseTrainingItem(TrainingItem item)
     {

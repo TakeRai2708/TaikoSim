@@ -106,6 +106,7 @@ namespace TakeTaikoSimulator
             AudioManager.Init();          // 音の準備(bass.dll が無くても落ちない)
             Took("音の準備");
             WindowsIme.Init();            // 日本語入力の準備(検索の箱の中に変換中の文字を出すため)
+            MacKeyCapture.Start();        // Mac だけ：キーを押した本当の時刻を受け取る
             KeyDeliveryCheck.Start();     // キーが raylib まで届いているかを見張る（12/9。届かなければログ。DirectX 11 / Vulkan なら次は OpenGL）
             KeyProbe.Start();             // Debug ビルドだけ：キーがどこまで届いているかを Logs/KeyProbe_*.txt に書く(11/8 の調べもの)
 
@@ -127,6 +128,7 @@ namespace TakeTaikoSimulator
                 float dt = Raylib.GetFrameTime(); // 前のフレームからの経過時間(秒)
                 MeasureFrame(dt);
 
+                KeyPresses.BeginFrame();   // このフレームに押されたキーを受け取る（どの画面の Update よりも先）
                 KeyProbe.Update();
                 KeyDeliveryCheck.Update();
                 if (KeyDeliveryCheck.TakeMessage() is string keyMessage)
