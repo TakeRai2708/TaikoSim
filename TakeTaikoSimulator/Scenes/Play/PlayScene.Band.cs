@@ -129,7 +129,7 @@ public partial class PlayScene
         if (Match == null || online == null || course == null) return 0;
         var rivals = online.Rivals;
         if (rivals.Count == 0) return 0;
-        float dt = Raylib.GetFrameTime();
+        float dt = AppWindow.GetFrameTime();
         int total = rivals.Count + 1;
         bool lanes = total <= BandLanes;
         bandOrder.Clear();

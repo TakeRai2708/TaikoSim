@@ -283,6 +283,6 @@ public partial class PlayScene
                 SmoothShapes.Rectangle(new(area.X - 6, area.Y - 6, area.Width + 12, area.Height + 12), BatonFlagHeight / 2 + 6, BatonTurnColor);
             DrawBatonPlate(plan.Owner(i), x, BatonFlagY, BatonFlagScale);
         }
-        Raylib.EndScissorMode();
+        AppWindow.EndScissorMode();
     }
 }

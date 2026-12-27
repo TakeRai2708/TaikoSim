@@ -30,7 +30,7 @@ public sealed class PlayerNameInput
         editing = initialValue != null;
         input.Reset(NamePlateConfig.CleanText(initialValue, limit, trim: false)); Error = ""; confirmGuard = 2;
         opened = false;   // 開いたときのクリックで、カーソルを動かさない
-        while (Raylib.GetCharPressed() != 0) { }
+        while (AppWindow.GetCharPressed() != 0) { }
         WindowsIme.TakeResultText();
     }
     public bool Update()

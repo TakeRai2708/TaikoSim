@@ -362,7 +362,7 @@ namespace TakeTaikoSimulator.Scenes
 
             FastOptions? fast = ConfigManager.Game.EnabledFast;
             // オンラインの結果からは、ひとりでやりなおさない（みんなと同じ流れで戻る）。ほかの人の結果も見るので、早い自動復帰も使わない
-            if (Online == null && fast?.Retry == true && Raylib.IsKeyPressed(fast.RetryKey)
+            if (Online == null && fast?.Retry == true && KeyPresses.IsPressed(fast.RetryKey)
                 && fast.Conflict(ConfigManager.Key, fast.RetryKey, false) == null && File.Exists(retryPath))
             {
                 bgm?.Stop();
@@ -373,13 +373,13 @@ namespace TakeTaikoSimulator.Scenes
             if (elapsed < acceptAt) return;
             if (CanSwitch)
             {
-                int step = (InputManager.IsDrumPressed(DrumPart.RightKa) || Raylib.IsKeyPressed(KeyboardKey.Right) ? 1 : 0)
-                    - (InputManager.IsDrumPressed(DrumPart.LeftKa) || Raylib.IsKeyPressed(KeyboardKey.Left) ? 1 : 0);
+                int step = (InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPresses.IsPressed(KeyboardKey.Right) ? 1 : 0)
+                    - (InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPresses.IsPressed(KeyboardKey.Left) ? 1 : 0);
                 if (step != 0) { SwitchView(step); return; }
                 if (RankingClicked() is int clicked) { if (clicked != viewing) ShowPlayer(clicked); return; }
             }
             bool pressed = InputManager.IsDonPressed()
-                || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter);
+                || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
             if (pressed) StartExit(true);
             else if (elapsed >= acceptAt + (Online == null && fast?.AutoReturn == true ? fast.ReturnTenths / 10f : AutoReturnSeconds)) StartExit(false);
         }

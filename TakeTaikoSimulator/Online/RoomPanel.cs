@@ -127,7 +127,7 @@ internal sealed partial class RoomPanel
             return () =>
             {
                 autos = [.. autos, new RoomAuto(no, level, -1, name)];
-                joinedAt.TryAdd(no, Raylib.GetTime());
+                joinedAt.TryAdd(no, AppWindow.GetTime());
                 done();
             };
         });
@@ -428,7 +428,7 @@ internal sealed partial class RoomPanel
     void UpdateMatchInput(bool keys)
     {
         if (!keys || !Open || page != Page.Inside || matchState != "gathering" || songPath == null || chatting || offering) return;
-        bool don = InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter);
+        bool don = InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter);
         if (readyCourse >= 0)
         {
             if (don && !readyOk) SetOk(true);
@@ -492,7 +492,7 @@ internal sealed partial class RoomPanel
         if (chatting) { chatting = false; return; }   // チャットを打っている間の Esc は、チャットを閉じるだけ
         if (Member)
         {
-            if (Open && !leaving) leaveHold.Begin(Raylib.GetTime(), byKey: true);
+            if (Open && !leaving) leaveHold.Begin(AppWindow.GetTime(), byKey: true);
             return;
         }
         if (Busy && page != Page.Home) return;

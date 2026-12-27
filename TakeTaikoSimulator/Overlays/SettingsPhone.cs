@@ -43,9 +43,9 @@ public partial class SettingsOverlay
         // 指で動かすので、なめらかに追いかけずにそのまま動かす（勢いは TouchDrum がつける）
         Rectangle content = new(PhoneSide, 0, Screen.Width - PhoneSide, Screen.Height);
         float max = Math.Max(0, phoneHeight - content.Height);
-        if (!dialog && !moving) phoneScroll -= Raylib.GetMouseWheelMove() * 100f;
+        if (!dialog && !moving) phoneScroll -= AppWindow.GetMouseWheelMove() * 100f;
         phoneScroll = Math.Clamp(phoneScroll, 0, max);
-        if (!Raylib.IsMouseButtonDown(MouseButton.Left)) phoneDrag = null;
+        if (!AppWindow.IsMouseButtonDown(MouseButton.Left)) phoneDrag = null;
 
         Screen.BeginScissorMode((int)(content.X + slide), 0, (int)content.Width, (int)content.Height);
         Screen.BeginCull(0, Screen.Height);

@@ -68,13 +68,13 @@ public sealed class LocalPlayScene : Scene
     {
         if (finished)
         {
-            if (InputManager.IsDonPressed(0) || InputManager.IsDonPressed(1) || Raylib.IsKeyPressed(KeyboardKey.Enter)) OnBack();
+            if (InputManager.IsDonPressed(0) || InputManager.IsDonPressed(1) || KeyPresses.IsPressed(KeyboardKey.Enter)) OnBack();
             return;
         }
         if (error.Length > 0) return;
         // Raylibの入力キューは1回だけ読み、各演奏側で自分のキーだけ判定する。
         int key;
-        while ((key = Raylib.GetKeyPressed()) != 0)
+        while ((key = KeyPresses.Next()) != 0)
             foreach (var player in players) player.EnqueueLocalKey(key);
         if (InputManager.IsSystemPressed(SystemAction.QuickRestart))
         {

@@ -19,7 +19,7 @@ namespace TakeTaikoSimulator.UI
         {
             get
             {
-                float phase = (float)(Raylib.GetTime() / CursorPulseSeconds % 1.0);
+                float phase = (float)(AppWindow.GetTime() / CursorPulseSeconds % 1.0);
                 return 1f - MathF.Abs(phase * 2f - 1f);
             }
         }

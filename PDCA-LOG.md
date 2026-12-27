@@ -2231,6 +2231,50 @@
 - 追記（12/26）：曲を持ってこなくても音とキーを確かめられるように `tools/macos/make-test-song.py`（自作の音だけ。約36秒）。`TjaParser` で読めて、最初の音符 2000ms・連打・風船あり PASS。Mac の BASS の音・キーは NOT RUN。
 
 
+## PDCA-20261226-01 macOS 版：キーがときどき反応しない（作業ブランチ claude/macos-app、基点 fa9c883・未コミット）
+
+- **P**：Mac の実機で「メニューでも演奏でもキーが反応しないときがある」。コードから見えた原因は2つ。
+  - メニュー：`Raylib.IsKeyPressed` は、1フレームの間に押して離したキーを見のがす。
+  - 演奏：Mac では押した時刻が取れず、受け取った時刻で 25ms のチャタリング除けをしていた。画面が引っかかると、同じキーのふつうの連打まで捨てていた。
+- **D**：
+  - `KeyPresses`：フレームの最初に raylib の押下の列を全部受け取る。`Raylib.IsKeyPressed`・`GetKeyPressed` を使っていた所は全部これに変えた（Windows・Android も同じ道を通る）。
+  - `MacKeyCapture`：`NSEvent` の時刻を `WindowsKeyCapture.AddTouch` に渡す。Mac の判定も、フレームの時刻ではなく押した時刻になる。
+  - `KeyChatter`：チャタリング除けを `PlayScene` から分けた。押した時刻が分からないキーは捨てない（Windows の動きは変えていない）。
+- **C**：`tools/mac-key-check`（Mac の本物の窓に NSEvent を流す）全部 PASS。前の見かたでは、短く押したキーが消え、40ms おきの5打が1打になることも同じテストで確認。osx-arm64 の Release ビルド エラー0。`.app` の起動 PASS。実際のキーボード PASS（12/26 ユーザー「直った」）。Windows・Android・AOT は NOT RUN。
+- **A**：また反応しないときは、内蔵キーボードの同時押しの限界（`E R D F` など、かたまったキー）を調べる。Windows も受け取った時刻で見ているので、大きく引っかかると同じことが起きうる（未確認）。
+
+## PDCA-20261226-02S SDL3（Metal）の試作（作業ブランチ claude/sdl3-prototype）
+
+- **P**：ユーザー「raylib じゃなくていいんじゃない」。本体を変えずに、同じ場面を raylib と SDL3 で描いて比べる。
+- **D**：`tools/sdl3-prototype`。本体は変えていない。SDL3 3.4.22 は公式から取り、`work/` に置いた（Git には入れない）。
+- **C**：数字は `tools/sdl3-prototype/README.md`。絵の差は最大 1/255。縁取り文字の多い場面で 7.8ms → 0.3ms。
+- **見つけたこと**：Mac の raylib で上限 60 にすると実際は 58.4 FPS で、60Hz の画面では1秒に約2回、同じ絵が続く。上限 124（垂直同期オフ）なら 120.0 FPS でそろう。raylib の垂直同期は 60Hz にそろわなかった。実際のゲームでの見た目は NOT RUN。
+- **A**：移すなら、raylib と同じ名前の関数を SDL3 で作り、中身を順番に差し替える。
+
+## PDCA-20261227-01S SDL3 への移行の1段目：窓とキー入力（作業ブランチ claude/sdl3-prototype）
+
+- **P**：ユーザー「窓とキー入力を SDL3 で作る。raylib 版も遊べるまま残す」。
+- **D**：
+  - `AppWindow`：窓・キー・マウス・時計・画面の入れ替えの、ただ1つの入り口。約190か所の `Raylib.…` をここに通した。raylib と SDL3 のどちらかに渡す。
+  - `SdlWindow`：SDL3 の窓。絵は、この窓の OpenGL に raylib の `rlgl` で描く（Metal にするのは次の段階）。文字の欄にいる間だけ日本語入力を使う。上限 FPS は「前の予定＋1枚ぶん」まで待つ。
+  - 設定「画面 → 窓とキー入力」。初期値は raylib。`libSDL3.dylib` がある Mac だけに出る。起動できなければ raylib で起動する。
+  - `tools/macos/get-sdl3.sh`（公式から取り、SHA-256 を確かめる。Git には入れない）、`tools/sdl-window-check`。
+- **C**：
+  - PASS：sdl-window-check（raylib・SDL3。窓の絵の差 0）、mac-key-check（raylib・SDL3。キー 91 個）、fast・training・dan・bot・search・search-input・selection-skip・display-index・chara、Release と AOT（osx-arm64）のビルド。
+  - 60Hz・上限 60・垂直同期オフ・5秒：raylib 59.3 FPS で絵なし 5/299、SDL3 60.1 FPS で 0/299。
+  - 本物のゲームを SDL3 で起動して、入口・モード選択・設定・終了まで動いた。
+  - FAIL（変更前の f71b349 でも同じ）：nameplate-check・record-check。Mac のデータの置き場所に合っていない。
+  - NOT RUN：SDL3 での選曲・演奏・再起動ボタン・本物の日本語入力（イベントを直接流して確認しただけ）、AOT 版の起動、Windows・Android（どちらも raylib のまま。入り口を通す変更は入る）。
+- **A**：実機で演奏して問題がなければ、2段目（画像と図形を SDL3 の GPU＝Metal で描く）へ。
+
+## PDCA-20261227-02S 入口で変えた音量が、人が決まると前の音量に戻る（作業ブランチ claude/sdl3-prototype）
+
+- **P**：ユーザー「どちらの太鼓を使いますかの画面になると、音量が変わる」。
+- **D**：音量は人ごとに保存していて、入る人が決まると `PlayerSettings.Activate` がその人の前の値で上書きしていた。だれも入っていない間に音量が変わったら `SoundConfig.VolumeChangedAtEntry` に印を残し、次に入った人へその音量を引きついで保存する。変えていなければ、今までどおりその人の音量になる。
+  - 1回目の直し方では「まだ変わる」。印の無い前の版で食い違ったファイル（共通 0・データ1 は 10）を拾えていなかった。起動のとき、共通の音量が最後に遊んだ人と違えば、入口で変えた分として引きつぐ。音の設定を読めなかったときは引きつがない（初期値の 100 で上書きしない）。
+- **C**：nameplate-check に10件を追加（全98件 PASS。1回目の版では、起動し直しの件が FAIL）。fast 65・training 904・dan 24 PASS。使い捨てデータで同じ食い違いを作り、本物のゲーム（SDL3）で入って、Master 0 のまま保存されることをログとファイルで確認。ユーザーから「なおった」（1回目の版で、両方が 10 にそろった後）。
+- **A**：音量がまた変わったら、ログの `[PlayerSettings]` の行で、どちらの音量になったかを見る。
+
 ## PDCA-20261226-01 macOS 版：Mac での最初の確認（作業ブランチ claude/macos-app、基点 a3e904c、担当 Claude Code）
 
 - 環境：Intel x86_64・macOS 26.7.3・RTX 2060 SUPER（Mesa の OpenGL 4.1）・.NET SDK 10.0.405・BASS 2.4.18.3。BASS の Mac 版は un4seen.com の公式 zip（Git には入れない）。
@@ -2403,3 +2447,32 @@
 - **フォルダのまま置いた曲で止まる問題の本当の原因**：`File.Copy` を受け取り口（Android/media）のファイルに使うと、Android のファイル管理の部品（MediaProvider）が毎回 SIGABRT で落ちていた。読んで書く方式に変えたら、フォルダも zip も1回目で通った（今までの「部品の気まぐれ」「戻るまで 18 秒」という記録は、これが原因だったと思われる）。
 - 確認：PC の確認 13/13。GitHub の Mac（`.github/workflows/apple.yml`）で iPhone・iPad 版（署名なし・Xcode 26.6）と Mac 版の組み立て PASS。3つの画面の形（2340×1080・2622×1206・2420×1668）で描いて、配置を目で確認。
 - まだ：まとめた版を、本物の iPad・iPhone・Mac・S25 Ultra で動かすこと。準備の画面（iOS）の見た目。TakeAudio の音。
+
+## PDCA-20261227-03S 友達が自分で入れられる .ipa（作業ブランチ claude/ios-ipa）
+
+- **P**：ユーザー「友達に iOS にして渡したい」「お金かけたくない」。
+- **D**：`build.sh ipa`（署名なしの .ipa）、友達向けの `HOW-TO-INSTALL.txt`（AltStore）。作った人のフォルダ名を中に残さない。.NET は `~/.dotnet` にあっても使える。入口の音量の修正も入れた。
+- **C**：Xcode 26.6 で実機用（arm64・iOS 16 以上）のビルド PASS・40MB。A-Style・曲・鍵・ユーザー名なし。iPhone 17 のシミュレーター（iOS 26.5）で「どちらの太鼓で」まで PASS、例外 0。NOT RUN：この版での演奏、AltStore で入れる、本物の iPhone・iPad。
+- **A**：友達の iPhone で起動と1曲を確かめる。
+
+## PDCA-20261227-04S 曲の検索でスペースを無視する
+
+- **P**：ユーザー「検索、スペース考慮しないようにして欲しい」。
+- **D**：`SongSearch.Normalize` で、曲名側・入力側の両方からスペース（全角も）を取る。改行は曲名・サブタイトル・フォルダ名の境目なので残す。
+- **C**：search-check に6件を追加し、25件 PASS（変更前の版では FAIL）。実機の検索画面は NOT RUN。
+- **A**：実機で「スペースのある曲名」をスペースなしで探す。
+
+## PDCA-20261227-05S Mac 版（SDL3）と iOS 版を master に合わせる（作業ブランチ claude/merge-mac-ios）
+
+- **P**：ユーザー「両方 master に入れる」。
+- **D**：`Screen.cs` は両方の変更を残し、「無制限」のときの上限（Mac）を SDL3 の窓でも効くように `AppWindow` を通した。`build-app.sh` は iOS 側の署名（素材を Resources に置く）。`PDCA-LOG.md` は両方の記録を残した。
+- **C**：`tools/run-checks.sh` 13/13 PASS。Mac の .app（署名の確認まで）・iOS の .ipa・Windows 向け（win-x64、EOS・AOT なし）のビルド PASS。使い捨てデータで起動：SDL3 は「どちらの太鼓で」まで、raylib は起動 PASS、例外 0。NOT RUN：SDL3 での演奏、Windows での起動、Android のビルド、本物の iPhone。
+- **A**：Windows で起動と1曲、Mac の SDL3 で1曲を確かめる。
+
+## 2026-12-28 master（27日の Mac の分・.ipa）を claude/mobile-all に取り込む（たけらい「やるか」）
+
+- master `f3b3418` を重ねた。ぶつかったのは `Screen.cs`・`SettingsOverlay.cs`・`DressingScene.cs` と、この記録だけ。
+  - 設定の拡大（`BeginZoom`）と、F1 の設定に足したスマホの太鼓の行は、Android 0.2 のスマホ用の設定があるので入れない。
+  - 着せ替えはスマホではさわる専用のまま、キーの読み方は `KeyPresses` に。
+  - スマホ用の設定・着せ替えのホイールとマウスを `AppWindow` に通した（窓・キー・マウスは `Raylib.…` を直接呼ばない決まり）。
+- Android・iPhone/iPad とも 0.2.3。PC の確認 13/13。master には入れていない。

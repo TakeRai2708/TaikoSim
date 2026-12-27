@@ -105,6 +105,13 @@ namespace TakeTaikoSimulator.Graphics
             Raylib.DrawTextEx(Raylib.GetFontDefault(), text, new Vector2(x, y), size, size / 10f, color);
         }
 
+        /// <summary>スキンの画像が無いときの、代わりの文字。raylib の標準の字で出す（SDL3 では標準の字が無いので、いつもの字）</summary>
+        public static void DrawPlain(string text, int x, int y, int size, Color color)
+        {
+            if (AppWindow.IsSdl) Draw(text, x, y, size, color);
+            else Raylib.DrawText(text, x, y, size, color);
+        }
+
         // 縁取りした文字(システム用のフォント)。thickness は縁の太さ(画面の px)
         public static void DrawOutlined(string text, float x, float y, float size, Color fill, Color outline, float thickness)
         {

@@ -504,7 +504,7 @@ namespace TakeTaikoSimulator.Scenes
         private static int danCat;          // 選んでいる段位道場（DanList.Categories のうち、遊べる段位があるもの）
         private bool danPick;               // 「◀ 段位道場 ▶」を選んでいる途中
         private double danPickStarted;      // 選び始めた時刻（開いたときのクリックで、すぐ決まらないように 0.15秒は押せない）
-        private bool DanPickClickable => !Game.IsSettingsOpen && Raylib.GetTime() - danPickStarted >= 0.15;
+        private bool DanPickClickable => !Game.IsSettingsOpen && AppWindow.GetTime() - danPickStarted >= 0.15;
         private static List<DanCategory> DanCats => DanList.Categories.Where(c => c.Courses.Any(x => x.Playable)).ToList();
 
         private static List<Item> DanSongItems(int cat)
@@ -577,11 +577,11 @@ namespace TakeTaikoSimulator.Scenes
         {
             bool left = InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPressed(KeyboardKey.Left) || KeyPressed(KeyboardKey.Up);
             bool right = InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPressed(KeyboardKey.Right) || KeyPressed(KeyboardKey.Down);
-            float wheel = Game.IsSettingsOpen ? 0f : Raylib.GetMouseWheelMove();   // ホイールでも変えられる（上で左、下で右）
+            float wheel = Game.IsSettingsOpen ? 0f : AppWindow.GetMouseWheelMove();   // ホイールでも変えられる（上で左、下で右）
             if (wheel > 0) left = true;
             else if (wheel < 0) right = true;
             if (left != right) MoveDanCat(right ? 1 : -1);
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 DecideDanPick();
         }
 
@@ -866,12 +866,12 @@ namespace TakeTaikoSimulator.Scenes
                 ToggleFavorite(fav.Song!);
 
             // 最初の側を0.25秒保持。逆側は無視し、同じ側の2打目だけでスキップする。
-            bool freshUp = InputManager.IsDrumPressed(DrumPart.LeftKa) || Raylib.IsKeyPressed(KeyboardKey.Up);
-            bool freshDown = InputManager.IsDrumPressed(DrumPart.RightKa) || Raylib.IsKeyPressed(KeyboardKey.Down);
+            bool freshUp = InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPresses.IsPressed(KeyboardKey.Up);
+            bool freshDown = InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPresses.IsPressed(KeyboardKey.Down);
             bool up = freshUp || KeyPressed(KeyboardKey.Up);
             bool down = freshDown || KeyPressed(KeyboardKey.Down);
             int move = (down ? 1 : 0) - (up ? 1 : 0);
-            float wheel = Raylib.GetMouseWheelMove();
+            float wheel = AppWindow.GetMouseWheelMove();
             if (wheel > 0) move--;
             else if (wheel < 0) move++;
             bool breakGesture = wheel != 0 || (up && down) || (!freshUp && !freshDown && (up || down));
@@ -881,7 +881,7 @@ namespace TakeTaikoSimulator.Scenes
             {
                 if (!breakGesture && (freshUp != freshDown))
                 {
-                    var action = skipGesture.Register(Math.Sign(move), Raylib.GetTime());
+                    var action = skipGesture.Register(Math.Sign(move), AppWindow.GetTime());
                     if (action.Direction != 0)
                     {
                         if (!action.Skip)
@@ -899,7 +899,7 @@ namespace TakeTaikoSimulator.Scenes
                 else Move(move);
             }
 
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 Decide();
         }
 
@@ -996,7 +996,7 @@ namespace TakeTaikoSimulator.Scenes
                         // まず「◀ 段位道場 ▶」を選ぶ
                         MenuSounds.Don();
                         danPick = true;
-                        danPickStarted = Raylib.GetTime();
+                        danPickStarted = AppWindow.GetTime();
                         return;
                     }
                     OpenGenreItem(item);
@@ -1180,7 +1180,7 @@ namespace TakeTaikoSimulator.Scenes
             toastTimer = Gui.NoticeSeconds;
         }
 
-        private static bool KeyPressed(KeyboardKey key) => Raylib.IsKeyPressed(key) || Raylib.IsKeyPressedRepeat(key);
+        private static bool KeyPressed(KeyboardKey key) => KeyPresses.IsPressed(key) || AppWindow.IsKeyPressedRepeat(key);
 
         // ===== 難易度をえらぶ =====
 
@@ -1209,7 +1209,7 @@ namespace TakeTaikoSimulator.Scenes
             // 初回と該当譜面がない曲は通常選択。Shift を押しながら決定すればいつでも変更できる。
             //   ルームの曲では使わない（「難易度を変える」を押しても、すぐ同じ難易度に決まってしまうため）
             if (!training && RoomSong == null && courseChosenThisRun && ConfigManager.Game.EnabledFast?.SameCourse == true
-                && HasCourse(lastCourse) && !Raylib.IsKeyDown(KeyboardKey.LeftShift) && !Raylib.IsKeyDown(KeyboardKey.RightShift))
+                && HasCourse(lastCourse) && !AppWindow.IsKeyDown(KeyboardKey.LeftShift) && !AppWindow.IsKeyDown(KeyboardKey.RightShift))
             {
                 MenuVoice.StopLoop();
                 StartSelectedCourse(lastCourse, song);
@@ -1310,7 +1310,7 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             // おにの上で右を数えるのは、押し直したときだけ(→キーの押しっぱなしのくり返しは数えない)
-            bool freshRight = InputManager.IsDrumPressed(DrumPart.RightKa) || Raylib.IsKeyPressed(KeyboardKey.Right);
+            bool freshRight = InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPresses.IsPressed(KeyboardKey.Right);
             bool right = freshRight || KeyPressed(KeyboardKey.Right);
             bool left = InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPressed(KeyboardKey.Left);
             if (right && (diffCursor < 5 || freshRight)) DiffRight();
@@ -1323,9 +1323,9 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             // Tab：おにを選んでいるときに裏おにへ(TaikøNauts と同じ)
-            if (Raylib.IsKeyPressed(KeyboardKey.Tab) && diffCursor == 5) ToggleUra();
+            if (KeyPresses.IsPressed(KeyboardKey.Tab) && diffCursor == 5) ToggleUra();
 
-            if (InputManager.IsDonPressed() || Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
                 DecideDifficulty();
         }
 
@@ -1485,12 +1485,12 @@ namespace TakeTaikoSimulator.Scenes
 
             bool composing = WindowsIme.IsComposing;
             bool changed = false;
-            int c = Raylib.GetCharPressed();
+            int c = AppWindow.GetCharPressed();
             while (c > 0)
             {
                 if (!composing && Rune.IsValid(c) && !Rune.IsControl(new Rune(c)))
                     changed |= searchInput.Insert(char.ConvertFromUtf32(c), SearchMaxLength);
-                c = Raylib.GetCharPressed();
+                c = AppWindow.GetCharPressed();
             }
             string imeResult = WindowsIme.TakeResultText();
             changed |= searchInput.Insert(imeResult, SearchMaxLength);
@@ -1513,7 +1513,7 @@ namespace TakeTaikoSimulator.Scenes
                 new Vector2(SearchTextX - searchScrollX + SearchCaretWidth(WindowsIme.CompositionText), SearchTextY));
 
             // Enter：検索の結果を開く
-            if (imeResult.Length == 0 && !composing && !WindowsIme.IsComposing && (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter)))
+            if (imeResult.Length == 0 && !composing && !WindowsIme.IsComposing && (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)))
                 searchSubmitQueued = true;
         }
 
@@ -1552,7 +1552,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private static void DiscardTypedChars()
         {
-            while (Raylib.GetCharPressed() > 0) { }
+            while (AppWindow.GetCharPressed() > 0) { }
             WindowsIme.TakeResultText();
         }
 
@@ -1997,7 +1997,7 @@ namespace TakeTaikoSimulator.Scenes
                 //   ゆっくり明るくなったり暗くなったりするのもモード選択と同じ。絵が無いスキンは、黄色い三角を描く
                 if (DanCats.Count > 1)
                 {
-                    float pulse = 0.55f + 0.45f * MathF.Abs(MathF.Sin((float)Raylib.GetTime() * MathF.PI));
+                    float pulse = 0.55f + 0.45f * MathF.Abs(MathF.Sin((float)AppWindow.GetTime() * MathF.PI));
                     Rectangle left = new Rectangle(balloon.X + DanArrowInset, balloon.Y + DanArrowY, DanArrowSize, DanArrowSize);
                     Rectangle right = new Rectangle(balloon.X + BalloonWidth - DanArrowInset - DanArrowSize, balloon.Y + DanArrowY, DanArrowSize, DanArrowSize);
                     if (!MenuSkin.Whole(DanArrowImage, left, MenuSkin.White(a * pulse))) DrawArrowTriangle(left, false, a * pulse);
@@ -2131,7 +2131,7 @@ namespace TakeTaikoSimulator.Scenes
                 }
             }
             if (crown == null && rank == null) return;
-            bool second = ((int)(Raylib.GetTime() / RecordSwapSeconds) & 1) == 1;
+            bool second = ((int)(AppWindow.GetTime() / RecordSwapSeconds) & 1) == 1;
             if (second && crownAlt != null) crown = crownAlt;
             if (second && rankAlt != null) rank = rankAlt;
 

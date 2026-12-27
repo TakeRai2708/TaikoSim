@@ -14,6 +14,10 @@ namespace TakeTaikoSimulator.Configs
         public int BgmVolume { get; set; } = 100;    // 選曲画面などのBGM
         public int VoiceVolume { get; set; } = 100;  // ボイス
 
+        // だれも入っていないとき（入口の画面）に音量を変えた印。次に入った人へ引きつぐ（PlayerSettings.Activate）
+        //   ファイルにも残す：変えたあとに再起動しても、前の音量に戻らないように
+        public bool VolumeChangedAtEntry { get; set; } = false;
+
         // ===== 音の出力(設定パネルの［適用］で切り替わる) =====
 
         // 出力方式(BASS・DirectSound・WASAPI 共有・WASAPI 排他・ASIO)

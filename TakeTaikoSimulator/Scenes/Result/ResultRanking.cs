@@ -44,7 +44,7 @@ public sealed partial class ResultScene
     // 押された行の人（押されていなければ null）
     private int? RankingClicked()
     {
-        if (!Raylib.IsMouseButtonPressed(MouseButton.Left)) return null;
+        if (!AppWindow.IsMouseButtonPressed(MouseButton.Left)) return null;
         List<RankingRow> rows = RankingRows();
         Vector2 mouse = Screen.GetMousePosition();
         for (int i = 0; i < rows.Count; i++)

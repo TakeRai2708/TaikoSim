@@ -271,12 +271,7 @@ namespace TakeTaikoSimulator.Scenes
         private readonly InputDiagnostics diagnostics = new();
         // Windowsの入力時刻も記録する。ゲームの判定・打音は今までどおりRaylib側で行う。
         private readonly WindowsKeyCapture windowsInput = new();
-        // キーのチャタリング（1回たたいたのに、スイッチが跳ねて2回押したことになる）を捨てる。
-        //   12/3 たけらい「1回叩いたのに2回出る」：12/3 01:59 のログで、同じキーを 30ms 未満で押し直した 48 回は
-        //   全部「押す→8ms未満で離す→8ms未満でまた押す」の形だった（指で同じキーを 30ms 未満で打ち直すのは無理）。
-        //   同じキーの前の押下から ChatterMs 未満の押下は数えない（ほかのキーは関係なし）。
-        private const double ChatterMs = 25.0;
-        private readonly Dictionary<KeyboardKey, long> lastDrumDownAt = new();
+        private readonly KeyChatter chatter = new();   // 同じキーの跳ね返り（25ms未満）を捨てる
         // 生の入力時刻を受け取り、必要な場合だけ60Hzで判定する。
         private readonly DrumInputScheduler inputScheduler = new();
         private string diagnosticMessage = "";
@@ -1352,10 +1347,8 @@ namespace TakeTaikoSimulator.Scenes
                     long collectedAt = Stopwatch.GetTimestamp();
                     WindowsKeyEvent? native = windowsInput.Match(pressed, collectedAt);
                     long pressedAt = native?.CapturedAt ?? collectedAt;
-                    bool chatter = lastDrumDownAt.TryGetValue(pressed, out long previousAt)
-                        && Stopwatch.GetElapsedTime(previousAt, pressedAt).TotalMilliseconds < ChatterMs;
-                    lastDrumDownAt[pressed] = pressedAt;
-                    if (!chatter)
+                    // Windows は今までどおり、照合できなかったキーも受け取った時刻で見る
+                    if (!chatter.IsBounce(pressed, pressedAt, native.HasValue || OperatingSystem.IsWindows()))
                     {
                         double elapsedMs = Stopwatch.GetElapsedTime(pressedAt, frameClockAt).TotalMilliseconds;
                         // 同じフレームのうち少し後に採れた時刻は未来にしない。

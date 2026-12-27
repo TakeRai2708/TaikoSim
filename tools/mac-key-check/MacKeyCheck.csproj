@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../TakeTaikoSimulator/Platform/AppWindow.cs" Link="AppWindow.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Platform/SdlWindow.cs" Link="SdlWindow.cs" />
+    <None Include="../../TakeTaikoSimulator/libSDL3.dylib" Link="libSDL3.dylib" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../../TakeTaikoSimulator/libSDL3.dylib')" />
+    <PackageReference Include="Raylib-cs" Version="8.1.0" />
+    <Compile Include="../../TakeTaikoSimulator/Input/KeyPresses.cs" Link="KeyPresses.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Input/KeyChatter.cs" Link="KeyChatter.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Input/MacKeyCapture.cs" Link="MacKeyCapture.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Input/WindowsKeyCapture.cs" Link="WindowsKeyCapture.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Platform/GameWindow.cs" Link="GameWindow.cs" />
+    <Compile Include="../../TakeTaikoSimulator/Platform/MobileHost.cs" Link="MobileHost.cs" />
+  </ItemGroup>
+</Project>

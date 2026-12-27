@@ -14,8 +14,8 @@
 		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 		<ApplicationId>io.github.takerai2708.taketaiko</ApplicationId>
 		<ApplicationTitle>TakeTaiko</ApplicationTitle>
-		<ApplicationVersion>2</ApplicationVersion>
-		<ApplicationDisplayVersion>0.2.2</ApplicationDisplayVersion>
+		<ApplicationVersion>3</ApplicationVersion>
+		<ApplicationDisplayVersion>0.2.3</ApplicationDisplayVersion>
 		<AppIcon>AppIcon</AppIcon>
 		<!-- 全部を先に機械語にする。機械語にできない残りだけ、止まらずに動くように読みながら動かす -->
 		<MtouchInterpreter Condition="$(RuntimeIdentifier.StartsWith('ios-'))">-all</MtouchInterpreter>

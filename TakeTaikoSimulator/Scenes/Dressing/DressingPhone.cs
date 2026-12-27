@@ -56,7 +56,7 @@ public sealed partial class DressingScene
         {
             Rectangle cards = new(PhoneSide, 0, PhoneCards, Screen.Height);
             float max = Math.Max(0, phoneHeight - cards.Height);
-            if (!popup) phoneScroll -= Raylib.GetMouseWheelMove() * 100;
+            if (!popup) phoneScroll -= AppWindow.GetMouseWheelMove() * 100;
             phoneScroll = Math.Clamp(phoneScroll, 0, max);
             Screen.BeginScissorMode((int)cards.X, 0, (int)cards.Width, (int)cards.Height);
             if (!popup) Gui.SetClip(cards);

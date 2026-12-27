@@ -235,11 +235,11 @@ public sealed class PlayerJoin
         }
 
         int move = 0;
-        if (Raylib.IsKeyPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, keySet)) move--;
-        if (Raylib.IsKeyPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, keySet)) move++;
+        if (KeyPresses.IsPressed(KeyboardKey.Left) || InputManager.IsKeySetPressed(DrumPart.LeftKa, keySet)) move--;
+        if (KeyPresses.IsPressed(KeyboardKey.Right) || InputManager.IsKeySetPressed(DrumPart.RightKa, keySet)) move++;
         // 選択を動かした入力を、同じフレームの決定にも使わない。
         if (move != 0) { Move(move); return Result.None; }
-        if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter) || InputManager.IsKeySetDonPressed(keySet)) Decide();
+        if (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter) || InputManager.IsKeySetDonPressed(keySet)) Decide();
         return Result.None;
     }
 

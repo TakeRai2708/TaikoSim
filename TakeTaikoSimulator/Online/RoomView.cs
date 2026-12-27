@@ -90,7 +90,7 @@ internal sealed partial class RoomPanel
         }).ToArray();
         if (known && !could && CanPick) message = "あなたが選曲担当になりました！";
         autos = ReadAutos(lines);
-        foreach (int no in members.Select(m => m.No).Concat(autos.Select(a => a.No))) joinedAt.TryAdd(no, Raylib.GetTime());
+        foreach (int no in members.Select(m => m.No).Concat(autos.Select(a => a.No))) joinedAt.TryAdd(no, AppWindow.GetTime());
 
         foreach (var p in lines)
         {
@@ -234,7 +234,7 @@ internal sealed partial class RoomPanel
         Gui.DrawCentered(text, new(centerX - 450, y, 900, 48), 32, Gui.TextColor);
         Rectangle track = new(centerX - 300, y + 66, 600, 12);
         SmoothShapes.Rectangle(track, 6, Gui.TrackColor);
-        float x = (float)(Raylib.GetTime() * 520 % 760) - 160;
+        float x = (float)(AppWindow.GetTime() * 520 % 760) - 160;
         float left = Math.Max(0, x), right = Math.Min(600, x + 160);
         if (right - left < 12) return;
         Rectangle light = new(track.X + left, track.Y, right - left, 12);
@@ -250,7 +250,7 @@ internal sealed partial class RoomPanel
         Color dot = Gui.WithAlpha(Gui.TextColor, 0.07f), wave = Gui.WithAlpha(Gui.AccentColor, 0.16f);
         for (int y = 24; y < 1080; y += 48)
             for (int x = 24; x < 1920; x += 48) Raylib.DrawRectangle(x, y, 2, 2, dot);
-        float time = (float)(Raylib.GetTime() % 3600);
+        float time = (float)(AppWindow.GetTime() % 3600);
         for (int k = 0; k < 6; k++)
         {
             float Y(float x) => 640 + k * 58 + 80 * MathF.Sin(x / 280f + k * 0.6f + time * 0.25f) + 24 * MathF.Sin(x / 110f - time * 0.4f + k);
@@ -358,7 +358,7 @@ internal sealed partial class RoomPanel
                 Run(async () =>
                 {
                     string code = connector!.Share(await room.Invite());
-                    return () => { Raylib.SetClipboardText(code); message = "招待コードをコピーしました（1人だけ使えます。もう一度押すと、前のコードは使えなくなります）"; };
+                    return () => { AppWindow.SetClipboardText(code); message = "招待コードをコピーしました（1人だけ使えます。もう一度押すと、前のコードは使えなくなります）"; };
                 });
         }
         else
@@ -370,7 +370,7 @@ internal sealed partial class RoomPanel
             if (Gui.Clicked(body)) showId = !showId;
             if (Gui.Button(copy, "コピー", 20))
             {
-                Raylib.SetClipboardText(connector!.Share(room.Id));
+                AppWindow.SetClipboardText(connector!.Share(room.Id));
                 message = "ルーム ID をコピーしました。友だちに送ってください";
             }
         }
@@ -385,11 +385,11 @@ internal sealed partial class RoomPanel
             ? (hover ? "1.5秒長押しで解散" : "Esc 1.5秒で解散")
             : (hover ? "1.5秒長押しで退出" : "Esc 1.5秒で退出");
         bool allowed = Open && !leaving && !Game.IsSettingsOpen && !SceneManager.IsBlocking
-            && Raylib.IsWindowFocused() && !chatting && botSlot < 0 && !WindowsIme.IsComposing;
-        double now = Raylib.GetTime();
+            && AppWindow.IsWindowFocused() && !chatting && botSlot < 0 && !WindowsIme.IsComposing;
+        double now = AppWindow.GetTime();
         if (allowed && Gui.Clicked(area)) leaveHold.Begin(now, byKey: false);
-        var action = leaveHold.Update(now, allowed, Raylib.IsKeyDown(KeyConfig.BackKey),
-            Raylib.IsMouseButtonDown(MouseButton.Left) && hover);
+        var action = leaveHold.Update(now, allowed, AppWindow.IsKeyDown(KeyConfig.BackKey),
+            AppWindow.IsMouseButtonDown(MouseButton.Left) && hover);
         if (action == RoomLeaveHold.Action.Back) RoomBack();
         SmoothShapes.Rectangle(area, 30, hover ? Gui.BoxHoverColor : Gui.BoxColor);
         SmoothShapes.Border(area, 30, 1.5f, hover ? Gui.AccentColor : Gui.BorderColor);
@@ -473,7 +473,7 @@ internal sealed partial class RoomPanel
             if (CanPick)
             {
                 Rectangle button = new(457, 440, 400, 90);
-                Gui.Glow(button, 14, Gui.AccentColor, 0.5f + 0.4f * MathF.Sin((float)Raylib.GetTime() * 3f));
+                Gui.Glow(button, 14, Gui.AccentColor, 0.5f + 0.4f * MathF.Sin((float)AppWindow.GetTime() * 3f));
                 if (Gui.PrimaryButton(button, thing + "を選ぶ", 38)) { Open = false; return; }
                 Gui.DrawCentered("持っていない人には自動で配ります。配ってよい曲だけを使ってください", new(104, 548, 1106, 34), 20, Gui.MutedTextColor);
             }
@@ -650,7 +650,7 @@ internal sealed partial class RoomPanel
     // 人が入ってきたときの動き：下から上がってきて、少し行きすぎて戻る（0 → 1）
     float JoinMotion(int no)
     {
-        float t = joinedAt.TryGetValue(no, out double at) ? (float)(Raylib.GetTime() - at) / JoinSeconds : 1f;
+        float t = joinedAt.TryGetValue(no, out double at) ? (float)(AppWindow.GetTime() - at) / JoinSeconds : 1f;
         if (t >= 1f) return 1f;
         float u = t - 1f;
         return 1f + 2.7f * u * u * u + 1.7f * u * u;
@@ -724,7 +724,7 @@ internal sealed partial class RoomPanel
         if (!member.Picker) return;
         // 点滅する丸：外へ広がりながら消える輪
         Vector2 at = new(slot.X + slot.Width - 34, slot.Y + 121);
-        float wave = (float)(Raylib.GetTime() % 1.6 / 1.6);
+        float wave = (float)(AppWindow.GetTime() % 1.6 / 1.6);
         SmoothShapes.Ring(at, 6 + 14 * wave, 8 + 14 * wave, Gui.WithAlpha(Gui.AccentColor, 0.7f * (1f - wave)));
         SmoothShapes.Circle(at, 7, Gui.AccentColor);
     }
@@ -867,7 +867,7 @@ internal sealed partial class RoomPanel
 
     static bool GlowButton(Rectangle area, string text)
     {
-        Gui.Glow(area, 14, Gui.AccentColor, 0.55f + 0.45f * MathF.Sin((float)Raylib.GetTime() * 4f));
+        Gui.Glow(area, 14, Gui.AccentColor, 0.55f + 0.45f * MathF.Sin((float)AppWindow.GetTime() * 4f));
         return Gui.PrimaryButton(area, text, 36);
     }
 

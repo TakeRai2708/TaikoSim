@@ -48,11 +48,16 @@ namespace TakeTaikoSimulator.Configs
             return SaveAll();
         }
 
+        /// <summary>音の設定をファイルから読めたか（false = 無い・壊れていて初期値。その音量は人へ引きつがない）</summary>
+        public static bool SoundWasRead { get; private set; }
+
         // 全部の設定を読み込む(起動時に1回呼ぶ)
         public static void LoadAll()
         {
             unreadable.Clear();
+            bool hadSound = File.Exists(Path.Combine(ConfigFolder, SoundConfig.FileName));
             Sound = Load(SoundConfig.FileName, AppJsonContext.Default.SoundConfig);
+            SoundWasRead = hadSound && !unreadable.Contains(SoundConfig.FileName);
             Game = Load(GameConfig.FileName, AppJsonContext.Default.GameConfig);
             Key = Load(KeyConfig.FileName, AppJsonContext.Default.KeyConfig);
             Skin = Load(SkinConfig.FileName, AppJsonContext.Default.SkinConfig);
@@ -113,6 +118,7 @@ namespace TakeTaikoSimulator.Configs
 
         private static void SaveFiles()
         {
+            PlayerSettings.NoteEntryVolume();
             Save(SoundConfig.FileName, Sound, AppJsonContext.Default.SoundConfig);
             Save(GameConfig.FileName, Game, AppJsonContext.Default.GameConfig);
             Save(KeyConfig.FileName, Key, AppJsonContext.Default.KeyConfig);
@@ -163,6 +169,7 @@ namespace TakeTaikoSimulator.Configs
         {
             try
             {
+                PlayerSettings.NoteEntryVolume();
                 Save(SoundConfig.FileName, Sound, AppJsonContext.Default.SoundConfig);
                 PlayerSettings.SaveActive();
             }

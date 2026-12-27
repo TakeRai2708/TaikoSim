@@ -3,6 +3,7 @@ using Raylib_cs;
 using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.UI;
+using TakeTaikoSimulator.Input;
 
 namespace TakeTaikoSimulator.Scenes
 {
@@ -120,7 +121,7 @@ namespace TakeTaikoSimulator.Scenes
             // 叩くキーの入力待ち
             if (IsWaitingKey)
             {
-                int pressed = Raylib.GetKeyPressed();
+                int pressed = KeyPresses.Next();
                 while (pressed != 0)
                 {
                     KeyboardKey key = (KeyboardKey)pressed;
@@ -145,13 +146,13 @@ namespace TakeTaikoSimulator.Scenes
                         }
                         break; // 1フレームに1つだけ受け付ける
                     }
-                    pressed = Raylib.GetKeyPressed();
+                    pressed = KeyPresses.Next();
                 }
                 return;
             }
 
             // Enterで次へ(数字の入力中は、Enterは「数字の決定」に使うので次へ進まない)
-            if (!Gui.IsPopupOpen && !Gui.IsEditing && (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter)))
+            if (!Gui.IsPopupOpen && !Gui.IsEditing && (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)))
             {
                 GoNext();
             }

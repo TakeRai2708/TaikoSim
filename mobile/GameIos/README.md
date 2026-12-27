@@ -12,7 +12,7 @@ iPhone のシミュレーターで、曲選び → 演奏 → 結果まで動い
 ./mobile/GameIos/build.sh install
 ```
 
-`install` を `unsigned` にすると、署名なしで作れるかだけ確かめる。実機用は全部を先に機械語にするので、初回は数分かかる。
+`install` を `unsigned` にすると、署名なしで作れるかだけ確かめる。`ipa` にすると、署名なしの `work/TakeTaiko.ipa` を作る（もらった人が AltStore で、自分の Apple ID で入れる。入れ方は `HOW-TO-INSTALL.txt`）。実機用は全部を先に機械語にするので、初回は数分かかる。
 
 ## 曲・スキンの入れ方
 

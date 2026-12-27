@@ -136,7 +136,7 @@ public static class NamePlate
                 // 11/26 たけらい「エフェクトつきだと、そのエフェクトがネームプレートのまわりの黒ふちに隠れてる」
                 //   → アニメは「称号の背景（いちばん下のレイヤー）」だけ先に描いて、黒ふちを重ねたあとで、キラキラなどの上のレイヤーを描く
                 bool anime = image.Anime != null && !SkinManager.SystemSkin;
-                float frame = anime ? (float)(Raylib.GetTime() * 60 % (image.Anime!.LastFrame + 1)) : 0f;
+                float frame = anime ? (float)(AppWindow.GetTime() * 60 % (image.Anime!.LastFrame + 1)) : 0f;
                 int baseLayer = anime ? image.Anime!.BottomImageLayer : 0;
                 if (anime)
                     image.Anime!.Draw(frame, new(image.X, image.Y), alpha, int.MinValue, baseLayer);
