@@ -211,15 +211,15 @@ namespace TakeTaikoSimulator.Scenes
         //   札が消えたあとも、曲の終わりまでずっと出ている。絵は MiniTaiko/ScoreRecord_Effect.png（上がもや、下が小さい光）。
         //   本家の録画を1コマずつ測った。こえたコマを 0 秒として：
         //   もやと小さい光は数字の手前にもかかる（0 の穴や黒い縁が黄土色になる。白い字は白いまま）。数字のすきまの強い光は後ろ。
-        //     0秒〜        数字のまわりが強く光る
-        //     0.04〜0.09   もやが数字の後ろから左右へ広がる（いちばん明るい）
+        //     0〜0.03     数字のまわりが強く光って、少しふくらむ
+        //     0.01〜0.10   もやが数字のそばから左右へ伸びながら明るくなる（0.10 がいちばん明るい）
         //     0.15〜0.18   落ち着いた明るさになって、そのまま続く
         //     0.125〜      小さい光が、0.5秒ごとに同じ順番でまたたく（1つは 0.1 秒：大きくなって小さくなる）
         //   小さい光の場所と順番は、A-Style の ScoreRecord_StarEffect.aup2 のとおり（録画の場所とも同じだった）
         private const string ScoreRecordEffect = Dir + "MiniTaiko/ScoreRecord_Effect.png";
         private const float BestGlowX = 163.5f, BestGlowY = 311f;
         private const float BestSparkStart = 0.125f, BestSparkPeriod = 0.5f, BestSparkSeconds = 0.1f;
-        private static readonly float[] BestHazeLengths = { 1.12f, 0.90f };
+        private static readonly float[] BestHazeLengths = { 1.16f, 0.90f };
         private static readonly Color BestGlowColor = new(173, 127, 0, 255);
         // まんなかからのずれと、光り始める時間（60分の1秒）
         private static readonly (float X, float Y, int[] Starts)[] BestSparks =
@@ -236,24 +236,24 @@ namespace TakeTaikoSimulator.Scenes
             if (bestAge < 0f) return;
             float t = bestAge;
             Texture2D? art = SkinManager.GetTexture(ScoreRecordEffect);
-            float appear = Math.Clamp((t - 0.04f) / 0.05f, 0f, 1f);
+            float appear = Math.Clamp((t - 0.012f) / 0.083f, 0f, 1f);
             float flash = appear * (1f - Math.Clamp((t - 0.15f) / 0.03f, 0f, 1f));
-            float spread = 0.6f + 0.4f * EaseOut(appear);
+            float spread = 0.58f + 0.42f * Math.Clamp(t / 0.1f, 0f, 1f);   // 数字のそばから外へ、同じ速さで伸びる
             // 数字のまわりは、こえた瞬間がいちばん強くて、もやが広がると弱くなる
-            float near = 0.8f + 0.2f * Math.Clamp(t / 0.033f, 0f, 1f);
+            float near = 0.95f + 0.05f * Math.Clamp((t - 0.01f) / 0.023f, 0f, 1f);
             Raylib.BeginBlendMode(BlendMode.Additive);
             if (front)
             {
-                DrawBestHaze(art, spread, appear * (0.30f + 0.23f * flash), Color.White);
+                DrawBestHaze(art, spread, appear * (0.30f + 0.21f * flash), Color.White);
                 DrawBestDigitGlow(art, t, near * (0.42f - 0.20f * appear), Color.White);
                 DrawBestSparks(art, t);
             }
             else
             {
                 // 赤い板の上では、本家は赤より緑のほうが強く足されて、だいだい色に寄る
-                DrawBestHaze(art, spread, appear * (0.25f + 0.32f * flash), new Color(50, 255, 0, 255));
+                DrawBestHaze(art, spread, appear * (0.25f + 0.29f * flash), new Color(50, 255, 0, 255));
                 // 数字のすきまと左右のはしの強い光（もやと同じ高さの帯の中だけ）
-                DrawBestDigitGlow(art, t, near * (0.72f - 0.34f * appear), new Color(190, 255, 0, 255));
+                DrawBestDigitGlow(art, t, near * (0.78f - 0.40f * appear), new Color(190, 255, 0, 255));
             }
             Raylib.EndBlendMode();
         }
@@ -261,8 +261,10 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawBestDigitGlow(Texture2D? art, float t, float alpha, Color tint)
         {
             float scale = Math.Min(1f, 7f / scoreText.Length), step = ScoreDigitStep * scale;
+            // 小さく始まって、2コマ目でぐっとふくらんで、もやが広がると少し戻る
+            float width = 43f + 18f * Math.Clamp((t - 0.01f) / 0.023f, 0f, 1f) - 5f * Math.Clamp((t - 0.05f) / 0.05f, 0f, 1f);
             for (int i = 0; i < scoreText.Length; i++)
-                DrawBestSpot(art, 272f - 19.5f * scale - (scoreText.Length - 1 - i) * step, BestGlowY + 2f, (46f + 10f * Math.Clamp(t / 0.083f, 0f, 1f)) * scale, 40f, alpha, tint);
+                DrawBestSpot(art, 272f - 19.5f * scale - (scoreText.Length - 1 - i) * step, BestGlowY + 2f, width * scale, 40f, alpha, tint);
         }
 
         private static void DrawBestSparks(Texture2D? art, float t)
