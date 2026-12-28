@@ -21,6 +21,9 @@ namespace TakeTaikoSimulator.Charts
         // 入っている難易度と★(かんたん → … → 段位 の順)
         public List<(CourseType Type, int Level)> Courses { get; init; } = new();
 
+        // 譜面分岐がある難易度（選曲画面・難易度選択のマーク。12/29）
+        public List<CourseType> Branches { get; init; } = new();
+
         // 読み込めなかったときの理由(読めたら空)
         public string Error { get; init; } = "";
 
@@ -530,7 +533,8 @@ namespace TakeTaikoSimulator.Charts
             long addedAt = cache.TryGetValue(key, out SongCacheItem? known) ? known.AddedAt : addedNow;
 
             // ----- キャッシュが使えるか(日時も大きさも同じ＝中身は変わっていない) -----
-            if (size >= 0 && known is SongCacheItem item && item.WriteTime == writeTime && item.Size == size)
+            if (size >= 0 && known is SongCacheItem item && item.WriteTime == writeTime && item.Size == size
+                && item.Branches is List<CourseType> branches)
             {
                 newItem = item;
                 fromCache = true;
@@ -541,6 +545,7 @@ namespace TakeTaikoSimulator.Charts
                     Title = item.Title,
                     Subtitle = item.Subtitle,
                     Courses = item.Courses.Select(c => (c.Type, c.Level)).ToList(),
+                    Branches = branches,
                     Error = item.Error,
                     WriteTime = writeTime,
                     AddedAt = addedAt,
@@ -560,6 +565,7 @@ namespace TakeTaikoSimulator.Charts
                     Title = entry.Title,
                     Subtitle = entry.Subtitle,
                     Courses = entry.Courses.Select(c => new SongCacheCourse { Type = c.Type, Level = c.Level }).ToList(),
+                    Branches = entry.Branches,
                     Error = entry.Error,
                 };
             }
@@ -582,6 +588,7 @@ namespace TakeTaikoSimulator.Charts
                         .OrderBy(c => c.Type)
                         .Select(c => (c.Type, c.Level))
                         .ToList(),
+                    Branches = chart.Courses.Where(c => c.HasBranch).Select(c => c.Type).Distinct().ToList(),
                     Error = chart.Courses.Count == 0 ? "譜面（#START〜#END）がありません" : "",
                     WriteTime = writeTime,
                     AddedAt = addedAt,
@@ -705,6 +712,8 @@ namespace TakeTaikoSimulator.Charts
         public string Title { get; set; } = "";
         public string Subtitle { get; set; } = "";
         public List<SongCacheCourse> Courses { get; set; } = new();
+        // 譜面分岐がある難易度。null = 前の版のキャッシュ（その曲だけ読み直す。版を上げると、曲を見つけた日時まで消えてしまうので）
+        public List<CourseType>? Branches { get; set; }
         public string Error { get; set; } = "";
     }
 

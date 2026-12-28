@@ -28,7 +28,7 @@ namespace TakeTaikoSimulator.UI
             .Concat(Enumerable.Range(0, 14).Select(i => $"Box_Pop/{i}.png"))
             .Concat(new[] { "Bar/Back.png", "Bar/Overlay.png", "Bar/Decoration.png", "Bar/Selected.png", "Difficulty_Panel.png",
                 "Difficulty_Select/Difficulty_Panel.png", "Difficulty_Select/Cursor_Effect.png", "Difficulty_Select/Cursor_Effect_Small.png",
-                "Difficulty_Select/Player_Cursor.png" })
+                "Difficulty_Select/Player_Cursor.png", "Branch_Icon.png", "Difficulty_Select/Branch_Text.png" })
             .ToArray();
 
         public static void Preload(string folder, IEnumerable<string> names)
