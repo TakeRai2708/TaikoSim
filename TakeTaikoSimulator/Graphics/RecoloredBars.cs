@@ -13,16 +13,17 @@ namespace TakeTaikoSimulator.Graphics
     //     ・透明さはそのまま
     public static class RecoloredBars
     {
-        private static readonly Dictionary<(string, uint), Texture2D> cache = new();
+        private static readonly Dictionary<(string, uint), Texture2D?> cache = new();
         private static int generation = -1;
 
         public static Texture2D? Get(string templatePath, Color target)
         {
             if (generation != SkinManager.Generation) Clear();
             uint key = ((uint)target.R << 24) | ((uint)target.G << 16) | ((uint)target.B << 8) | target.A;
-            if (cache.TryGetValue((templatePath, key), out Texture2D have)) return have;
+            if (cache.TryGetValue((templatePath, key), out Texture2D? have)) return have;
             if (SkinManager.CurrentPath is not string skin || SkinManager.SystemSkin) return null;
             string full = Path.Combine(skin, templatePath.Replace('/', Path.DirectorySeparatorChar));
+            cache[(templatePath, key)] = null;   // 無い・読めない絵を、毎フレーム読みにいかない（スキンを読み直すと、また試す）
             if (!File.Exists(full)) return null;
 
             Image image = Raylib.LoadImage(full);
@@ -62,7 +63,7 @@ namespace TakeTaikoSimulator.Graphics
 
         public static void Clear()
         {
-            foreach (Texture2D t in cache.Values) Raylib.UnloadTexture(t);
+            foreach (Texture2D? t in cache.Values) if (t is Texture2D loaded) Raylib.UnloadTexture(loaded);
             cache.Clear();
             generation = SkinManager.Generation;
         }

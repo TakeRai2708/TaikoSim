@@ -42,6 +42,9 @@ namespace TakeTaikoSimulator.Configs
         // 3つにそろえる。足りない分は、今の値で作る
         public void Fix(GameConfig game, SoundConfig sound, KeyConfig key)
         {
+            // 手で書き換えて空（null）になった所は、無い物として作り直す（そのままだと起動できない）
+            Keys = (Keys ?? new()).Where(p => p != null).ToList();
+            Audio = (Audio ?? new()).Where(p => p != null).ToList();
             while (Keys.Count < Count) { var p = new KeyPreset(); CopyKeys(key.DrumKeys, p.DrumKeys); Keys.Add(p); }
             while (Audio.Count < Count) { var p = new AudioPreset(); CaptureAudio(p, game, sound); Audio.Add(p); }
             if (Keys.Count > Count) Keys.RemoveRange(Count, Keys.Count - Count);
@@ -52,6 +55,7 @@ namespace TakeTaikoSimulator.Configs
             {
                 p.Name = NamePlateConfig.CleanText(p.Name, NameLimit);
                 p.DrumKeys ??= new();
+                foreach (DrumPart part in p.DrumKeys.Where(k => k.Value == null).Select(k => k.Key).ToArray()) p.DrumKeys.Remove(part);
                 if (p.DrumKeys.Count == 0) CopyKeys(key.DrumKeys, p.DrumKeys);
             }
             foreach (var p in Audio)

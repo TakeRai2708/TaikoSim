@@ -619,13 +619,15 @@ namespace TakeTaikoSimulator.Charts
                 if (file == null || file.Version != CacheVersion) return result;
 
                 root = file.Root ?? "";
-                foreach (SongCacheItem item in file.Songs)
+                foreach (SongCacheItem? item in file.Songs ?? new())
                 {
+                    // 中身が欠けた行は無い物として、その曲だけ読み直す（ここで止まると、曲が1曲も出なくなる）
+                    if (item?.Path == null || item.Title == null || item.Courses == null || item.Courses.Contains(null!)) continue;
                     result[item.Path] = item;
                 }
                 // 数を残していない前の版のキャッシュは、曲が入っているフォルダの数を目安にする
                 folders = file.Folders > 0 ? file.Folders
-                    : file.Songs.Select(s => Path.GetDirectoryName(s.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+                    : result.Keys.Select(path => Path.GetDirectoryName(path)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
             {
