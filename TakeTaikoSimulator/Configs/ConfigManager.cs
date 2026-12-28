@@ -98,7 +98,9 @@ namespace TakeTaikoSimulator.Configs
                 Console.WriteLine($"[Config] オフセットの基準値を変えました（音 -12 → {GameConfig.BaseAudioOffsetMs}、譜面 0 → {GameConfig.BaseChartOffsetMs}）：設定は 音 {Game.AudioOffsetMs} → {NewAudio(Game.AudioOffsetMs)}、譜面 {Game.ChartOffsetMs} → {NewChart(Game.ChartOffsetMs)}");
                 Game.AudioOffsetMs = NewAudio(Game.AudioOffsetMs);
                 Game.ChartOffsetMs = NewChart(Game.ChartOffsetMs);
-                foreach (AudioPreset p in Presets.Audio) { p.AudioOffsetMs = NewAudio(p.AudioOffsetMs); p.ChartOffsetMs = NewChart(p.ChartOffsetMs); }
+                // 設定のファイルを読めなかった起動では、印を保存できず、次の起動でもう一度ここに来る。プリセットだけ二重に直さない
+                if (!unreadable.Contains(GameConfig.FileName))
+                    foreach (AudioPreset p in Presets.Audio) { p.AudioOffsetMs = NewAudio(p.AudioOffsetMs); p.ChartOffsetMs = NewChart(p.ChartOffsetMs); }
                 Game.OffsetBase1228Migrated = true;
             }
 

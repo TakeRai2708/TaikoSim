@@ -171,11 +171,13 @@ namespace TakeTaikoSimulator.Audio
             return double.IsFinite(positionMs) && positionMs >= 0;
         }
 
-        // 特訓用。再生周波数を変えるので、速度と一緒に音程も下がる。
+        // 特訓（0.5〜1.0倍）・演奏速度（0.5〜2.0倍）用。再生周波数を変えるので、速度と一緒に音程も変わる。
+        //   12/28：上限が1.0倍のままで、演奏速度の 1.1〜2.0倍を選んでも曲は元の速さだった（しかも「変えられた」と答えていた）
+        public const double MinRate = 0.5, MaxRate = 2.0;
         public bool SetPlaybackRate(double rate)
         {
             if (takeAudio != null) return takeAudio.SetPlaybackRate(rate);
-            rate = Math.Clamp(rate, 0.5, 1.0);
+            rate = Math.Clamp(rate, MinRate, MaxRate);
             if (handle == 0 || originalFrequency <= 0) return false;
             if (!Bass.ChannelSetAttribute(handle, ChannelAttribute.Frequency, originalFrequency * rate)) return false;
             playbackRate = rate;

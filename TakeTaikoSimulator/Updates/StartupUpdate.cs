@@ -109,7 +109,7 @@ internal static class StartupUpdate
             if (HasInterruptedUpdate(root))
             {
                 UpdateDialog.Notice("更新の復旧が必要です",
-                    "前回の更新が完了していないため、起動を中止しました。ゲームフォルダの temp 内に、バックアップが残っている場合があります。");
+                    "前回の更新が完了していないため、起動を中止しました。ゲームフォルダの temp 内に、バックアップが残っている場合があります。" + RepairHint);
                 applicationLock.Dispose();
                 applicationLock = null;
                 return false;
@@ -332,7 +332,8 @@ internal static class StartupUpdate
                 // 12/21 たけらい「setupで修復みたいなのを追加して押したら直すようにする」：
                 //   もう TakeTaiko が入っているフォルダーなら、プログラムだけを最新にする（自動更新と同じ入れかえ。曲・記録・設定はさわらない）
                 //   チェックするのはこの Setup（新しい版）なので、古い版の自動更新が受け取れないファイル（EOS の DLL）も入れられる
-                if (hasFiles && File.Exists(existingGame))
+                // 更新の途中で止まって exe が無くなっていても、修復できるようにする
+                if (hasFiles && (File.Exists(existingGame) || HasInterruptedUpdate(location)))
                 {
                     if (installLock is null)
                     {
@@ -419,6 +420,7 @@ internal static class StartupUpdate
         {
             Download(feed, release, stage, install: false);
             ApplyWithMarker(location, stage, install: false);
+            ClearInterrupted(location);
             string feedPath = Path.Combine(location, UpdatePackage.FeedFile);
             if (!File.Exists(feedPath))
                 File.WriteAllBytes(feedPath, installedSettings);
@@ -504,7 +506,23 @@ internal static class StartupUpdate
         File.Delete(marker);
     }
 
-    private static bool HasInterruptedUpdate(string root)
+    // 修復で全部のファイルが新しくなったので、前に止まった更新の印を「済み」に変える（次の起動で CleanCompletedUpdates が消す）
+    //   12/28：印が残ったままで、案内どおり修復しても、また「復旧が必要です」と出て起動できなかった
+    internal static void ClearInterrupted(string root)
+    {
+        string temp = Path.Combine(root, "temp");
+        if (!Directory.Exists(temp)) return;
+        UpdatePackage.RejectLinks(root, "temp");
+        foreach (string old in Directory.GetDirectories(temp))
+        {
+            string name = Path.GetFileName(old), marker = Path.Combine(old, "applying");
+            if (!IsStageName(name) || !File.Exists(marker)) continue;
+            UpdatePackage.RejectLinks(root, "temp/" + name);
+            File.Move(marker, Path.Combine(old, "completed"), overwrite: true);
+        }
+    }
+
+    internal static bool HasInterruptedUpdate(string root)
     {
         string temp = Path.Combine(root, "temp");
         if (!Directory.Exists(temp))

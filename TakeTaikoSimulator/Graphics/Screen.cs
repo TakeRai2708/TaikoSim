@@ -314,7 +314,9 @@ namespace TakeTaikoSimulator.Graphics
             if (!screenshotRequested) return null;
             screenshotRequested = false;
 
-            Directory.CreateDirectory(ScreenshotFolder);
+            // 書けない場所・いっぱいのディスクでも、ゲームは続ける
+            try { Directory.CreateDirectory(ScreenshotFolder); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"スクリーンショットを保存できませんでした：{ex.Message}"; }
             string fileName = $"TaikoSim_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png";
             string path = Path.Combine(ScreenshotFolder, fileName);
 

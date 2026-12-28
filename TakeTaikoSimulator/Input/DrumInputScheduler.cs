@@ -49,7 +49,7 @@ namespace TakeTaikoSimulator.Input
         public bool Enqueue(DrumInputEvent item, InputTimingMode mode, bool limitTo60, double clockRate = 1.0)
         {
             // 低速再生でも、実時間での60Hz・60打/秒は変えない。
-            double tick = TickMs * Math.Clamp(clockRate, 0.5, 1.0);
+            double tick = TickMs * Math.Clamp(clockRate, 0.5, 2.0);
             double judgeMs = mode == InputTimingMode.Compatible60Hz
                 // 最も近い次の60Hz境界にそろえる。遅延は理論上0〜16.67ms。
                 ? Math.Ceiling(item.EventGameMs / tick) * tick

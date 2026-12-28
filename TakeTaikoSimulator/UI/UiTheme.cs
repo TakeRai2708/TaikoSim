@@ -148,7 +148,9 @@ namespace TakeTaikoSimulator.UI
                 {
                     var old = order.First!.Value;
                     order.RemoveFirst();
-                    if (cache.Remove(old, out Texture2D gone)) Raylib.UnloadTexture(gone);
+                    if (!cache.Remove(old, out Texture2D gone)) continue;
+                    Rlgl.DrawRenderBatchActive();   // このフレームで、もう描く予定に入っているかもしれないので、先に送ってから消す
+                    Raylib.UnloadTexture(gone);
                 }
             }
             float sx = w / Math.Max(1f, area.Width), sy = h / Math.Max(1f, area.Height);

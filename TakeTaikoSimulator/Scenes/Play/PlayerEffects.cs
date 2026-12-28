@@ -864,15 +864,15 @@ namespace TakeTaikoSimulator.Scenes
         private const float SparkleScale = 0.55f;           // 星の大きさ（画像の 0.55倍。TN の録画の光る面積に合わせた）
 
         // 星の画像から作った「色だけ白にした星」と、ふちの暗いところがあるか(元の画像ごとに1回だけ調べる)
-        private static uint sparkleSourceId;
+        private static (uint Id, int Generation) sparkleSource;   // 番号は、スキンを読み直すと使い回される
         private static Texture2D sparkleWhite;
         private static bool sparkleHasOutline;
 
         private static Texture2D PrepareSparkle(Texture2D star)
         {
-            if (sparkleSourceId == star.Id) return sparkleHasOutline ? star : sparkleWhite;
+            if (sparkleSource == (star.Id, SkinManager.Generation)) return sparkleHasOutline ? star : sparkleWhite;
             if (sparkleWhite.Id != 0) Raylib.UnloadTexture(sparkleWhite);
-            sparkleSourceId = star.Id;
+            sparkleSource = (star.Id, SkinManager.Generation);
             sparkleWhite = default;
             sparkleHasOutline = false;
             Image image = Raylib.LoadImageFromTexture(star);

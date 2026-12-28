@@ -319,7 +319,9 @@ namespace TakeTaikoSimulator
             Raylib.ClearBackground(Color.Black);
 
             // モード選択からの全画面設定では、後ろのモード画面を描かない
-            Gui.SetMouseInputEnabled(!IsSettingsOpen);
+            // 画面の切り替え中・曲の読み込みの幕が出るまでは、Update と同じくクリックも受けない
+            //   （難易度を決めた直後にもう一度クリックすると、決定がやり直しになっていた・12/28）
+            Gui.SetMouseInputEnabled(!IsSettingsOpen && !SceneManager.IsBlocking);
             long t = DebugLog.Begin();
             if (!settings.IsFullScreen)
             {
