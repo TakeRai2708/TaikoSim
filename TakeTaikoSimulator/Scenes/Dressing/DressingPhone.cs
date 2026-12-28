@@ -22,14 +22,14 @@ public sealed partial class DressingScene
     private bool plateLoaded;
 
     // 横のボタン用：「適用」を出すか（null なら出さない）。true なら、変えたものがある
-    internal bool? TouchApply => readFailed || asking || naming ? null : drafts.Values.Any(d => d.Dirty);
+    internal bool? TouchApply => readFailed || asking || naming ? null : AnyDirty;
     internal void TouchSave()
     {
         if (TouchApply != true) return;
         Apply();
     }
 
-    public override void Exit() { thumbnails.Clear(); dance.Dispose(); }
+    public override void Exit() { thumbnails.Clear(); dance.Dispose(); PlateTextStore.Revert(); Gui.Reset(); }
 
     private void DrawPhone()
     {
@@ -216,7 +216,7 @@ public sealed partial class DressingScene
         NamePlate.Draw(Slot, side, middle - 338 * scale / 2, 760, scale, preview: Current.Plate);
         if (appliedAge >= 0 && !asking && !naming)
             Gui.DrawCentered("保存しました", new Rectangle(panel.X, 910, panel.Width, 60), 36, Raylib.ColorAlpha(Gui.TextColor, Math.Clamp((2 - appliedAge) / .3f, 0, 1)));
-        else if (drafts.Values.Any(d => d.Dirty))
+        else if (AnyDirty)
             Gui.DrawCentered("右の「適用」を押すと保存されます", new Rectangle(panel.X, 910, panel.Width, 60), 30, Gui.SubTextColor);
     }
 

@@ -161,6 +161,34 @@ try
     Check(PlayerDataStore.Promote(rank, 11, false, SongClearType.Cleared) && rank.Rank == "七段" && !rank.IsRankGold && rank.RankType == 0, "上位段位はその段位の状態で更新");
     Check(rank.Name == "残す名前" && rank.Title == "残す称号" && rank.NamePlateId == "01", "昇段しても名前・称号・プレートを維持");
     Check(!PlayerDataStore.Promote(rank, 19, true, SongClearType.AllPerfect), "上下関係の無い外伝は腕前を書き換えない");
+    // 12/28：名札ごとの、称号の字の大きさと場所（Config/PlateText.json）
+    {
+        var auto = new PlateText { Size = 26, X = 199, Y = 20, Width = 248 };
+        var mine = new PlateText { Size = 17, X = 165, Y = 24, Width = 200 };
+        Check(PlateTextStore.Get("A", "04") == null && !PlateTextStore.Dirty, "名札の文字は、はじめは自動");
+        PlateTextStore.Set("A", "04", mine);
+        Check(PlateTextStore.Dirty && PlateTextStore.Get("A", "04") == mine && !File.Exists(PlateTextStore.FilePath), "動かしている間はファイルに書かない");
+        PlateTextStore.Revert();
+        Check(!PlateTextStore.Dirty && PlateTextStore.Get("A", "04") == null, "保存せずに戻ると元どおり");
+        PlateTextStore.Set("A", "04", mine); PlateTextStore.Save();
+        PlateTextStore.Set("A", "04", mine with { Size = 30 }); PlateTextStore.Set("A", "05", mine); PlateTextStore.Revert();
+        Check(PlateTextStore.Get("A", "04") == mine && PlateTextStore.Get("A", "05") == null, "保存した値をファイルから読み直せる");
+        Check(PlateTextStore.Get("B", "04") == null, "別のスキンの同じ番号には効かない");
+        PlateTextStore.Set("A", "04", mine);
+        Check(!PlateTextStore.Dirty, "同じ値なら、変えたことにしない");
+        PlateTextStore.Set("A", "04", null); PlateTextStore.Save();
+        PlateTextStore.Set("A", "09", mine); PlateTextStore.Revert();
+        Check(PlateTextStore.Get("A", "04") == null, "自動に戻したことも保存する");
+        Check(new PlateText { Size = 900, X = -5, Y = float.NaN, Width = 0 }.Fixed(auto) == new PlateText { Size = 32, X = 80, Y = 20, Width = 248 }, "手で書いた変な値は、出せる範囲に直す");
+        SafeFile.Delete(PlateTextStore.FilePath);
+        File.WriteAllText(PlateTextStore.FilePath, "{broken");
+        PlateTextStore.Set("A", "09", mine); PlateTextStore.Revert();
+        PlateTextStore.Set("A", "04", mine);
+        bool stopped = false;
+        try { PlateTextStore.Save(); } catch (JsonException) { stopped = true; }
+        Check(stopped && File.ReadAllText(PlateTextStore.FilePath) == "{broken", "壊れたファイルを上書きしない");
+        File.Delete(PlateTextStore.FilePath); PlateTextStore.Revert();
+    }
     // 保存失敗でメモリ上だけ設定が変わるのを防ぐ。
     string path = PlayerDataStore.NamePath(2);
     string previousName = PlayerDataStore.DisplayName(2);

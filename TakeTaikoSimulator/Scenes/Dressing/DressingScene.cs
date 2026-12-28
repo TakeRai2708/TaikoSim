@@ -48,6 +48,7 @@ public sealed partial class DressingScene : Scene
     public override string? MenuBgmFile => bgmFile;
     private int Slot => LocalSession.Profiles[side];
     private Draft Current => drafts[Slot];
+    private bool AnyDirty => PlateTextStore.Dirty || drafts.Values.Any(d => d.Dirty);
     public override void Enter()
     {
         bgmFile = MenuBgm.CustomizeFile;
@@ -131,10 +132,11 @@ public sealed partial class DressingScene : Scene
             return;
         }
         if (Platform.MobileHost.Active) return;   // スマホは、さわって選ぶ（DressingPhone.cs）
+        if (CanEditPlateText && Gui.IsEditing) return;   // 称号の文字のパネルで、数字を入れている間（Esc は OnBack）
         if (KeyPresses.IsPressed(KeyboardKey.Tab) && LocalSession.Count > 1)
         { side = 1 - side; SyncCursor(); }
         int tab = (KeyPresses.IsPressed(KeyboardKey.Right) ? 1 : 0) - (KeyPresses.IsPressed(KeyboardKey.Left) ? 1 : 0);
-        if (tab != 0) { category = Math.Clamp(category + tab, 0, Categories.Length - 1); SyncCursor(); }
+        if (tab != 0 && !EditingPlateText) { category = Math.Clamp(category + tab, 0, Categories.Length - 1); SyncCursor(); }
         int move = (KeyPresses.IsPressed(KeyboardKey.Down) || AppWindow.IsKeyPressedRepeat(KeyboardKey.Down) || InputManager.IsDrumPressed(DrumPart.RightKa, side) ? 1 : 0)
             - (KeyPresses.IsPressed(KeyboardKey.Up) || AppWindow.IsKeyPressedRepeat(KeyboardKey.Up) || InputManager.IsDrumPressed(DrumPart.LeftKa, side) ? 1 : 0);
         float wheel = AppWindow.GetMouseWheelMove();
@@ -201,6 +203,7 @@ public sealed partial class DressingScene : Scene
                 PlayerDataStore.Save(slot, draft.Appearance);
                 draft.Saved();
             }
+            PlateTextStore.Save();
             NamePlate.Preload(); error = ""; appliedAge = 0; MenuSounds.Don();
             return true;
         }
@@ -214,10 +217,11 @@ public sealed partial class DressingScene : Scene
     public override void OnBack()
     {
         if (naming) { if (!WindowsIme.IsComposing) naming = false; return; }
+        if (Gui.IsEditing) { Gui.CancelEdit(); return; }   // 数字の入力をやめるだけ
         // 戻る音は、ほかの画面と同じ（MenuSounds.Cancel）。11/12 たけらい「戻るボタンの効果音はいつものやつ」
         MenuSounds.Cancel();
         if (asking) { asking = false; return; }
-        if (drafts.Values.Any(d => d.Dirty)) asking = true;
+        if (AnyDirty) asking = true;
         else SceneManager.Simple(new ModeSelectScene());
     }
     public override void Draw()
@@ -277,7 +281,9 @@ public sealed partial class DressingScene : Scene
             { Select(clickedRow); if (category == 3 && clickedRow < NameRows) BeginNameEdit(clickedRow == 1); }
             string title = $"{side + 1}P  {Current.Plate.Name}";
             FontManager.Draw(title, Layout.PreviewTitle.X, Layout.PreviewTitle.Y, 36 * Math.Min(1, 910 / Math.Max(1, FontManager.Measure(title, 36).X)), Gui.TextColor);
-            NamePlate.Draw(Slot, side, Layout.PlatePosition.X, Layout.PlatePosition.Y, preview: Current.Plate);
+            var (plateAt, plateScale) = PreviewPlatePlace;
+            NamePlate.Draw(Slot, side, plateAt.X, plateAt.Y, plateScale, preview: PreviewPlate());
+            DrawPlateText(!asking && !readFailed && !naming);
             // ぷちキャラのタブでは、今選んでいるどんちゃんと並べる。「なし」のときは、どんちゃんだけをまん中に
             string? chara = characters.Length == 0 || category > 2 ? null : category == 0 ? characters[cursor]
                 : CosmeticCatalog.Choose(characters, Current.Appearance.DonchanId, Current.Appearance.DonchanType);
