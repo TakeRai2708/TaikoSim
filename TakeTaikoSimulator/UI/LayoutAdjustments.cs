@@ -17,9 +17,11 @@ public static class LayoutAdjustments
         public const float Menu1PX = 60, Menu2PX = 1522, MenuY = 920;
         // ↑モード・難易度選択の位置。選曲は呼び出し側でY=900を指定しています。
         // ↓内部の位置なので、プレート全体の位置を変えても一緒に動きます。
-        public static readonly Vector2 TitleArtOffset = new(4, 0); // 金色などのタイトル背景。スキンのadjustX/Yに加算（11/14 右はしに 4px すき間があったので右へ）
+        public static readonly Vector2 TitleArtOffset = new(0, 0); // 金色などのタイトル背景。スキンのadjustX/Yに加算
+        //   11/14 に「右はしに 4px すき間がある」で 4 にしていた。そのあと黒いふちを上から描き直すようにしたので、もう要らない。
+        //   キャラの頭などが上に出る絵は、ふちの上に描くので、4px ずれた分だけ右の黒いふちが隠れていた（12/28 たけらい「枠が上に表示されてちょっとはみ出る」。A-Style の10枚を重ねて確かめた：0 でぴったり）
         public static readonly Rectangle TitleText = new(75, 6, 248, 28); // 上段の称号文字
-        public const float TitleTextSize = 26;
+        public const float TitleTextSize = 26, TitleFigureGap = 7; // 称号の字の大きさ / 右はしにキャラなどの絵がある名札で、字と絵の間をあける幅
         public static readonly Rectangle PlayerBadge = new(0, -1, 82, 80); // 丸い1P/2Pの絵
         public static readonly Rectangle RankBacking = new(12, 34, 131, 37); // 段位の黒背景（11/26 たけらい「段位表示の背景が微妙にずれてる。1pxぐらい下かな」：名前の白い欄より上に 1px 出ていたので、上はしを 1px 下へ(下はしはそのまま)。11/15 称号の背景の下はしの明るい茶色の1行が、すき間に見えていたので、さらに 2px 上から（称号の背景の下はしにかぶせる）。右はし x 143 が名前の白い欄の左はし）
         // 11/14 TaikøNauts のスクショ（モード選択）で測った。プレートの絵は左はし 16px が透明なので、本家のプレートの左上は (51, 920) くらい。そこから
