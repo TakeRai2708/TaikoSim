@@ -111,8 +111,8 @@ try
     Check(kept.Count == 0 && kept.Problems[0].Contains("現在使用"), "使っているスキンは消さない");
     Check(s.Move([Find(s, "ないスキン")]).Count == 1 && Has(skins, "ないスキン/Sound/a.ogg"), "スキンの移動");
 
-    Library.Done moved = new(); moved.Moved.Add((Path.Combine(oldSkins, "ないスキン"), Path.Combine(skins, "ないスキン")));
-    undo = Library.Undo(moved, Path.Combine(skins, "ないスキン"));
+    Library.Done skinMove = new(); skinMove.Moved.Add((Path.Combine(oldSkins, "ないスキン"), Path.Combine(skins, "ないスキン")));
+    undo = Library.Undo(skinMove, Path.Combine(skins, "ないスキン"));
     Check(undo.Problems.Count == 1 && Has(skins, "ないスキン/Sound/a.ogg"), $"移動したスキンを使っている間は、元に戻さない：{string.Join(" / ", undo.Problems)}");
     Check(Library.Undo(undo.Left!).Problems.Count == 0 && Has(oldSkins, "ないスキン/Sound/a.ogg"), "別のスキンに変えたら、元に戻せる");
 
