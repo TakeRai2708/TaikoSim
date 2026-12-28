@@ -182,13 +182,18 @@ namespace TakeTaikoSimulator.Scenes
                 }
                 Row(0, alpha);
                 if (t >= 0.23f && t < 0.45f) Row(3 + Math.Min(3, (int)((t - 0.23f) / 0.055f)), alpha);   // 字の後ろを通る
-                Row(1, alpha * letters);
-                if (glow > 0f)   // 光は塗らずに足す（本家は、字も札も明るくなる）
+                // 光は塗らずに足す。札の外へはみ出す黄色いもやも、この光の絵に入っている。
+                // ほとんどを字の後ろで光らせて、字の上には少しだけ（全部を上にかけると、字が白く飛んで読めない）
+                void Glow(float share)
                 {
+                    if (glow <= 0f) return;
                     Raylib.BeginBlendMode(BlendMode.Additive);
-                    Row(2, alpha * glow * 0.5f);
+                    Row(2, alpha * glow * share);
                     Raylib.EndBlendMode();
                 }
+                Glow(0.85f);
+                Row(1, alpha * letters);
+                Glow(0.15f);
                 return;
             }
             // 絵が無いスキン：金色の札に字
