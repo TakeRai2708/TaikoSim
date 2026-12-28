@@ -325,6 +325,25 @@ Console.WriteLine($"PASS: {passed} checks including eased scrolling and hold rep
     }
     finally { run.SetValue(null, oldRun); if (File.Exists(place)) File.Delete(place); if (Directory.Exists(place)) Directory.Delete(place, true); }
 }
+// 太鼓のキーが空の組は使わない（エントリーで下の板をクリックしたとき・前回の続きから始めるとき）
+{
+    var before = ConfigManager.Key.DrumKeys;
+    try
+    {
+        ConfigManager.Key.DrumKeys = new KeyConfig().DrumKeys;   // 最初の設定：どちらも空
+        Check(ConfigManager.Key.UsableKeySet(0) == 0 && ConfigManager.Key.UsableKeySet(1) == 0, "どちらも空なら、はじめの設定で入れる 1P");
+        ConfigManager.Key.DrumKeys[DrumPart.LeftDon] = new() { KeyboardKey.F };
+        ConfigManager.Key.DrumKeys[DrumPart.LeftKa] = new() { KeyboardKey.D };
+        Check(ConfigManager.Key.UsableKeySet(0) == 0 && ConfigManager.Key.UsableKeySet(1) == 0, "2P のキーが空なら、1P のキーを使う");
+        ConfigManager.Key.DrumKeys[DrumPart.P2LeftDon] = new() { KeyboardKey.V };
+        Check(ConfigManager.Key.UsableKeySet(1) == 0, "2P がドンだけなら、1P のキーを使う");
+        ConfigManager.Key.DrumKeys[DrumPart.P2RightKa] = new() { KeyboardKey.M };
+        Check(ConfigManager.Key.UsableKeySet(1) == 1 && ConfigManager.Key.UsableKeySet(0) == 0, "2P のキーを入れてあれば、2P のまま");
+        for (int i = 0; i < 4; i++) ConfigManager.Key.DrumKeys[(DrumPart)i] = new();
+        Check(ConfigManager.Key.UsableKeySet(0) == 1, "1P だけ空なら 2P のキーを使う");
+    }
+    finally { ConfigManager.Key.DrumKeys = before; }
+}
 Console.WriteLine($"PASS: {passed} checks including the 12/28 review");
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(KeyConfig))]
