@@ -50,8 +50,12 @@ namespace TakeTaikoSimulator.Graphics
                                          float scale, int loopMs, Func<bool>? cancel = null, Action<float>? progress = null)
         {
             // 着せ替えの試着（CharaBaker.BuildLoop）と、いつもの準備が、同じ場所に同時に書かないように順番にする
-            lock (building.GetOrAdd(MetaPath(cacheFolder, animName), _ => new object()))
-                return Build(sourceFolder, cacheFolder, animName, scale, loopMs, cancel, progress);
+            //   待っている間も cancel を見る（見ないと、CharaBaker.Stop が3秒待たされて画面が止まる）
+            object gate = building.GetOrAdd(MetaPath(cacheFolder, animName), _ => new object());
+            while (!Monitor.TryEnter(gate, 50))
+                if (cancel?.Invoke() == true) return false;
+            try { return Build(sourceFolder, cacheFolder, animName, scale, loopMs, cancel, progress); }
+            finally { Monitor.Exit(gate); }
         }
         private static readonly ConcurrentDictionary<string, object> building = new();
 

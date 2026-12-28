@@ -290,12 +290,12 @@ namespace TakeTaikoSimulator.Graphics
         {
             stop = true;
             wake.Set();
-            worker.Join(2000);
+            bool ended = worker.Join(2000);
             foreach (Clip clip in clips.Values)
                 if (clip.Texture.Id != 0) Raylib.UnloadTexture(clip.Texture);
             clips.Clear();
             lastDrawn = null;
-            wake.Dispose();
+            if (ended) wake.Dispose();   // まだ動いていたら（ディスクがとても遅いとき）片付けない。使っている途中で消すとゲームが落ちる
         }
     }
 }

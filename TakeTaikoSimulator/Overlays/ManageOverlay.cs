@@ -113,6 +113,7 @@ public sealed class ManageOverlay
     public void ForceClose()
     {
         if (!IsOpen) return;
+        working?.ContinueWith(_ => SongList.RequestScan());   // 終わったら、選曲画面の一覧に反映する
         working = null;
         Close();
     }
@@ -195,7 +196,7 @@ public sealed class ManageOverlay
         Library.Done done = work.Result;
         problems = done.Problems;
         bool wasUndo = undoing;
-        if (wasUndo) last = null;
+        if (wasUndo) last = done.Left;   // 戻せなかった分は、もう一度押せる
         else if (!done.Empty) (last, lastSongs) = (done, songs);
         selected.Clear();
         string text = wasUndo ? (problems.Count == 0 ? "元に戻しました" : "一部を元に戻せませんでした")
@@ -236,7 +237,15 @@ public sealed class ManageOverlay
     {
         StopPreview();   // 試聴している曲はファイルを開いたままなので、先に放す
         (workName, progress, progressTotal, undoing) = (name, 0, total, undo);
-        working = Task.Run(() => action(n => Volatile.Write(ref progress, n)));
+        running = working = Task.Run(() => action(n => Volatile.Write(ref progress, n)));
+    }
+
+    // ゲームを終わるとき：動かしている途中のファイルがあれば、終わるまで待つ（Game が、窓を閉じたあとに呼ぶ）
+    private static Task? running;
+    public static void WaitForWork()
+    {
+        try { running?.Wait(); }
+        catch (AggregateException ex) { Console.WriteLine($"[管理] 途中で止まりました: {ex.InnerException?.Message}"); }
     }
 
     private void Move(List<ManageItem> items)
@@ -258,7 +267,8 @@ public sealed class ManageOverlay
     {
         if (last is not { } done) return;
         songs = lastSongs;
-        Work("元に戻", done.Moved.Count + done.Trashed.Count, p => Library.Undo(done, p), undo: true);
+        string? skin = songs ? null : SkinManager.CurrentPath;
+        Work("元に戻", done.Moved.Count + done.Trashed.Count, p => Library.Undo(done, skin, p), undo: true);
     }
 
     private void CloseDialog()

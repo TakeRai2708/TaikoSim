@@ -61,21 +61,36 @@ internal static class RecycleBin
         if (File.Exists(path) || Directory.Exists(path)) throw new IOException("元の場所に、同じ名前のファイルがあります");
         string content;
         string? record = null;
-        if (moved.Remove(path, out string? known)) content = known;
+        if (moved.TryGetValue(path, out string? known)) content = known;
         else (content, record) = OperatingSystem.IsWindows() ? FindInBin(path) : throw new IOException("ごみ箱に見つかりません");
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (Directory.Exists(content)) Directory.Move(content, path); else File.Move(content, path);
+        moved.Remove(path);
+        index?.Remove(path);
         try { if (record != null) File.Delete(record); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.WriteLine($"[管理] ごみ箱の記録を消せませんでした: {ex.Message}"); }
     }
 
     // Windows のごみ箱の中：D:\$Recycle.Bin\（ユーザーの番号）\ に、$I…（元の場所などの記録）と $R…（中身）が並んでいる
     //   $I の形：版 8・大きさ 8・消した日時 8・（版2だけ）文字数 4・元の場所（UTF-16）
+    //   1つ戻すたびに全部読むと、何千も戻すときに終わらないので、1回読んだら覚えておく（Library.Undo の始めと終わりに忘れる）
+    private static Dictionary<string, (string Content, string Record, long Time)>? index;
+    private static readonly HashSet<string> indexedDrives = new(StringComparer.OrdinalIgnoreCase);
+    public static void ForgetIndex() { index = null; indexedDrives.Clear(); }
+
     private static (string Content, string Record) FindInBin(string path)
     {
-        string bin = Path.Combine(Path.GetPathRoot(path)!, "$Recycle.Bin");
-        (string Content, string Record, long Time) best = ("", "", long.MinValue);
+        index ??= new(StringComparer.OrdinalIgnoreCase);
+        string drive = Path.GetPathRoot(path)!;
+        if (indexedDrives.Add(drive)) ReadBin(Path.Combine(drive, "$Recycle.Bin"), index);
+        return index.TryGetValue(path, out var found) && (File.Exists(found.Content) || Directory.Exists(found.Content))
+            ? (found.Content, found.Record) : throw new IOException("ごみ箱に見つかりません");
+    }
+
+    // 同じ場所のものがいくつもあれば、いちばん新しく消したもの
+    internal static void ReadBin(string bin, Dictionary<string, (string Content, string Record, long Time)> into)
+    {
         EnumerationOptions all = new() { AttributesToSkip = 0, IgnoreInaccessible = true };
         foreach (string user in Directory.EnumerateDirectories(bin, "*", all))
             foreach (string record in Directory.EnumerateFiles(user, "$I*", all))
@@ -83,14 +98,12 @@ internal static class RecycleBin
                 try
                 {
                     byte[] data = File.ReadAllBytes(record);
-                    if (ReadRecord(data) is not (string original, long time) || time <= best.Time
-                        || !string.Equals(original, path, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (ReadRecord(data) is not (string original, long time) || into.TryGetValue(original, out var known) && time <= known.Time) continue;
                     string content = Path.Combine(user, "$R" + Path.GetFileName(record)[2..]);
-                    if (File.Exists(content) || Directory.Exists(content)) best = (content, record, time);
+                    if (File.Exists(content) || Directory.Exists(content)) into[original] = (content, record, time);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
-        return best.Record.Length > 0 ? (best.Content, best.Record) : throw new IOException("ごみ箱に見つかりません");
     }
 
     internal static (string Path, long Time)? ReadRecord(byte[] data)
