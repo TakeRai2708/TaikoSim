@@ -244,6 +244,31 @@ namespace TakeTaikoSimulator.Graphics
         // 絵のあるオブジェクトのうち、いちばん下のレイヤー（ネームプレートなら称号の背景）
         public int BottomImageLayer => items.Where(i => !i.IsGroup && i.Image != null).Select(i => i.Layer).DefaultIfEmpty(0).Min();
 
+        /// <summary>
+        /// ずっと同じ所に出ている絵（鬼・合格の印など）のうち、minX より右で、上が top より上・下が bottom より下まであるものの左はし。無ければ null
+        /// （名札の称号の字が、右の絵に重ならないようにするため。キラキラのように動く・すぐ消えるものは数えない）
+        /// </summary>
+        public float? FigureLeft(Vector2 offset, float minX, float top, float bottom)
+        {
+            float? left = null;
+            foreach (var same in items.Where(i => !i.IsGroup && i.Image != null && i.Blend == Blend.Normal).GroupBy(i => (i.Image, i.Layer)))
+            {
+                if (same.Sum(i => i.End - i.Start + 1) < (LastFrame + 1) * 0.7f || same.Any(i => i.X.Moves || i.Y.Moves)) continue;
+                Item item = same.First();
+                string path = Path.Combine(folder, item.Image!);
+                if (!File.Exists(path)) continue;
+                Image img = Raylib.LoadImage(path);
+                Rectangle ink = Raylib.GetImageAlphaBorder(img, 0.5f);
+                float scale = item.Scale.At(1) * item.ResizeAll.At(1) / 10000f, sx = scale * item.ResizeX.At(1) / 100f, sy = scale * item.ResizeY.At(1) / 100f;
+                float x = Width / 2f + item.X.At(0) + offset.X + (ink.X - img.Width / 2f - item.CenterX.At(0)) * sx;
+                float y = Height / 2f + item.Y.At(0) + offset.Y + (ink.Y - img.Height / 2f - item.CenterY.At(0)) * sy;
+                Raylib.UnloadImage(img);
+                if (x < minX || y >= top || y + ink.Height * sy <= bottom) continue;
+                left = Math.Min(left ?? x, x);
+            }
+            return left;
+        }
+
         /// <summary>minLayer〜maxLayer のレイヤーだけ描く（間に別の絵を挟みたいとき用）</summary>
         public void Draw(float frame, Vector2 offset, float alpha, int minLayer, int maxLayer) =>
             DrawCore(frame, offset, alpha, false, minLayer, maxLayer);

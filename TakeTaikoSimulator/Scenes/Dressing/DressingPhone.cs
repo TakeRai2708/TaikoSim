@@ -29,7 +29,7 @@ public sealed partial class DressingScene
         Apply();
     }
 
-    public override void Exit() => thumbnails.Clear();
+    public override void Exit() { thumbnails.Clear(); dance.Dispose(); }
 
     private void DrawPhone()
     {

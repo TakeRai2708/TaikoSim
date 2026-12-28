@@ -11,7 +11,8 @@ namespace TakeTaikoSimulator.Graphics;
 public static class NamePlate
 {
     public const string Root = "Image/99.Common/NamePlate/";
-    private sealed record Art(Aup2? Anime, string? Base, float X, float Y);
+    // TitleRight：称号の字を置いてよい右はし（右にキャラなどの絵が立っている名札では、その手前）
+    private sealed record Art(Aup2? Anime, string? Base, float X, float Y, float TitleRight);
     private static readonly Dictionary<string, Art> art = new();
 
     // NamePlate_Base.png の左上 338×80 から、黒いふち（暗いところ）だけを取り出した絵（スキンが変わったら作り直す）
@@ -76,7 +77,29 @@ public static class NamePlate
             { Console.WriteLine($"[NamePlate] {id}：{ex.Message}"); }
         }
         string? image = SkinManager.GetTexture(rel + "Base.png") != null ? rel + "Base.png" : null;
-        return art[id] = new(anime, image, x + Layout.TitleArtOffset.X, y + Layout.TitleArtOffset.Y);
+        x += Layout.TitleArtOffset.X; y += Layout.TitleArtOffset.Y;
+        float right = Layout.TitleText.X + Layout.TitleText.Width;
+        float? figure = anime != null ? anime.FigureLeft(new(x, y), 169, 0, 12)
+            : image != null && folder != null ? FigureLeft(Path.Combine(folder, "Base.png"), x, y) : null;
+        if (figure is float left) right = Math.Clamp(left - Layout.TitleFigureGap, Layout.TitleText.X + 120, right);
+        return art[id] = new(anime, image, x, y, right);
+    }
+
+    // 名札の上に頭が出ている絵（キャラ・帽子・25 など）の左はし。無ければ null
+    //   12/28 たけらい「称号の文字もちょっとはみ出る」：長い称号の最後の字が、右のキャラの顔に重なっていた
+    private static float? FigureLeft(string path, float x, float y)
+    {
+        if (y >= 0 || !File.Exists(path)) return null;
+        Image img = Raylib.LoadImage(path);
+        try
+        {
+            int above = Math.Min(img.Height, (int)MathF.Ceiling(-y));   // ここより上は、名札の外
+            for (int column = Math.Max(0, (int)(169 - x)); column < img.Width; column++)   // 右半分だけ
+                for (int row = 0; row < above; row++)
+                    if (Raylib.GetImageColor(img, column, row).A > 128) return column + x;
+            return null;
+        }
+        finally { Raylib.UnloadImage(img); }
     }
     // おまかせ（まだ選んでいない）のときのネームプレート：1P は 02、2P は 03（11/26 たけらい）。
     //   スキンにそのフォルダが無いときは 00
@@ -165,7 +188,9 @@ public static class NamePlate
                 Text($"{side + 1}P", new(10, 19, 48, 44), 36, white, Raylib.ColorAlpha(Color.Black, alpha));
             }
             // 称号は白い縁なしの黒い字（11/27 たけらい「称号の文字の白縁いらない。黒文字でいい」）
-            Text(data.Title, Layout.TitleText, Layout.TitleTextSize, Raylib.ColorAlpha(Color.Black, alpha), Raylib.ColorAlpha(Color.White, alpha), outlined: false);
+            Rectangle titleArea = Layout.TitleText;
+            if (SkinManager.GetTexture(Root + "NamePlate_Base.png") != null) titleArea.Width = image.TitleRight - titleArea.X;
+            Text(data.Title, titleArea, Layout.TitleTextSize, Raylib.ColorAlpha(Color.Black, alpha), Raylib.ColorAlpha(Color.White, alpha), outlined: false);
             bool rank = data.Rank.Length > 0;
             if (rank)
             {

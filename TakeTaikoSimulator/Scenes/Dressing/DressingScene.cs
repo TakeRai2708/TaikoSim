@@ -146,6 +146,7 @@ public sealed partial class DressingScene : Scene
             else Apply();
         }
     }
+    private readonly DressingDance dance = new();   // 右のどんちゃんの踊り
     // 絵の中で、透明でない部分の四角（キャラごとに1回だけ調べる）
     private readonly Dictionary<string, Rectangle> visible = new();
     private Rectangle VisibleArea(string rel, Texture2D tex)
@@ -278,7 +279,7 @@ public sealed partial class DressingScene : Scene
             FontManager.Draw(title, Layout.PreviewTitle.X, Layout.PreviewTitle.Y, 36 * Math.Min(1, 910 / Math.Max(1, FontManager.Measure(title, 36).X)), Gui.TextColor);
             NamePlate.Draw(Slot, side, Layout.PlatePosition.X, Layout.PlatePosition.Y, preview: Current.Plate);
             // ぷちキャラのタブでは、今選んでいるどんちゃんと並べる。「なし」のときは、どんちゃんだけをまん中に
-            string? chara = characters.Length == 0 || category > 1 ? null : category == 0 ? characters[cursor]
+            string? chara = characters.Length == 0 || category > 2 ? null : category == 0 ? characters[cursor]
                 : CosmeticCatalog.Choose(characters, Current.Appearance.DonchanId, Current.Appearance.DonchanType);
             bool pair = category == 1 && Current.Appearance.IsUsePuchiChara && puchi.Length > 0;
             var puchiPlace = (CenterX: Layout.CharacterCenterX, Size: 184f);   // どんちゃんの素材が無いスキンでは、ぷちキャラだけをまん中に
@@ -290,7 +291,9 @@ public sealed partial class DressingScene : Scene
                 Vector2 max = pair ? Layout.PairMaxSize : Layout.CharacterMaxSize;
                 float scale = Math.Min(Layout.CharacterMaxScale, Math.Min(max.X / src.Width, max.Y / src.Height));
                 float w = src.Width * scale, h = src.Height * scale;
-                Raylib.DrawTexturePro(tex, src, new Rectangle(Layout.CharacterCenterX - w / 2, Layout.CharacterBottom - h, w, h), Vector2.Zero, 0, Color.White);
+                // 踊る動きが用意できるまでは、1コマ目の絵。用意できたら、同じ場所・同じ大きさで動き出す（12/28 たけらい「着せ替えのどんちゃん動くようにしようか」）
+                if (!dance.Draw(chara!, Layout.CharacterCenterX - (src.X + src.Width / 2) * scale, Layout.CharacterBottom - (src.Y + src.Height) * scale, scale))
+                    Raylib.DrawTexturePro(tex, src, new Rectangle(Layout.CharacterCenterX - w / 2, Layout.CharacterBottom - h, w, h), Vector2.Zero, 0, Color.White);
                 puchiPlace = (Layout.CharacterCenterX - h * Layout.PairPuchiLeft, h * Layout.PairPuchiSize);
             }
             if (category == 1)

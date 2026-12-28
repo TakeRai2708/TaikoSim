@@ -49,6 +49,15 @@ namespace TakeTaikoSimulator.Graphics
         public static bool BuildIfNeeded(string sourceFolder, string cacheFolder, string animName,
                                          float scale, int loopMs, Func<bool>? cancel = null, Action<float>? progress = null)
         {
+            // 着せ替えの試着（CharaBaker.BuildLoop）と、いつもの準備が、同じ場所に同時に書かないように順番にする
+            lock (building.GetOrAdd(MetaPath(cacheFolder, animName), _ => new object()))
+                return Build(sourceFolder, cacheFolder, animName, scale, loopMs, cancel, progress);
+        }
+        private static readonly ConcurrentDictionary<string, object> building = new();
+
+        private static bool Build(string sourceFolder, string cacheFolder, string animName,
+                                  float scale, int loopMs, Func<bool>? cancel, Action<float>? progress)
+        {
             if (!Directory.Exists(sourceFolder)) return false;
             scale = Math.Clamp(scale, 0.05f, 4f);
 
@@ -315,6 +324,17 @@ namespace TakeTaikoSimulator.Graphics
             worker = new Thread(() => Run(jobs, token)) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "CharaBaker" };
             worker.Start();
         }
+        /// <summary>まだ選んでいないキャラの、選曲で踊る動きを用意する（着せ替えの試着。裏の流れで呼ぶ）。用意できたら置き場所と、1周の秒数</summary>
+        public static (string Cache, double Seconds)? BuildLoop(string skinPath, string skinName, string id, Func<bool> cancel)
+        {
+            const string anim = "songselect_loop";
+            string folder = Path.Combine(skinPath, "Image", "99.Common", "Chara", id), cache = CharaCache.FolderFor(skinName, id);
+            if (CharaConfig.Load(Path.Combine(folder, "Config.json")) is not CharaConfig config) return null;
+            if (!CharaCache.BuildIfNeeded(Path.Combine(folder, anim), cache, anim, ScaleFor(config, anim), LoopMsFor(config, anim), cancel)) return null;
+            ready[cache + "/" + anim] = true;
+            return (cache, Math.Max(.05, config.SongSelectLoopTime / 1000.0));
+        }
+
         public static void Stop()
         {
             cancellation?.Cancel();
