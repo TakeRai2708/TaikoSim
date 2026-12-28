@@ -296,6 +296,7 @@ public sealed class ManageOverlay
     {
         Dialog shownDialog = dialog;   // 描いている途中で開いたダイアログは、次のフレームから
         UiTheme.FillBackground(new(0, 0, 1920, 1080));
+        UiTheme.DrawWaves();
         bool locked = shownDialog != Dialog.None || Busy || openFrames > 0;
         if (locked) Gui.SetClip(NoClick);
         DrawLeft();
@@ -620,7 +621,7 @@ public sealed class ManageOverlay
 
     private void DrawFooter()
     {
-        UiTheme.FillBackgroundPart(new(0, 0, 1920, 1080), new(0, FooterTop, 1920, 1080 - FooterTop));
+        UiTheme.FillBackgroundPart(new(0, 0, 1920, 1080), new(0, FooterTop, 1920, 1080 - FooterTop));   // 一覧の下の角を隠す
         Raylib.DrawRectangle(0, (int)FooterTop, 1920, 1, Gui.BorderColor);
         List<ManageItem> chosen = Selected;
         float x = 34;

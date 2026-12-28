@@ -28,6 +28,7 @@ dotnet build TakeTaikoSimulator.csproj -c Release -p:EnableWindowsTargeting=true
 
 | テスト | 中身 | 流し方 |
 | --- | --- | --- |
+| `manage-check` | 曲・スキンの管理画面の中身（見比べ・移動・ごみ箱・元に戻す・上書きしない）。Windows では `--real-bin` で本物のごみ箱 | `dotnet run --project tools/manage-check` |
 | `bot-check` | みんなで演奏の AUTO の演奏の計算 | `dotnet run --project tools/bot-check` |
 | `search-input-check` | 検索の入力欄 | `dotnet run --project tools/search-input-check` |
 | `selection-skip-check` | 選曲のダブルタップ | `dotnet run --project tools/selection-skip-check` |

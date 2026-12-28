@@ -247,21 +247,7 @@ internal sealed partial class RoomPanel
     internal static void DrawBackground(Rectangle screen)
     {
         UiTheme.FillBackground(screen);
-        Color dot = Gui.WithAlpha(Gui.TextColor, 0.07f), wave = Gui.WithAlpha(Gui.AccentColor, 0.16f);
-        for (int y = 24; y < 1080; y += 48)
-            for (int x = 24; x < 1920; x += 48) Raylib.DrawRectangle(x, y, 2, 2, dot);
-        float time = (float)(AppWindow.GetTime() % 3600);
-        for (int k = 0; k < 6; k++)
-        {
-            float Y(float x) => 640 + k * 58 + 80 * MathF.Sin(x / 280f + k * 0.6f + time * 0.25f) + 24 * MathF.Sin(x / 110f - time * 0.4f + k);
-            Vector2 from = new(0, Y(0));
-            for (int x = 32; x <= 1920; x += 32)
-            {
-                Vector2 to = new(x, Y(x));
-                Raylib.DrawLineEx(from, to, 2f, wave);
-                from = to;
-            }
-        }
+        UiTheme.DrawWaves();
     }
 
     // ===== 曲名の板 =====

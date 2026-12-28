@@ -587,6 +587,10 @@ namespace TakeTaikoSimulator.Overlays
 
             UiTheme.FillBackground(BackArea);   // 11/26 背景も斜めのグラデーション（全画面は画面全体、パネルはパネルの幅）
             UiTheme.FillPanel(PanelArea, 0f);   // 11/26 パネルは斜めのグラデーション（UiTheme）
+            // オンラインと同じ、ゆっくり流れる線（12/28 たけらい）。F1 のパネルでは、パネルの中だけに出す
+            Screen.BeginScissorMode((int)slideX, 0, (int)CurrentWidth, Screen.Height);
+            UiTheme.DrawWaves();
+            Screen.EndScissorMode();
             Raylib.DrawLine((int)SidebarWidth, (int)HeaderHeight, (int)SidebarWidth,
                 (int)(Screen.Height - HintHeight), Gui.BorderColor);
 

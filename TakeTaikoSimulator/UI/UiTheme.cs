@@ -161,6 +161,27 @@ namespace TakeTaikoSimulator.UI
         /// <summary>今のテーマのパネル（斜めグラデーション）</summary>
         public static void FillPanel(Rectangle area, float radius, float alpha = 1f) => FillGradient(area, radius, P.PanelFrom, P.PanelTo, alpha, WholeBlur);
 
+        /// <summary>細かい点と、ゆっくり流れる6本の線（FillBackground の上に重ねる）</summary>
+        //   はじめはオンラインだけだった。12/28 たけらい「オンラインの動く背景いいな」「設定とか着せ替えにもほしい」→ 設定・着せ替え・管理画面にも
+        public static void DrawWaves()
+        {
+            Color dot = Gui.WithAlpha(P.Text, 0.07f), wave = Gui.WithAlpha(P.Accent, 0.16f);
+            for (int y = 24; y < 1080; y += 48)
+                for (int x = 24; x < 1920; x += 48) Raylib.DrawRectangle(x, y, 2, 2, dot);
+            float time = (float)(AppWindow.GetTime() % 3600);
+            for (int k = 0; k < 6; k++)
+            {
+                float Y(float x) => 640 + k * 58 + 80 * MathF.Sin(x / 280f + k * 0.6f + time * 0.25f) + 24 * MathF.Sin(x / 110f - time * 0.4f + k);
+                System.Numerics.Vector2 from = new(0, Y(0));
+                for (int x = 32; x <= 1920; x += 32)
+                {
+                    System.Numerics.Vector2 to = new(x, Y(x));
+                    Raylib.DrawLineEx(from, to, 2f, wave);
+                    from = to;
+                }
+            }
+        }
+
         private static uint Pack(Color c) => ((uint)c.R << 24) | ((uint)c.G << 16) | ((uint)c.B << 8) | c.A;
 
         private static unsafe Texture2D Make(int w, int h, int r, Color from, Color to, int blur)

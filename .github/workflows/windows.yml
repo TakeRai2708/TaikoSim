@@ -26,3 +26,8 @@ jobs:
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           dotnet run --project tools/manage-check -p:TakeTaikoDll="$PWD/work/win-out/TakeTaiko.dll" -- --real-bin
           exit $LASTEXITCODE
+      - name: 配る形（Native AOT）で作れるか
+        run: dotnet publish TakeTaikoSimulator/TakeTaikoSimulator.csproj -c Release -r win-x64 -o work/win-aot
+      - name: 大きさ
+        shell: pwsh
+        run: Get-Item work/win-aot/TakeTaiko.exe | Format-List Name, Length
