@@ -587,9 +587,9 @@ namespace TakeTaikoSimulator.Overlays
 
             UiTheme.FillBackground(BackArea);   // 11/26 背景も斜めのグラデーション（全画面は画面全体、パネルはパネルの幅）
             UiTheme.FillPanel(PanelArea, 0f);   // 11/26 パネルは斜めのグラデーション（UiTheme）
-            // オンラインと同じ、ゆっくり流れる線（12/28 たけらい）。F1 のパネルでは、パネルの中だけに出す
+            // 後ろで動くもの（12/28 たけらい。設定の「背景の動き」）。F1 のパネルでは、パネルの中だけに出す
             Screen.BeginScissorMode((int)slideX, 0, (int)CurrentWidth, Screen.Height);
-            UiTheme.DrawWaves();
+            BackMotion.Draw();
             Screen.EndScissorMode();
             Raylib.DrawLine((int)SidebarWidth, (int)HeaderHeight, (int)SidebarWidth,
                 (int)(Screen.Height - HintHeight), Gui.BorderColor);
@@ -1070,6 +1070,14 @@ namespace TakeTaikoSimulator.Overlays
                 UiTheme.Apply(game);
             }
             HelpTip(SettingTexts.UiTheme);
+
+            int motion = (int)BackMotion.Parse(game.BackgroundMotion), newMotion = DropdownRow("backMotion", "背景の動き", BackMotion.Names, motion);
+            if (newMotion >= 0 && newMotion != motion)
+            {
+                game.BackgroundMotion = ((BackMotionKind)newMotion).ToString();
+                UiTheme.Apply(game);   // 押したらその場で変わる
+            }
+            HelpTip("設定・着せ替え・管理・オンラインの画面の、背景の動きを変更します。演奏中の背景は変わりません。");
 
             // 画面解像度
             int resIndex = Array.FindIndex(GameConfig.Resolutions, r => r.Width == game.WindowWidth && r.Height == game.WindowHeight);

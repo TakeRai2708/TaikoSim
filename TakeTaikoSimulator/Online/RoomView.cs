@@ -244,10 +244,11 @@ internal sealed partial class RoomPanel
 
     // オンライン専用の背景：テーマの斜めグラデーション＋細かい点＋ゆっくり流れる線
     // 3人で演奏するときの後ろにも使う（PlayScene.Band.cs）
-    internal static void DrawBackground(Rectangle screen)
+    internal static void DrawBackground(Rectangle screen, bool playing = false)
     {
         UiTheme.FillBackground(screen);
-        UiTheme.DrawWaves();
+        if (playing) BackMotion.Draw(BackMotionKind.Lines, (float)(AppWindow.GetTime() % 3600));   // 演奏中は、設定にかかわらず今までの線
+        else BackMotion.Draw();
     }
 
     // ===== 曲名の板 =====

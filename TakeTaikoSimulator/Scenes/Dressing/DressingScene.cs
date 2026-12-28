@@ -226,7 +226,7 @@ public sealed partial class DressingScene : Scene
         Gui.ResetClip(); // 前の画面のクリック範囲を引き継がない
         Raylib.ClearBackground(Gui.BackgroundColor);
         UiTheme.FillBackground(new Rectangle(0, 0, Screen.Width, Screen.Height));   // 11/26 背景も斜めのグラデーション   // 11/12：設定と同じ色にそろえた
-        UiTheme.DrawWaves();
+        BackMotion.Draw();
         FontManager.Draw("着せ替え", 80, 55, 48, Gui.TextColor);
         for (int player = 0; player < 2; player++)
         {

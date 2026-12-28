@@ -296,7 +296,7 @@ public sealed class ManageOverlay
     {
         Dialog shownDialog = dialog;   // 描いている途中で開いたダイアログは、次のフレームから
         UiTheme.FillBackground(new(0, 0, 1920, 1080));
-        UiTheme.DrawWaves();
+        BackMotion.Draw();
         bool locked = shownDialog != Dialog.None || Busy || openFrames > 0;
         if (locked) Gui.SetClip(NoClick);
         DrawLeft();

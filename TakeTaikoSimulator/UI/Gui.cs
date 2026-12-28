@@ -602,7 +602,7 @@ namespace TakeTaikoSimulator.UI
             // 一覧の箱(角を丸く、なめらかに。前はカクカクの四角だった)
             list.Y += list.Y >= popupAnchor.Y ? 6 : -6;
             SmoothShapes.Rectangle(new Rectangle(list.X, list.Y + 4, list.Width, list.Height), ControlRadius, new Color(0, 0, 0, 90));   // 影
-            SmoothShapes.Rectangle(list, ControlRadius, new Color(33, 20, 26, 255));
+            SmoothShapes.Rectangle(list, ControlRadius, UiTheme.P.Card);   // 12/28 さくらでも黒いままで、字が読みにくかった
             SmoothShapes.Border(list, ControlRadius, 1.5f, BorderColor);
 
             if (Raylib.CheckCollisionPointRec(mouse, list))

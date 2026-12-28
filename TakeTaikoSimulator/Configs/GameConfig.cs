@@ -67,6 +67,9 @@ namespace TakeTaikoSimulator.Configs
         // UI の色（"Dark" ダーク／"Pink" ピンク）。11/26 たけらい：初回セットアップで選ぶ。選ぶまではダーク
         public string UiTheme { get; set; } = "Dark";
 
+        // 設定・着せ替え・管理・オンラインの後ろで動くもの（UI/BackMotion.cs の BackMotionKind。12/28）
+        public string BackgroundMotion { get; set; } = "Lines";
+
         // ウィンドウの大きさ(Resolutions のどれか)
         public int WindowWidth { get; set; } = 1280;
         public int WindowHeight { get; set; } = 720;
