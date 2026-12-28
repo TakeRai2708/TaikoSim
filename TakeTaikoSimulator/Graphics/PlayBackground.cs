@@ -12,22 +12,45 @@ namespace TakeTaikoSimulator.Graphics
     {
         private const string Root = "Image/04.EnsoGame/";
         private static BackgroundSet skin = new();
-        private double elapsed, clearElapsed;
-        private bool wasClear, belowWasClear;
-        private double belowClearFrom;
+        private double elapsed, belowUpdated;
+        private ClearLook clear, below;   // 上（自分）と、下に敷く2P用
         // 魂ゲージ MAX の演出(Mob)：-1 = 出ていない。MAX になったら In → Loop をくり返す、MAX でなくなったら End まで流して消える
         private double mobFrame = -1;
         private readonly PlayDancers dancers = new();
         private bool mobLeaving;
         // 上の背景がクリアに変わるときの濃さ(0.2秒でじわっと)。11/19 TaikøNauts の録画で、上の背景の色が約0.18秒で変わっていた
-        private const double UpperClearFadeSeconds = 0.2;
+        //   12/28：クリアでなくなったときも同じ長さで戻す。前は1コマで消えていて、ゲージが線の前後にいると背景がチカチカした
+        private const double ClearFadeSeconds = 0.2;
+
+        // クリアの背景の出かた。amount … 濃さの進み(0〜1)、seconds … 出てからの秒（消えていく間も動きは続ける）
+        internal struct ClearLook
+        {
+            private bool on;
+            private double amount;
+            public double Seconds { get; private set; }
+            public readonly bool Visible => on || amount > 0;
+            public readonly bool On => on;
+
+            public void Update(double dt, bool isClear)
+            {
+                dt = Math.Max(0, dt);
+                bool shown = Visible;
+                if (shown) Seconds += dt;
+                if (isClear && !shown) Seconds = 0;   // 消えきる前にクリアに戻ったら、登場の動きをやり直さず続ける
+                if (isClear == on) amount = Math.Clamp(amount + (on ? dt : -dt) / ClearFadeSeconds, 0, 1);
+                on = isClear;
+            }
+
+            public readonly float Fade => (float)(1 - (1 - amount) * (1 - amount)); // はじめ速く、あとゆっくり
+            // 下の背景は、出るときは素材の登場の動きにまかせて、消えるときだけだんだん薄くする
+            public readonly float LowerFade => on ? 1f : Fade;
+        }
         private int generation = -1;
 
         public void Reset()
         {
-            elapsed = clearElapsed = 0;
-            wasClear = belowWasClear = false;
-            belowClearFrom = 0;
+            elapsed = belowUpdated = 0;
+            clear = below = default;
             mobFrame = -1;
             mobLeaving = false;
             dancers.Reset();
@@ -42,9 +65,7 @@ namespace TakeTaikoSimulator.Graphics
             DebugLog.RecordDancers(dancerStart, drawing: false);
             if (generation != SkinManager.Generation) Reset();
             elapsed += Math.Max(0f, dt);
-            if (isClear != wasClear) clearElapsed = 0;
-            else if (isClear) clearElapsed += Math.Max(0f, dt);
-            wasClear = isClear;
+            clear.Update(dt, isClear);
             UpdateMob(dt, isMax);
         }
 
@@ -84,16 +105,17 @@ namespace TakeTaikoSimulator.Graphics
 
             // キャンバスの外へ出るアニメ素材が、レーンや別の背景を覆わないようにする。
             Screen.BeginScissorMode(viewportX, viewportY, (int)(1920 * scale), (int)(276 * scale));
-            DrawUpper(skin.UpperNormal, skin.UpperClear, 0, wasClear, clearElapsed);
+            DrawUpper(skin.UpperNormal, skin.UpperClear, 0, clear);
             Screen.EndScissorMode();
 
             if (belowClear is bool other)
             {
                 const int Below = 1080 - 276;   // 画面の下のはしにそろえる
-                if (other != belowWasClear) (belowWasClear, belowClearFrom) = (other, elapsed);
+                below.Update(elapsed - belowUpdated, other);
+                belowUpdated = elapsed;
                 bool own = skin.SecondNormal.Length > 0;   // 2P用の絵が無いスキンは、上と同じ絵
                 Screen.BeginScissorMode(viewportX, viewportY + (int)(Below * scale), (int)(1920 * scale), (int)(276 * scale));
-                DrawUpper(own ? skin.SecondNormal : skin.UpperNormal, own ? skin.SecondClear : skin.UpperClear, Below, other, elapsed - belowClearFrom);
+                DrawUpper(own ? skin.SecondNormal : skin.UpperNormal, own ? skin.SecondClear : skin.UpperClear, Below, below);
                 Screen.EndScissorMode();
                 Raylib.EndBlendMode();
                 return;
@@ -101,14 +123,15 @@ namespace TakeTaikoSimulator.Graphics
 
             Screen.BeginScissorMode(viewportX, viewportY + (int)(540 * scale), (int)(1920 * scale), (int)(540 * scale));
             DrawParts(skin.LowerNormal, elapsed, 540);
-            if (wasClear) DrawParts(skin.LowerClear, clearElapsed, 540);
+            if (clear.Visible)
+                foreach (Aup2Clip part in skin.LowerClear) part.Draw(clear.Seconds, 540, clear.LowerFade);
             long dancerStart = DebugLog.Active ? DebugLog.Begin() : 0;
             dancers.Draw();
             DebugLog.RecordDancers(dancerStart, drawing: true);
             Screen.EndScissorMode();
 
             if (scale != 1) Screen.BeginScissorMode(viewportX, viewportY, (int)(1920 * scale), (int)(1080 * scale));
-            bool useFooter = wasClear && skin.LowerClear.Length > 0
+            bool useFooter = clear.On && skin.LowerClear.Length > 0
                 ? skin.ClearUseFooter : skin.NormalUseFooter;
             if (useFooter && skin.Footer is Texture2D footer)
                 Raylib.DrawTextureEx(footer, new Vector2(skin.FooterX, 1080 - footer.Height + skin.FooterY),
@@ -121,19 +144,17 @@ namespace TakeTaikoSimulator.Graphics
             if (mobFrame >= 0)
             {
                 Screen.BeginScissorMode(viewportX, viewportY + (int)(540 * scale), (int)(1920 * scale), (int)(540 * scale));
-                foreach (Aup2Clip part in skin.Mob) part.DrawFrame((int)mobFrame, 0, 1f);
+                foreach (Aup2Clip part in skin.Mob) part.DrawFrame(mobFrame, 0, 1f);
                 Screen.EndScissorMode();
             }
             Raylib.EndBlendMode();
         }
 
-        private void DrawUpper(Aup2Clip[] normal, Aup2Clip[] clear, float y, bool isClear, double clearSeconds)
+        private void DrawUpper(Aup2Clip[] normal, Aup2Clip[] cleared, float y, ClearLook look)
         {
             DrawParts(normal, elapsed, y);
-            if (!isClear) return;
-            float fade = (float)Math.Clamp(clearSeconds / UpperClearFadeSeconds, 0, 1);
-            fade = 1f - (1f - fade) * (1f - fade); // はじめ速く、あとゆっくり
-            foreach (Aup2Clip part in clear) part.Draw(elapsed, y, fade);
+            if (!look.Visible) return;
+            foreach (Aup2Clip part in cleared) part.Draw(elapsed, y, look.Fade);
         }
 
         private static void DrawParts(Aup2Clip[] parts, double seconds, float y)
@@ -432,14 +453,21 @@ namespace TakeTaikoSimulator.Graphics
             public float Fps => fps;
 
             // コマ番号を直接指定して描く(Mob のように、In・Loop・End を自分で動かすとき)
-            public void DrawFrame(int frame, float y, float alpha) => DrawFrame(frame, 0f, y, alpha);
+            public void DrawFrame(double frame, float y, float alpha) => DrawFrame(frame, 0f, y, alpha);
 
             // x・y … キャンバスの左上を置く場所(ダンサーのように、1920 より小さいキャンバスの aup2 を好きな場所へ置くとき)
-            public void DrawFrame(int frame, float x, float y, float alpha)
+            // frame の小数 … 次のコマとの間。12/28 たけらい「背景のアニメーションがカクつく」：
+            //   素材は毎秒60コマで、前はコマ番号を切り捨てていたので、音符がなめらかでも背景だけ60コマのままだった。
+            //   同じ部品が次のコマにも続いているときだけ間を作る。部品が入れかわる所（絵の切り替え・くり返しの先頭）は混ぜない
+            public void DrawFrame(double frame, float x, float y, float alpha)
             {
                 if (alpha <= 0f || frames.Length == 0) return;
-                foreach (Command command in frames[Math.Clamp(frame, 0, frames.Length - 1)])
+                int index = (int)Math.Clamp(frame, 0, frames.Length - 1);
+                float part = (float)Math.Clamp(frame - index, 0, 1);
+                Command[]? following = part > 0f && index + 1 < frames.Length ? frames[index + 1] : null;
+                foreach (Command now in frames[index])
                 {
+                    Command command = following != null && now.Next >= 0 ? Between(now, following[now.Next], part) : now;
                     Rectangle destination = command.Destination;
                     destination.X += x;
                     destination.Y += y;
@@ -448,21 +476,26 @@ namespace TakeTaikoSimulator.Graphics
                 }
             }
 
-            // alpha … 全体の濃さ(0〜1)。背景を切り替えるときにだんだん出す用
-            public void Draw(double seconds, float y, float alpha)
+            // 2つのコマの間（t = 0〜1）
+            private static Command Between(in Command a, in Command b, float t)
             {
-                if (alpha <= 0f) return;
-                double position = Math.Floor(Math.Max(0, seconds) * fps);
-                int frame = position < frames.Length ? (int)position
-                    : loopStart + (int)((position - loopStart) % (frames.Length - loopStart));
-                foreach (Command command in frames[frame])
-                {
-                    Rectangle destination = command.Destination;
-                    destination.Y += y;
-                    Color color = alpha >= 1f ? command.Color : Raylib.ColorAlpha(command.Color, command.Color.A / 255f * alpha);
-                    Raylib.DrawTexturePro(command.Texture, command.Source, destination,
-                        command.Origin, command.Rotation, color);
-                }
+                static Rectangle Mix(Rectangle p, Rectangle q, float t) => new(p.X + (q.X - p.X) * t, p.Y + (q.Y - p.Y) * t,
+                    p.Width + (q.Width - p.Width) * t, p.Height + (q.Height - p.Height) * t);
+                float turn = MathF.IEEERemainder(b.Rotation - a.Rotation, 360f);   // -180度と180度の間は近いほうへ回す
+                Color color = a.Color;
+                color.A = (byte)MathF.Round(a.Color.A + (b.Color.A - a.Color.A) * t);
+                return new Command(a.Texture, Mix(a.Source, b.Source, t), Mix(a.Destination, b.Destination, t),
+                    Vector2.Lerp(a.Origin, b.Origin, t), a.Rotation + turn * t, color);
+            }
+
+            // alpha … 全体の濃さ(0〜1)。背景を切り替えるときにだんだん出す用
+            public void Draw(double seconds, float y, float alpha) => DrawFrame(FrameAt(seconds), 0f, y, alpha);
+
+            // 秒 → コマ番号（小数つき）。最後まで行ったら loopStart からくり返す
+            private double FrameAt(double seconds)
+            {
+                double position = Math.Max(0, seconds) * fps;
+                return position < frames.Length ? position : loopStart + (position - loopStart) % (frames.Length - loopStart);
             }
 
             public static Aup2Clip Load(string relative, int loopStart)
@@ -510,16 +543,22 @@ namespace TakeTaikoSimulator.Graphics
                 foreach (TimelineObject item in objects)
                 {
                     if (item.Texture is not Texture2D texture) continue;
+                    int lastFrame = -2, lastIndex = 0;   // この部品を最後に足したコマと、その中の何番目か
+                    ulong lastGroups = 0;
                     for (int frame = item.First; frame <= item.Last; frame++)
                     {
                         Matrix3x2 transform = item.Transform(frame);
+                        ulong usedGroups = 0;   // かかっている制御。変わった所は、位置が飛ぶことがあるので間を作らない
                         // 下の番号の制御から外側に重ねる。対象レイヤー数=0は、その下の全レイヤー。
                         for (int i = groups.Length - 1; i >= 0; i--)
                         {
                             TimelineObject group = groups[i];
                             if (group.Active(frame) && group.Layer < item.Layer
                                 && (group.TargetLayers == 0 || item.Layer <= group.Layer + group.TargetLayers))
+                            {
                                 transform *= group.Transform(frame);
+                                usedGroups = unchecked(usedGroups * 1000003 + (ulong)i + 1);
+                            }
                         }
                         float opacity = Math.Clamp(1f - item.Transparency.At(item.Progress(frame)) / 100f, 0f, 1f);
                         if (opacity <= 0) continue;
@@ -534,7 +573,11 @@ namespace TakeTaikoSimulator.Graphics
                         // クリッピング後も画像の元の中心を保ち、残った部分だけを描く。
                         Vector2 origin = new((texture.Width / 2f - source.X) * scaleX,
                             (texture.Height / 2f - source.Y) * scaleY);
-                        (building[frame] ??= new()).Add(new Command(texture, source, new Rectangle(center.X, center.Y, w, h),
+                        List<Command> commands = building[frame] ??= new();
+                        if (lastFrame == frame - 1 && lastGroups == usedGroups)
+                            building[lastFrame]![lastIndex] = building[lastFrame]![lastIndex] with { Next = commands.Count };
+                        (lastFrame, lastIndex, lastGroups) = (frame, commands.Count, usedGroups);
+                        commands.Add(new Command(texture, source, new Rectangle(center.X, center.Y, w, h),
                             origin, angle, Raylib.ColorAlpha(Color.White, opacity)));
                     }
                 }
@@ -543,7 +586,7 @@ namespace TakeTaikoSimulator.Graphics
             }
 
             private readonly record struct Command(Texture2D Texture, Rectangle Source, Rectangle Destination,
-                Vector2 Origin, float Rotation, Color Color);
+                Vector2 Origin, float Rotation, Color Color, int Next = -1);   // Next … 次のコマの、同じ部品の番号（-1 = 続いていない）
 
             private sealed class TimelineObject
             {
