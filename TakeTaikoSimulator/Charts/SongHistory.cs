@@ -105,6 +105,8 @@ namespace TakeTaikoSimulator.Charts
             if (loaded.Records == null || loaded.DanRecords == null || loaded.Recent == null || loaded.Favorites == null
                 || loaded.Records.Any(e => e == null) || loaded.DanRecords.Any(e => e == null))
                 throw new JsonException("プレイヤーの記録の形式が不正です");
+            loaded.AddedPlays ??= new();
+            loaded.AddedPlays.RemoveAll(e => e?.Key == null);
             return loaded;
         }
 

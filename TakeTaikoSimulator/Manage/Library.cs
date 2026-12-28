@@ -52,6 +52,9 @@ internal sealed class ManageItem
 internal sealed class Library
 {
     public const string StandardSkin = "TaikoSim-Simple";
+    // 別のドライブへコピーしている途中の名前。途中で終わって残っても、曲・スキンの一覧には出さない
+    public const string MovingSuffix = ".taketaiko-moving";
+    public static bool IsMoving(string name) => name.EndsWith(MovingSuffix, StringComparison.OrdinalIgnoreCase);
 
     public required bool Songs;
     public required string UsedRoot, OldRoot;
@@ -128,6 +131,7 @@ internal sealed class Library
             {
                 foreach (FileSystemInfo entry in folder.EnumerateFileSystemInfos())
                 {
+                    if (IsMoving(entry.Name)) continue;
                     if (entry is DirectoryInfo child) children.Add(child);
                     else if (entry is FileInfo file)
                     {
@@ -275,7 +279,7 @@ internal sealed class Library
         foreach (DirectoryInfo folder in new DirectoryInfo(root).EnumerateDirectories().OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
         {
             cancel.ThrowIfCancellationRequested();
-            if (!Configs.SkinConfig.IsSkinFolder(folder.FullName)) continue;
+            if (IsMoving(folder.Name) || !Configs.SkinConfig.IsSkinFolder(folder.FullName)) continue;
             try
             {
                 List<(string Name, long Size)> files = new();
@@ -319,6 +323,7 @@ internal sealed class Library
         public readonly List<string> Problems = new();
         public int Count;
         public bool Empty => Moved.Count == 0 && Trashed.Count == 0;
+        public Done? Left;   // 元に戻せなかった分（もう一度［元に戻す］を押せるように）
     }
 
     /// <summary>「未追加」のものを、使用中のフォルダに移す</summary>
@@ -400,19 +405,26 @@ internal sealed class Library
         return done;
     }
 
-    /// <summary>したことを逆にたどって元に戻す。戻せなかったものは Problems に入る</summary>
-    public static Done Undo(Done last, Action<int>? progress = null)
+    /// <summary>したことを逆にたどって元に戻す。戻せなかったものは Problems と Left に入る</summary>
+    public static Done Undo(Done last, string? currentSkin = null, Action<int>? progress = null)
     {
-        Done done = new();
+        Done done = new(), left = new();
         int step = 0;
-        foreach (var (from, to) in Enumerable.Reverse(last.Moved)) Try(from, () => MoveSafely(to, from));
-        foreach (string path in Enumerable.Reverse(last.Trashed)) Try(path, () => RecycleBin.Restore(path));
+        RecycleBin.ForgetIndex();   // ごみ箱の中身は、この1回の間だけ覚えておく
+        foreach (var (from, to) in Enumerable.Reverse(last.Moved)) Try(from, () =>
+        {
+            if (SamePath(to, currentSkin)) throw new IOException("現在使用しているスキンのため、元に戻せません");
+            MoveSafely(to, from);
+        }, () => left.Moved.Insert(0, (from, to)));
+        foreach (string path in Enumerable.Reverse(last.Trashed)) Try(path, () => RecycleBin.Restore(path), () => left.Trashed.Insert(0, path));
+        RecycleBin.ForgetIndex();
+        if (!left.Empty) done.Left = left;
         return done;
 
-        void Try(string path, Action action)
+        void Try(string path, Action action, Action failed)
         {
             try { action(); done.Count++; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { done.Problems.Add($"{Path.GetFileName(path)}：{ex.Message}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { done.Problems.Add($"{Path.GetFileName(path)}：{ex.Message}"); failed(); }
             progress?.Invoke(++step);
         }
     }
@@ -438,7 +450,7 @@ internal sealed class Library
             catch (IOException) when (!OperatingSystem.IsWindows() && Directory.Exists(from) && !Directory.Exists(to)) { }
         }
 
-        string temp = to + ".taketaiko-moving";   // 途中で止まっても、半分だけの曲が一覧に出ないように
+        string temp = to + MovingSuffix;   // 途中で止まっても、半分だけの曲が一覧に出ないように
         if (Directory.Exists(temp)) Directory.Delete(temp, true);
         else if (File.Exists(temp)) File.Delete(temp);
         try
@@ -460,7 +472,9 @@ internal sealed class Library
             else if (File.Exists(temp)) File.Delete(temp);
             throw;
         }
-        if (folder) Directory.Delete(from, true); else File.Delete(from);
+        // ここまで来たら、移す先には全部そろっている。元が消せなくても（ほかのアプリが使っているなど）移動はできている
+        try { if (folder) Directory.Delete(from, true); else File.Delete(from); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.WriteLine($"[管理] 移動はできましたが、元のデータを消せませんでした: {from}: {ex.Message}"); }
     }
 
     private static void CopyChecked(string from, string to)

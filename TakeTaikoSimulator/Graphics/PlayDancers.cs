@@ -352,7 +352,7 @@ namespace TakeTaikoSimulator.Graphics
                         double loops = sharedMeasures / Math.Max(0.001, type.LoopMeasures);
                         double phase = loops - Math.Floor(loops);
                         if (type.LoopClip is PlayBackground.Aup2Clip clip)
-                            clip.DrawFrame((int)(phase * clip.FrameCount), At(type.LoopX, i), At(type.LoopY, i), 1f);
+                            clip.DrawFrame(phase * clip.FrameCount, At(type.LoopX, i), At(type.LoopY, i), 1f);
                         else
                             DrawSequence(type.Loop, phase, type.LoopBase, At(type.LoopX, i), At(type.LoopY, i));
                         break;
@@ -363,7 +363,7 @@ namespace TakeTaikoSimulator.Graphics
         // aup2 を progress(0〜1)のコマで描く。x・y はキャンバスの左上
         private static void DrawClip(PlayBackground.Aup2Clip clip, double progress, float x, float y)
         {
-            int frame = Math.Clamp((int)(progress * clip.FrameCount), 0, Math.Max(0, clip.FrameCount - 1));
+            double frame = Math.Clamp(progress * clip.FrameCount, 0, Math.Max(0, clip.FrameCount - 1));
             clip.DrawFrame(frame, MathF.Round(x), MathF.Round(y), 1f);
         }
 

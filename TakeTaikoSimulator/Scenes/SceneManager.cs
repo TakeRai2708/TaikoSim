@@ -96,6 +96,7 @@ namespace TakeTaikoSimulator.Scenes
             else
             {
                 next = scene;
+                waiting = null;
                 phase = holdSeconds > 0f ? Phase.Hold : fadeInSeconds > 0f ? Phase.FadeIn : Phase.None;
                 holdStartedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
             }

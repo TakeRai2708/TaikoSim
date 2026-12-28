@@ -58,6 +58,14 @@ internal sealed partial class RoomPanel
     // 曲の受け取り（様子の確認を続けながら、裏で動かす。receiveFor は、どの配布曲か）
     Task<string?>? receiving;
     string receiveFor = "";
+    int receiveTries;                 // この準備で、受け取りに失敗した回数
+    long receiveAt;                   // 次に受け取り直してよい時刻
+    const int ReceiveLimit = 3;
+    // ルームから答えが来なくなった（12/28）。ホストのゲームが落ちると「ルームがない」の答えも来ないので、しばらく続いたら外へ出す
+    int lost;
+    long lostSince;
+    const int LostCount = 3;
+    const long LostMs = 20000;
     // 配布中の曲を自分も持っていれば、その TJA（songFor は、どの配布曲について調べたか）
     string? songPath;
     string songFor = "";
@@ -224,6 +232,7 @@ internal sealed partial class RoomPanel
         if (Member)
         {
             returned = launched;
+            lost = 0;
             next = 0;   // 戻ってきたら、すぐ様子を見る
             return;
         }
@@ -330,6 +339,9 @@ internal sealed partial class RoomPanel
         readyCourse = -1;
         readyOk = false;
         openDifficulty = true;
+        // 前に受け取れなかった曲を、もう一度配ってくれたとき
+        receiveTries = 0;
+        if (receiving == null) receiveFor = "";
     }
 
     // 準備をやめて、曲を選ぶ前に戻す（選曲担当かホスト）
@@ -385,12 +397,22 @@ internal sealed partial class RoomPanel
             receiving = null;
             if (receiveFor == digest)
             {
-                if (done.GetAwaiter().GetResult() is string path) (songFor, songPath) = (digest, path);
+                if (done.GetAwaiter().GetResult() is string path)
+                {
+                    (songFor, songPath) = (digest, path);
+                    if (receiveTries > 0) message = "";
+                }
+                else if (++receiveTries < ReceiveLimit)
+                {
+                    receiveFor = "";
+                    receiveAt = Environment.TickCount64 + 3000;
+                    message = "曲を受信できませんでした。もう一度受信します…";
+                }
                 else message = "曲を受信できませんでした";
             }
         }
         if (receiving == null && Member && matchState == "gathering" && songPath == null && songFor == digest
-            && receiveFor != digest && offer.Length == 4)
+            && receiveFor != digest && offer.Length == 4 && Environment.TickCount64 >= receiveAt)
         {
             var (room, hash, info, root, library) = (client!, receiveFor = digest, offer, SongList.SongsFolder, Library());
             receiving = Task.Run(async () =>
@@ -528,18 +550,31 @@ internal sealed partial class RoomPanel
         if (pending is { IsCompleted: true } result)
         {
             pending = null;
+            bool pressed = working;   // 様子の確認ではなく、押した操作か
             if (working) offering = false;
             if (working && leaving && queued.Count == 0) leaving = false; // 退出失敗時も再操作できる
             working = false;
-            try { result.GetAwaiter().GetResult()(); }
+            try
+            {
+                Action apply = result.GetAwaiter().GetResult();
+                lost = 0;
+                apply();
+            }
             catch (HttpRequestException e)
             {
                 readyOk = false;   // 準備OKが届いていないかもしれないので、もう一度押せるようにする
+                // 難易度が届いていないときも、選び直しから（12/28）。バトンタッチの参加者と段位は自分で選び直せないので、
+                //   選んだつもりのまま止まって、そのルームでは始められなくなっていた。戻しておけば FollowCourse が送り直す
+                if (pressed && matchState == "gathering" && !matchMe) readyCourse = -1;
                 if (Member && e.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Unauthorized)
                 {
-                    bots?.Stop();
-                    connector?.Closed(client!);
-                    Outside();
+                    LeaveLostRoom("ルームが解散されたか、ルームから外れました");
+                    return;
+                }
+                if (Member && e.StatusCode == null && NoAnswer())
+                {
+                    LeaveLostRoom("ルームから応答がないため、退出しました");
+                    return;
                 }
                 // 入口の「ID で参加」で合言葉が要るルームだった：合言葉を入れる画面へ
                 if (!Member && page == Page.Home && e.StatusCode == System.Net.HttpStatusCode.Unauthorized && input.Text.Length > 0)
@@ -549,6 +584,7 @@ internal sealed partial class RoomPanel
                 }
                 message = (int?)e.StatusCode switch
                 {
+                    400 => "操作を受け付けられませんでした。もう一度お試しください",
                     403 => "選曲担当ではないため、曲を決定できませんでした",
                     401 => "合言葉または招待コードが正しいかご確認ください",
                     404 => "ルームが見つかりません",
@@ -556,6 +592,7 @@ internal sealed partial class RoomPanel
                     _ => "サーバーに接続できませんでした"
                 };
             }
+            catch (OperationCanceledException) when (Member && NoAnswer()) { LeaveLostRoom("ルームから応答がないため、退出しました"); return; }
             catch (Exception) { message = "処理を完了できませんでした。譜面・音源・保存先をご確認ください"; }
         }
         UpdateReceive();
@@ -649,6 +686,23 @@ internal sealed partial class RoomPanel
                 message = create ? "ルームを作成しました" : "ルームに参加しました";
             };
         });
+    }
+
+    // 答えが来ない状態が、しばらく続いているか（1回や2回の失敗では外へ出さない）
+    bool NoAnswer()
+    {
+        long now = Environment.TickCount64;
+        if (lost++ == 0) lostSince = now;
+        return lost >= LostCount && now - lostSince >= LostMs;
+    }
+
+    void LeaveLostRoom(string why)
+    {
+        bots?.Stop();
+        connector?.Closed(client!);
+        lost = 0;
+        Outside();
+        message = why;
     }
 
     // ルームの外に出た：ルームの中のことを忘れる

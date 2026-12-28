@@ -106,8 +106,8 @@ var mapKey = typeof(WindowsKeyEvent).Assembly.GetType("TakeTaikoSimulator.Input.
 foreach (var (vk, scan, key) in new (uint, uint, KeyboardKey)[] { (0xBA, 0x27, KeyboardKey.Semicolon), (0xBB, 0x27, KeyboardKey.Semicolon),
     (0xBC, 0x33, KeyboardKey.Comma), (0xBE, 0x34, KeyboardKey.Period), (0xBF, 0x35, KeyboardKey.Slash), (0x44, 0x20, KeyboardKey.D) })
     Check(Equals(mapKey.Invoke(null, [vk, scan, false]), key), $"キーの対応：{key}");
-// 0.5倍でも実時間の60Hz枠は16.67ms。通常1倍の動作も変わらないことを確かめる。
-foreach (double rate in new[] { 0.5, 0.7, 1.0 })
+// 0.5倍でも2.0倍でも、実時間の60Hz枠は16.67ms。通常1倍の動作も変わらないことを確かめる。
+foreach (double rate in new[] { 0.5, 0.7, 1.0, 1.5, 2.0 })
 {
     var scheduler = new DrumInputScheduler();
     var results = new List<ScheduledDrumHit>();
@@ -210,6 +210,53 @@ Check(motion.Repeat(-1, 0) == -1, "反対方向は押し始めから");
 motion.Reset(12);
 Near(motion.Position, 12, "再開前に表示と論理位置をそろえる");
 Console.WriteLine($"PASS: {passed} checks including eased scrolling and hold repeat");
+
+// 12/28：コード全体の見直しで直した所
+{
+    var hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+    var game = typeof(GameConfig).Assembly;
+    // 演奏速度で選べる速さは、全部そのまま曲の速さにできる（上限が1.0倍で、1.1〜2.0倍が元の速さのままだった）
+    var song = game.GetType("TakeTaikoSimulator.Audio.Song")!;
+    double Limit(string name) => (double?)song.GetField(name, hidden)?.GetRawConstantValue() ?? 1.0;
+    foreach (float speed in GameConfig.PlaySpeeds)
+        Check(speed >= Limit("MinRate") - 0.001 && speed <= Limit("MaxRate") + 0.001, $"演奏速度 {speed} 倍で曲を鳴らせる");
+
+    // 「#」だけの行は、音符に数えない
+    string Body(string extra) => $"TITLE:a\nBPM:120\nCOURSE:Oni\nLEVEL:1\n#START\n10{extra}00,\n#END\n";
+    string odd = Path.Combine(Path.GetTempPath(), $"odd-{Guid.NewGuid():N}.tja");
+    try
+    {
+        File.WriteAllText(odd, Body("")); double plain = TjaParser.Load(odd).Courses[0].BarLines.Count;
+        File.WriteAllText(odd, "TITLE:a\nBPM:120\nCOURSE:Oni\nLEVEL:1\n#START\n1010\n#\n1010,\n#END\n");
+        Course c = TjaParser.Load(odd).Courses[0];
+        Check(plain == 1 && c.Notes.Count == 4, "音符は4つ");
+        Near(c.Notes[1].TimeMs - c.Notes[0].TimeMs, 500, "# だけの行があっても、音符の間がずれない");
+    }
+    finally { File.Delete(odd); }
+
+    // 更新が途中で止まった印：修復したら「済み」になり、次から起動できる
+    var update = game.GetType("TakeTaikoSimulator.Updates.StartupUpdate")!;
+    string root = Path.Combine(Path.GetTempPath(), $"update-{Guid.NewGuid():N}"), stage = Path.Combine(root, "temp", "TakeTaikoUpdate-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        Directory.CreateDirectory(stage); Directory.CreateDirectory(Path.Combine(root, "temp", "ほかのフォルダ"));
+        File.WriteAllText(Path.Combine(stage, "applying"), ""); File.WriteAllText(Path.Combine(root, "temp", "ほかのフォルダ", "applying"), "");
+        bool Stopped() => (bool)update.GetMethod("HasInterruptedUpdate", hidden)!.Invoke(null, [root])!;
+        Check(Stopped(), "止まった更新が分かる");
+        update.GetMethod("ClearInterrupted", hidden)!.Invoke(null, [root]);
+        Check(!Stopped() && File.Exists(Path.Combine(stage, "completed")), "修復したら、起動できる");
+        Check(File.Exists(Path.Combine(root, "temp", "ほかのフォルダ", "applying")), "関係ないフォルダは、さわらない");
+        update.GetMethod("CleanCompletedUpdates", hidden)!.Invoke(null, [root]);
+        Check(!Directory.Exists(stage) && Directory.Exists(Path.Combine(root, "temp", "ほかのフォルダ")), "次の起動で片づく");
+    }
+    finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+
+    // 記録のファイルで addedPlays が null でも、読んだあとに落ちない
+    var history = game.GetType("TakeTaikoSimulator.Charts.SongHistory")!;
+    object file = history.GetMethod("Parse", hidden)!.Invoke(null, ["{\"AddedPlays\":null,\"addedPlays\":null}"])!;
+    Check(file.GetType().GetProperty("AddedPlays")!.GetValue(file) != null, "addedPlays が null");
+}
+Console.WriteLine($"PASS: {passed} checks including the 12/28 review");
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(KeyConfig))]
 internal partial class TrainingJsonContext : System.Text.Json.Serialization.JsonSerializerContext { }

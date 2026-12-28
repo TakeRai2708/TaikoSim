@@ -51,20 +51,21 @@ namespace TakeTaikoSimulator.Scenes
         private int lastFilled;
         private bool wasClear;
         private static Texture2D cellMask;       // 赤いマスの形だけを白くしたもの（オレンジを重ねるのに使う。全部の演奏で1枚）
-        private static uint cellMaskSource;
+        // 元の絵の番号と、スキンの読み直し回数。番号は、読み直すと別の絵に使い回されるので、番号だけでは前のスキンの絵が残る（12/28）
+        private static (uint Id, int Generation) cellMaskSource;
         // 目盛り（Gauge_Base の 7〜9段目）の半透明のふちを捨てた絵。全部の演奏で1枚
         //   12/3 たけらい「魂ゲージのマス目の境目がおかしい」：TaikøNauts のスクショでは仕切りがくっきり6px で、
         //   右どなりの列は元の色のまま。こちらは目盛りの画像の右はしの半透明の列（α125）まで重ねていて、
         //   仕切りの右に薄い影が1列できていた。α128 以上を不透明、それ未満を透明にして描く。
         private static Texture2D crispMarks;
-        private static uint crispMarksSource;
+        private static (uint Id, int Generation) crispMarksSource;
         private const int MarkRowTop = 6 * 84;
         // 光るマス（Gauge_Light）を1マスずつ切り出した絵。全部の演奏で共有
         //   12/3：Gauge_Light は赤いマスの右どなりに水色（2P）のマスが並んだ1枚の絵。そのまま描くと、なめらかな補間で
         //   マスの右はしの1列に水色が最大4割まざり（ゲーム内スクショで (107,91,76)）、黄色のときは緑っぽく見えていた。
         //   1マスずつ別の絵にして、はしは同じマスの色だけを使う（TaikøNauts のスクショと同じくっきりした仕切り）
         private static readonly Dictionary<(int X, int Y, int W, int H), Texture2D> lightCells = new();
-        private static uint lightCellsSource;
+        private static (uint Id, int Generation) lightCellsSource;
         private float scoreBounceElapsed = ScoreBounceSeconds;
         private long shownScore = -1;
         private string scoreText = "0", courseText = "";
@@ -617,10 +618,10 @@ namespace TakeTaikoSimulator.Scenes
         //   明るい本体ほどこく、暗い区切りはうすくする（ゲーセンでも区切りはほとんど光らなかった）
         private static Texture2D? PrepareCellMask(Texture2D light)
         {
-            if (cellMaskSource == light.Id) return cellMask.Id != 0 ? cellMask : null;
+            if (cellMaskSource == (light.Id, SkinManager.Generation)) return cellMask.Id != 0 ? cellMask : null;
             if (cellMask.Id != 0) Raylib.UnloadTexture(cellMask);
             cellMask = default;
-            cellMaskSource = light.Id;
+            cellMaskSource = (light.Id, SkinManager.Generation);
             if (light.Width < 21 || light.Height < 66) return null;
             Image image = Raylib.LoadImageFromTexture(light);
             Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8A8);
@@ -640,10 +641,10 @@ namespace TakeTaikoSimulator.Scenes
         // 目盛りの3段（Gauge_Base の y504〜755）を切り出し、αを0か255にそろえる（色は元のまま）
         private static Texture2D? PrepareCrispMarks(Texture2D frame)
         {
-            if (crispMarksSource == frame.Id) return crispMarks.Id != 0 ? crispMarks : null;
+            if (crispMarksSource == (frame.Id, SkinManager.Generation)) return crispMarks.Id != 0 ? crispMarks : null;
             if (crispMarks.Id != 0) Raylib.UnloadTexture(crispMarks);
             crispMarks = default;
-            crispMarksSource = frame.Id;
+            crispMarksSource = (frame.Id, SkinManager.Generation);
             if (frame.Height < MarkRowTop + 3 * 84) return null;
             Image image = Raylib.LoadImageFromTexture(frame);
             Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8A8);
@@ -665,11 +666,11 @@ namespace TakeTaikoSimulator.Scenes
         private static void DrawLightCell(Texture2D light, Rectangle source, float x, float y, Color tint,
             float? width = null, float? height = null)
         {
-            if (lightCellsSource != light.Id)
+            if (lightCellsSource != (light.Id, SkinManager.Generation))
             {
                 foreach (Texture2D old in lightCells.Values) Raylib.UnloadTexture(old);
                 lightCells.Clear();
-                lightCellsSource = light.Id;
+                lightCellsSource = (light.Id, SkinManager.Generation);
             }
             var key = ((int)source.X, (int)source.Y, (int)source.Width, (int)source.Height);
             if (!lightCells.TryGetValue(key, out Texture2D cell))

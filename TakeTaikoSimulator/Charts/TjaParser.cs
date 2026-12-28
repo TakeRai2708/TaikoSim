@@ -275,6 +275,7 @@ namespace TakeTaikoSimulator.Charts
                 if (line.Length == 0) continue;
 
                 // 命令(#BPMCHANGE など)
+                if (line == "#") continue;   // 命令の名前が無い行。1文字なので、音符の数に数えて小節の割り方がずれていた
                 if (line.StartsWith('#'))
                 {
                     items.Add(line);

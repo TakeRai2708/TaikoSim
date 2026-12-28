@@ -1400,8 +1400,13 @@ namespace TakeTaikoSimulator.Overlays
                 Rectangle measure = new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 44);
                 if (Gui.Button(measure, "タイミングを測定（叩いて音オフセットを設定）"))
                 {
+                    // 閉じると未適用の変更が消えるので、先に適用してもらう（管理画面から選曲へ行くときと同じ）
+                    if (HasPendingChanges) ShowMessage("設定に未適用の変更があります。適用してからお試しください", ErrorColor);
+                    else
+                    {
                     Close();
                     SceneManager.Simple(new TimingCalibrationScene());
+                    }
                 }
                 cursorY += 56;
             }

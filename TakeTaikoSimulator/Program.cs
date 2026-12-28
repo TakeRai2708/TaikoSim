@@ -67,26 +67,35 @@ namespace TakeTaikoSimulator
             public override void Write(char value)
             {
                 first.Write(value);
-                second.Write(value);
+                ToFile(() => second.Write(value));
+            }
+
+            // ログを書けない（ディスクがいっぱい・ログの場所が外れた）だけで、ゲームを落とさない
+            private bool broken;
+            private void ToFile(Action write)
+            {
+                if (broken) return;
+                try { write(); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { broken = true; }
             }
 
             public override void Write(string? value)
             {
                 first.Write(value);
-                second.Write(value);
+                ToFile(() => second.Write(value));
             }
 
             public override void WriteLine(string? value)
             {
                 first.WriteLine(value);
-                second.WriteLine(value);
+                ToFile(() => second.WriteLine(value));
                 Diagnostics.DebugLog.ConsoleLine(value); // デバッグ記録の events.csv にも「ログ」として残す
             }
 
             public override void Flush()
             {
                 first.Flush();
-                second.Flush();
+                ToFile(second.Flush);
             }
         }
     }

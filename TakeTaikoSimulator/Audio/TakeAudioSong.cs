@@ -88,7 +88,7 @@ namespace TakeTaikoSimulator.Audio
         // 特訓・演奏速度用。再生周波数を変えるので、速度と一緒に音程も変わる（BASS のときと同じ）
         public bool SetPlaybackRate(double value)
         {
-            value = Math.Clamp(value, 0.5, 1.0);
+            value = Math.Clamp(value, Song.MinRate, Song.MaxRate);
             if (originalFrequency <= 0) return false;
             if (!Bass.ChannelSetAttribute(source, ChannelAttribute.Frequency, originalFrequency * value)) return false;
             playbackRate = value;

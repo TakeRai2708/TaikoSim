@@ -155,7 +155,7 @@ internal sealed class RoomHostService(RoomCore core, IPacketChannel channel, boo
     public bool Pump()
     {
         bool any = false;
-        while (channel.TryReceive(out string peer, out byte[] packet))
+        while (!stopped && channel.TryReceive(out string peer, out byte[] packet))
         {
             any = true;
             try { Receive(peer, packet); }
@@ -284,7 +284,7 @@ internal sealed class PacketRoomTransport : IRoomTransport
                 if (waiting.TryRemove(id, out var done))
                 {
                     try { done.Done.TrySetResult(PacketFraming.DecodeReply(message)); }
-                    catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { done.Done.TrySetException(e); }
+                    catch (Exception e) { done.Done.TrySetException(e); }   // ここで外へ出すと、受け取りの処理ごと止まる
                 }
             }
         }
@@ -410,8 +410,15 @@ internal sealed class PacketRoomConnector(IPacketChannel channel, IRoomBoard? bo
     RoomHostService? hosting;
     PacketRoomTransport? joined;
 
+    // 解散したばかりのルームの受付（12/28）。解散してすぐ止めると、参加者は「ルームがない」の答えをもらえず、
+    //   だれもいないルームに残ったままになっていた。少しの間だけ答え続ける。
+    //   同じ channel を使う次のルーム（別の画面で作り直した connector も）が始まるときは、すぐ止める
+    const int FarewellMs = 15000;
+    static readonly ConcurrentDictionary<IPacketChannel, RoomHostService> farewells = new();
+
     void StopAll()
     {
+        if (farewells.TryRemove(channel, out var last)) last.Stop();
         board?.Host(null);
         hosting?.Stop();
         hosting = null;
@@ -445,5 +452,17 @@ internal sealed class PacketRoomConnector(IPacketChannel channel, IRoomBoard? bo
 
     public string Share(string code) => $"{channel.Self}.{code}";
 
-    public void Closed(RoomClient client) => StopAll();
+    public void Closed(RoomClient client)
+    {
+        RoomHostService? ended = hosting;
+        hosting = null;
+        StopAll();
+        if (ended == null) return;
+        farewells[channel] = ended;
+        _ = Task.Delay(FarewellMs).ContinueWith(_ =>
+        {
+            ended.Stop();
+            farewells.TryRemove(new KeyValuePair<IPacketChannel, RoomHostService>(channel, ended));
+        });
+    }
 }

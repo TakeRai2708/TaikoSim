@@ -520,6 +520,8 @@ namespace TakeTaikoSimulator.Scenes
                     anime.Preload();
                     danBackground.Add(anime);
                 }
+                // 段位の背景が無いスキンは、ふつうの演奏の背景（12/28：選び直していなくて、前に遊んだ曲の背景か、何も無い画面になっていた）
+                if (danBackground.Count == 0) PlayBackground.Randomize();
             }
             if (dan != null && danShutter != null)
             {
@@ -796,7 +798,8 @@ namespace TakeTaikoSimulator.Scenes
             // 判定枠の炎・光・コンボなどは小節移動で巻き戻さない。
             if (!preserveTrainingVisuals) effects.Reset();
             if (combo > 0 && !preserveTrainingVisuals) effects.SetCombo(combo, carryOver: true);   // 段位：前の曲から続くコンボ
-            if (!keepBackground) background.Reset();
+            // 特訓は何度も再生し直すので、背景は続きから（12/28：そのたびに最初の絵へ飛んでいた）
+            if (!keepBackground && !isTraining) background.Reset();
             ResetAutoPlay();
 
             // 演奏の終わり・スコアランクも最初から
@@ -899,7 +902,7 @@ namespace TakeTaikoSimulator.Scenes
             if (course != null) effects.SetGoGo(goGoNow);
             puchiGoGo = goGoNow;
             UpdateChara(dt, goGoNow);
-            background.Update(dt, stats.IsClear, stats.IsMax, DancerGaugePercent(), 240.0 / Math.Max(1.0, GetCurrentBpm(chart, course)));
+            background.Update(dt, stats.IsClear, stats.IsMax, DancerGaugePercent(), 240.0 / Math.Max(1.0, AmbienceBpm()));
         }
 
         // ダンサーが出てくる「ゲージの％」は、魂ゲージ全体ではなく、クリア(ノルマ)までの何％か
@@ -926,8 +929,11 @@ namespace TakeTaikoSimulator.Scenes
             }
             charaBalloon = hitting;
             chara.SetState(goGoNow, stats.IsClear, stats.IsMax, hitting >= 0);
-            chara.Update(dt, GetCurrentBpm(chart, course));
+            chara.Update(dt, AmbienceBpm());
         }
+
+        // どんちゃん・踊り子の速さ：曲を遅くしているとき（特訓・演奏速度）は、曲と一緒に遅くする
+        private double AmbienceBpm() => chart == null || course == null ? 120 : GetCurrentBpm(chart, course) * PlaybackRate;
 
         // ===== 演奏の終わり =====
 

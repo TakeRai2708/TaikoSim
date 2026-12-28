@@ -81,6 +81,23 @@ try
     undo = Library.Undo(trash);
     Check(undo.Problems.Count == 0 && Tree(used) + Tree(old) == before, $"ごみ箱から元に戻すと、全部のファイルが前と同じ {string.Join(" / ", undo.Problems)}");
 
+    // 12/28：一部だけ戻せなかったとき、残りをもう一度戻せる
+    before = Tree(used) + Tree(old);
+    l = Library.Scan(true, used, old);
+    trash = l.Trash(new[] { "同じ曲", "譜面ちがい" }.Select(n => Find(l, n)).ToList(), null);
+    string blocked = trash.Trashed[0];
+    Directory.CreateDirectory(blocked);
+    undo = Library.Undo(trash);
+    Check(undo.Problems.Count == 1 && undo.Count == 1 && undo.Left?.Trashed.SequenceEqual([blocked]) == true, $"一部だけ戻せなかったら、その分を覚えておく：{string.Join(" / ", undo.Problems)}");
+    Directory.Delete(blocked);
+    undo = Library.Undo(undo.Left!);
+    Check(undo.Problems.Count == 0 && undo.Left == null && Tree(used) + Tree(old) == before, "もう一度戻すと、全部のファイルが前と同じ");
+
+    // 別のドライブへの移動が途中で終わって残ったものは、一覧に出さない
+    Song(used, "01 アニメ/とちゅう" + Library.MovingSuffix, "とちゅう", "お");
+    Check(Library.Scan(true, used, old).Items.All(i => i.Name != "とちゅう"), "コピーの途中のものは一覧に出さない");
+    Directory.Delete(Path.Combine(used, "01 アニメ", "とちゅう" + Library.MovingSuffix), true);
+
     // スキン
     string skins = Path.Combine(top, "スキン"), oldSkins = Path.Combine(top, "TakeTaiko", "Skins");
     void Skin(string root, string name, string image = "え") { Put(root, name + "/SkinConfig.json", "{}"); Put(root, name + "/Image/04.EnsoGame/Notes/JudgementFrame.png", image); Put(root, name + "/Sound/a.ogg", "お"); }
@@ -94,6 +111,11 @@ try
     Check(kept.Count == 0 && kept.Problems[0].Contains("現在使用"), "使っているスキンは消さない");
     Check(s.Move([Find(s, "ないスキン")]).Count == 1 && Has(skins, "ないスキン/Sound/a.ogg"), "スキンの移動");
 
+    Library.Done skinMove = new(); skinMove.Moved.Add((Path.Combine(oldSkins, "ないスキン"), Path.Combine(skins, "ないスキン")));
+    undo = Library.Undo(skinMove, Path.Combine(skins, "ないスキン"));
+    Check(undo.Problems.Count == 1 && Has(skins, "ないスキン/Sound/a.ogg"), $"移動したスキンを使っている間は、元に戻さない：{string.Join(" / ", undo.Problems)}");
+    Check(Library.Undo(undo.Left!).Problems.Count == 0 && Has(oldSkins, "ないスキン/Sound/a.ogg"), "別のスキンに変えたら、元に戻せる");
+
     // 同じ場所・入れ子
     Library one = Library.Scan(true, used, used);
     Check(one.SameRoot && one.OldCount == 0 && one.Items.All(i => i.State is ItemState.Used or ItemState.Broken), "場所を選んでいないとき");
@@ -102,6 +124,14 @@ try
 
     // Windows のごみ箱の記録の読み方
     byte[] Record(string path) => [.. BitConverter.GetBytes(2L), .. BitConverter.GetBytes(5L), .. BitConverter.GetBytes(99L), .. BitConverter.GetBytes(path.Length + 1), .. Encoding.Unicode.GetBytes(path + "\0")];
+    string bin = Path.Combine(top, "bin", "S-1");
+    Directory.CreateDirectory(Path.Combine(bin, "$RAAA")); Directory.CreateDirectory(Path.Combine(bin, "$RBBB"));
+    byte[] older = Record(@"D:\太鼓\曲"), newer = Record(@"D:\太鼓\曲"); BitConverter.GetBytes(100L).CopyTo(newer, 16);
+    File.WriteAllBytes(Path.Combine(bin, "$IAAA"), newer); File.WriteAllBytes(Path.Combine(bin, "$IBBB"), older);
+    File.WriteAllBytes(Path.Combine(bin, "$ICCC"), Record(@"D:\太鼓\中身なし")); File.WriteAllBytes(Path.Combine(bin, "$IDDD"), [1, 2]);
+    Dictionary<string, (string Content, string Record, long Time)> index = new(StringComparer.OrdinalIgnoreCase);
+    RecycleBin.ReadBin(Path.Combine(top, "bin"), index);
+    Check(index.Count == 1 && index[@"d:\太鼓\曲"].Content.EndsWith("$RAAA"), "ごみ箱の一覧：同じ場所なら新しい方・中身が無いものは数えない");
     Check(RecycleBin.ReadRecord(Record(@"D:\太鼓\曲")) is (@"D:\太鼓\曲", 99), "ごみ箱の記録（$I）を読む");
 }
 finally { try { Directory.Delete(top, true); } catch (IOException) { } }

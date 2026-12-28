@@ -169,6 +169,7 @@ namespace TakeTaikoSimulator
             UI.UiTheme.Clear();   // パネル・トーストのグラデーションの絵
             Screen.Unload();
             AppWindow.CloseWindow();
+            Overlays.ManageOverlay.WaitForWork();   // 管理画面で動かしている途中のファイルがあれば、最後まで
 
             // 終了時に設定を保存
             ConfigManager.SaveAll();
@@ -318,7 +319,9 @@ namespace TakeTaikoSimulator
             Raylib.ClearBackground(Color.Black);
 
             // モード選択からの全画面設定では、後ろのモード画面を描かない
-            Gui.SetMouseInputEnabled(!IsSettingsOpen);
+            // 画面の切り替え中・曲の読み込みの幕が出るまでは、Update と同じくクリックも受けない
+            //   （難易度を決めた直後にもう一度クリックすると、決定がやり直しになっていた・12/28）
+            Gui.SetMouseInputEnabled(!IsSettingsOpen && !SceneManager.IsBlocking);
             long t = DebugLog.Begin();
             if (!settings.IsFullScreen)
             {

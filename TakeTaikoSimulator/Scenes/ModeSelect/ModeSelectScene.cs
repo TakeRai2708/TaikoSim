@@ -608,6 +608,8 @@ namespace TakeTaikoSimulator.Scenes
                         cursor = pos;
                         list.Collapse();
                         MenuSounds.Ka();
+                        MenuVoice.Stop();          // キーで動かしたとき（Move）と同じ。前の項目の案内が鳴り続けていた
+                        itemVoicePending = true;
                     }
                 }
             }

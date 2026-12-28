@@ -39,7 +39,11 @@ public sealed partial class DanResultScene
         if (!mateViews.TryGetValue(mate.No, out MateView? view))
             mateViews[mate.No] = view = new MateView { Dan = new DanPlay(dan.Course) };
         if (MatchOf(mate) is not { } now || ReferenceEquals(now, view.From)) return view;
+        // 報告は0.2秒ごとに届く。中身が同じなら作り直さない（12/28：毎回スタンプなどの絵を読み直していて、見ている間カクついた）
+        bool same = view.From is { } old && old.Done == now.Done && old.Dropped == now.Dropped && old.Stats == now.Stats
+            && old.Detail.ToString() == now.Detail.ToString();
         view.From = now;
+        if (same) return view;
         view.Dan = DanTeam.Unpack(dan.Course, now.Detail.Hits, now.Done);
         view.Result = now.Dropped ? DanResultType.None : (DanResultType)(now.Detail.Branch % 4);
         view.Style?.Unload();

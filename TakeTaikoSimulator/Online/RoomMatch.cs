@@ -103,7 +103,7 @@ internal sealed class RoomMatch : IOnlineMatch
                 Abort("ルームが解散されました（演奏はこのまま続けられます）");
                 return;
             }
-            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or InvalidDataException)
+            catch (Exception)   // こわれた答えなど、何が起きても通信のタスクを止めない（止まると、順位も結果も動かなくなる）
             {
                 if (Environment.TickCount64 - lastOk >= RetryMs)
                 {
@@ -124,7 +124,7 @@ internal sealed class RoomMatch : IOnlineMatch
                     if (closed) return;
                     try { await client.Status(); }
                     catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized) { return; }
-                    catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { }
+                    catch (Exception) { }
                 }
                 return;
             }

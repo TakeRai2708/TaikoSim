@@ -438,6 +438,7 @@ namespace TakeTaikoSimulator.Charts
                 List<FileInfo> songs = new();
                 foreach (FileSystemInfo entry in folder.EnumerateFileSystemInfos())
                 {
+                    if (Manage.Library.IsMoving(entry.Name)) continue;   // 管理画面で、別のドライブへコピーしている途中のもの
                     if (entry is DirectoryInfo child) folders.Add(child);
                     else if (entry is FileInfo file)
                     {

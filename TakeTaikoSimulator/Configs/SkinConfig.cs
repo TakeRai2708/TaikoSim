@@ -31,7 +31,7 @@
             {
                 // スキンっぽいフォルダだけ(SkinConfig.json か Image フォルダがあるもの)
                 return Directory.GetDirectories(folder)
-                    .Where(IsSkinFolder)
+                    .Where(path => !Manage.Library.IsMoving(path) && IsSkinFolder(path))   // コピーの途中のものは出さない
                     .Select(path => Path.GetFileName(path))
                     .OrderBy(name => name)
                     .ToList();
