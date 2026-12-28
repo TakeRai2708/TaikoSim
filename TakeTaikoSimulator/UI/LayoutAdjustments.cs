@@ -112,6 +112,8 @@ public static class LayoutAdjustments
         public const float PairPuchiLeft = 0.61f, PairPuchiSize = 0.59f; // どれだけ左か・1コマの大きさ（どちらも、どんちゃんの高さとの比）
         public const float CharacterMaxScale = 1f;               // これより大きくはしない（小さいキャラをぼやけさせない）
         public static readonly Vector2 PlatePosition = new(1385, 710); // プレビューのネームプレート
+        public const float PlateTextScale = 1.4f; // そのタブでの、見本のネームプレートの倍率
+        public static readonly Rectangle PlateTextPanel = new(850, 330, 400, 490); // 称号の字の大きさと場所を変える板（ネームプレートのタブ）
     }
 
     // ── 5. 画面下の「フリープレイ」 ──

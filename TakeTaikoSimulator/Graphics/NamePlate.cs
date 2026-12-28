@@ -12,7 +12,8 @@ public static class NamePlate
 {
     public const string Root = "Image/99.Common/NamePlate/";
     // TitleRight：称号の字を置いてよい右はし（右にキャラなどの絵が立っている名札では、その手前）
-    private sealed record Art(Aup2? Anime, string? Base, float X, float Y, float TitleRight);
+    // Text：スキンが決めた称号の字の大きさと場所（PlateConfig.json の titleSize・titleX・titleY・titleWidth。無ければ null）
+    private sealed record Art(Aup2? Anime, string? Base, float X, float Y, float TitleRight, PlateText? Text);
     private static readonly Dictionary<string, Art> art = new();
 
     // NamePlate_Base.png の左上 338×80 から、黒いふち（暗いところ）だけを取り出した絵（スキンが変わったら作り直す）
@@ -58,6 +59,7 @@ public static class NamePlate
         string? folder = SkinManager.CurrentPath == null ? null : Path.Combine(SkinManager.CurrentPath, rel);
         float x = 0, y = 0;
         Aup2? anime = null;
+        PlateText? text = null;
         if (!SkinManager.SystemSkin && folder != null)
         {
             try
@@ -69,6 +71,11 @@ public static class NamePlate
                     if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("配置設定がオブジェクトではありません");
                     if (doc.RootElement.TryGetProperty("adjustX", out var dx) && dx.ValueKind == JsonValueKind.Number && dx.TryGetSingle(out float vx) && float.IsFinite(vx)) x = vx;
                     if (doc.RootElement.TryGetProperty("adjustY", out var dy) && dy.ValueKind == JsonValueKind.Number && dy.TryGetSingle(out float vy) && float.IsFinite(vy)) y = vy;
+                    // 称号の字（TakeTaiko だけの項目。1つでもあれば使い、書いていない項目は自動）
+                    float? Number(string name) => doc.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetSingle(out float number) ? number : null;
+                    float? size = Number("titleSize"), tx = Number("titleX"), ty = Number("titleY"), width = Number("titleWidth");
+                    if (size != null || tx != null || ty != null || width != null)
+                        text = new() { Size = size ?? 0, X = tx ?? 0, Y = ty ?? float.NaN, Width = width ?? 0 };
                 }
                 anime = Aup2.Load(Path.Combine(folder, "Anime.aup2"));
                 anime?.Preload();
@@ -82,7 +89,18 @@ public static class NamePlate
         float? figure = anime != null ? anime.FigureLeft(new(x, y), 169, 0, 12)
             : image != null && folder != null ? FigureLeft(Path.Combine(folder, "Base.png"), x, y) : null;
         if (figure is float left) right = Math.Clamp(left - Layout.TitleFigureGap, Layout.TitleText.X + 120, right);
-        return art[id] = new(anime, image, x, y, right);
+        return art[id] = new(anime, image, x, y, right, text);
+    }
+
+    // 称号の字の大きさと場所：着せ替えで変えた値 → スキンが決めた値 → 自動（右の絵の手前まで）
+    public static PlateText TitleText(string id)
+    {
+        Art image = Prepare(id);
+        Rectangle area = Layout.TitleText;
+        float width = image.TitleRight - area.X;
+        var auto = new PlateText { Size = Layout.TitleTextSize, X = area.X + width / 2, Y = area.Y + area.Height / 2, Width = width };
+        if (SkinManager.SystemSkin) return auto;
+        return (PlateTextStore.Get(SkinManager.CurrentName, id) ?? image.Text)?.Fixed(auto) ?? auto;
     }
 
     // 名札の上に頭が出ている絵（キャラ・帽子・25 など）の左はし。無ければ null
@@ -148,7 +166,8 @@ public static class NamePlate
         try { data = preview ?? PlayerDataStore.NamePlate(slot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { data = new() { Name = $"プレイヤー{slot}" }; }
-        Art image = Prepare(ResolveId(data.NamePlateId, side));
+        string id = ResolveId(data.NamePlateId, side);
+        Art image = Prepare(id);
         Color white = Raylib.ColorAlpha(Color.White, alpha);
         Rlgl.PushMatrix(); Rlgl.Translatef(x, y, 0); Rlgl.Scalef(scale, scale, 1);
         try
@@ -189,8 +208,16 @@ public static class NamePlate
             }
             // 称号は白い縁なしの黒い字（11/27 たけらい「称号の文字の白縁いらない。黒文字でいい」）
             Rectangle titleArea = Layout.TitleText;
-            if (SkinManager.GetTexture(Root + "NamePlate_Base.png") != null) titleArea.Width = image.TitleRight - titleArea.X;
-            Text(data.Title, titleArea, Layout.TitleTextSize, Raylib.ColorAlpha(Color.Black, alpha), Raylib.ColorAlpha(Color.White, alpha), outlined: false);
+            float titleSize = Layout.TitleTextSize;
+            if (SkinManager.GetTexture(Root + "NamePlate_Base.png") != null)
+            {
+                PlateText text = TitleText(id);
+                // 高さは Layout.TitleText のまま、字のまん中を合わせる（大きくした字は、その分だけ高さも広げる）
+                float height = Math.Max(titleArea.Height, text.Size + 2);
+                titleArea = new(text.X - text.Width / 2, text.Y - height / 2, text.Width, height);
+                titleSize = text.Size;
+            }
+            Text(data.Title, titleArea, titleSize, Raylib.ColorAlpha(Color.Black, alpha), Raylib.ColorAlpha(Color.White, alpha), outlined: false);
             bool rank = data.Rank.Length > 0;
             if (rank)
             {
