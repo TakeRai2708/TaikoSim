@@ -308,7 +308,7 @@ namespace TakeTaikoSimulator.Scenes
                 PlayerDataStore.NamePlate(slot);
                 SongHistory.SelectProfile(slot);
                 LocalSession.Reset();
-                LocalSession.Join(game.LastSide, game.LastKeySet, slot);
+                LocalSession.Join(game.LastSide, ConfigManager.Key.UsableKeySet(game.LastKeySet), slot);
                 SongSelectScene.ResetForProfile();
                 if (!DanList.IsScanned && !DanList.IsScanning) DanList.StartScan();
                 return new SongSelectScene(fromMode: true);

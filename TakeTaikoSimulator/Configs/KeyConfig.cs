@@ -100,6 +100,19 @@ namespace TakeTaikoSimulator.Configs
             _ => part.ToString(),
         };
 
+        // キーの組（0 = 1P、1 = 2P）に、ドンとカッのキーが1つずつは入っているか
+        public bool HasKeySet(int keySet)
+        {
+            bool Has(DrumPart part) => DrumKeys.TryGetValue((DrumPart)((int)part + keySet * 4), out List<KeyboardKey>? keys)
+                && keys.Any(key => key != KeyboardKey.Null);
+            return (Has(DrumPart.LeftDon) || Has(DrumPart.RightDon)) && (Has(DrumPart.LeftKa) || Has(DrumPart.RightKa));
+        }
+
+        // 1人で使うキーの組。頼まれた組が空なら、もう片方を使う（12/28：エントリーの下の板をクリックすると、
+        //   最初は空の 2P のキーを待つことになって、演奏まで太鼓のキーが全部効かなかった）
+        //   どちらも空（初めての起動）なら 1P。このあとの「はじめの設定」で入れるのが 1P のキーなので
+        public int UsableKeySet(int keySet) => HasKeySet(keySet) ? keySet : HasKeySet(1 - keySet) ? 1 - keySet : 0;
+
         // ドン(面)かどうか。false ならカッ(縁)
         public static bool IsDon(DrumPart part) => part == DrumPart.LeftDon || part == DrumPart.RightDon || part == DrumPart.P2LeftDon || part == DrumPart.P2RightDon;
 

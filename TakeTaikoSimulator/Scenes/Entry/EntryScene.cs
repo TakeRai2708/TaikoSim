@@ -492,8 +492,8 @@ public sealed class EntryScene : Scene
             ink = FontManager.MeasureSkinMainInk(message, size);
             FontManager.DrawSkinMainOutlined(message, area.X + (area.Width - ink.Width) / 2 - ink.X,
                 area.Y + (area.Height - ink.Height) / 2 - ink.Y, size, Fade(Color.White, fade), Fade(Color.Black, fade), Layout.StartMessageOutline);
-            // マウス：上の板 = 1Pのキーの組、下の板 = 2Pのキーの組で始める
-            if (interactive && Gui.Clicked(row)) { OpenData(i); interactive = false; }
+            // マウス：上の板 = 1Pのキーの組、下の板 = 2Pのキーの組で始める（2Pのキーが空なら 1P のキー）
+            if (interactive && Gui.Clicked(row)) { OpenData(ConfigManager.Key.UsableKeySet(i)); interactive = false; }
         }
     }
 
