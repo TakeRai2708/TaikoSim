@@ -47,13 +47,61 @@ public static class SongRecordPanel
         return cleanBestPanel;
     }
 
+    private static Texture2D? cleanSummaryPanel;
+    private static int cleanSummaryGeneration = -1;
+
+    // 集計パネルの絵（340×200 が5段）で、2段目から下の、上の影がずれている所を直した絵
+    //   12/28 たけらい「よく見たら上に薄い黒線ある」：A-Style の絵は、上の影（5行）のうち1〜2行だけが 2px 上にあり、
+    //   間が透明なので、線に見えていた。正しくなめらかな1段目の影を、ほかの段へ写す。ずれていない絵は、そのまま使う
+    private static unsafe Texture2D? CleanSummaryPanel()
+    {
+        if (cleanSummaryGeneration == SkinManager.Generation) return cleanSummaryPanel;
+        cleanSummaryGeneration = SkinManager.Generation;
+        if (cleanSummaryPanel is Texture2D old) Raylib.UnloadTexture(old);
+        cleanSummaryPanel = null;
+        const int w = 340, h = 200, rows = 5, shadow = 5, x = w / 2;
+        if (SkinManager.GetTexture(Folder + "ScorePanel.png") is not Texture2D tex || tex.Width != w || tex.Height != h * rows) return null;
+        Image img = Raylib.LoadImageFromTexture(tex);
+        Raylib.ImageFormat(ref img, PixelFormat.UncompressedR8G8B8A8);
+        byte* px = (byte*)img.Data;
+        // 影は、上から下へだんだん濃くなる。途中で薄くなっていたら、行がずれている
+        bool Smooth(int row)
+        {
+            for (int y = 1; y <= shadow; y++)
+                if (px[((row * h + y) * w + x) * 4 + 3] < px[((row * h + y - 1) * w + x) * 4 + 3]) return false;
+            return true;
+        }
+        bool changed = false;
+        if (Smooth(0))
+            for (int row = 1; row < rows; row++)
+            {
+                if (Smooth(row)) continue;
+                Buffer.MemoryCopy(px, px + (long)row * h * w * 4, shadow * w * 4, shadow * w * 4);
+                changed = true;
+            }
+        if (changed)
+        {
+            Texture2D made = Raylib.LoadTextureFromImage(img);
+            if (made.Id != 0)
+            {
+                Raylib.SetTextureFilter(made, TextureFilter.Bilinear);
+                Raylib.SetTextureWrap(made, TextureWrap.Clamp);
+                cleanSummaryPanel = made;
+            }
+        }
+        Raylib.UnloadImage(img);
+        return cleanSummaryPanel;
+    }
+
     public static void DrawSummary(RecordGroup group, float alpha, SongRecordSummary? records = null, int? profile = null, int side = 0)
     {
         using var placement = SidePlacement(side, Layout.SummaryOffset);
         SongRecordSummary totals = records ?? SongHistory.GetSummary(group, profile);
         int row = (int)group;
         Rectangle panel = new(16, 306, 340, 200);
-        if (!MenuSkin.Cell(Folder + "ScorePanel.png", row, 1, 5, panel, MenuSkin.White(alpha)))
+        if (CleanSummaryPanel() is Texture2D clean)
+            Raylib.DrawTexturePro(clean, new Rectangle(0, row * 200, 340, 200), panel, Vector2.Zero, 0f, MenuSkin.White(alpha));
+        else if (!MenuSkin.Cell(Folder + "ScorePanel.png", row, 1, 5, panel, MenuSkin.White(alpha)))
         {
             Background(panel, alpha);
             Label(row == 4 ? "おに・裏おに" : Chart.GetCourseName((CourseType)group), new(30, 320, 180, 34), 24, Color.White, alpha);

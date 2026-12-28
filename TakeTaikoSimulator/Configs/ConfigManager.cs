@@ -90,6 +90,18 @@ namespace TakeTaikoSimulator.Configs
                 Game.AudioOffsetRelativeMigrated = true;
             }
 
+            // 12/28：土台を −12／0 から −14／+1 に変えたので、自分で合わせてあった値を一度だけ直す（GameConfig.OffsetBase1228Migrated）
+            if (!Game.OffsetBase1228Migrated)
+            {
+                static int NewAudio(int value) => GameConfig.FromOldBase(value, -12, GameConfig.BaseAudioOffsetMs);
+                static int NewChart(int value) => GameConfig.FromOldBase(value, 0, GameConfig.BaseChartOffsetMs);
+                Console.WriteLine($"[Config] オフセットの基準値を変えました（音 -12 → {GameConfig.BaseAudioOffsetMs}、譜面 0 → {GameConfig.BaseChartOffsetMs}）：設定は 音 {Game.AudioOffsetMs} → {NewAudio(Game.AudioOffsetMs)}、譜面 {Game.ChartOffsetMs} → {NewChart(Game.ChartOffsetMs)}");
+                Game.AudioOffsetMs = NewAudio(Game.AudioOffsetMs);
+                Game.ChartOffsetMs = NewChart(Game.ChartOffsetMs);
+                foreach (AudioPreset p in Presets.Audio) { p.AudioOffsetMs = NewAudio(p.AudioOffsetMs); p.ChartOffsetMs = NewChart(p.ChartOffsetMs); }
+                Game.OffsetBase1228Migrated = true;
+            }
+
             // 12/25：ミニ太鼓の光の重なりを、一度だけ「カッが上」にする（GameConfig.MiniTaikoOrderMigrated）
             if (!Game.MiniTaikoOrderMigrated)
             {

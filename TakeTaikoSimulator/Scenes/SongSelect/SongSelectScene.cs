@@ -891,7 +891,7 @@ namespace TakeTaikoSimulator.Scenes
             else if (wheel < 0) move++;
             bool breakGesture = wheel != 0 || (up && down) || (!freshUp && !freshDown && (up || down));
             if (breakGesture) skipGesture.Reset();
-            // ロック中の入力は捨てる。ドン・Enterによる決定は下で受け付ける。
+            // スキップで板が流れている間（skipLock）の入力は捨てる。決定も受け付けない
             if (move != 0 && skipLock <= 0f)
             {
                 if (!breakGesture && (freshUp != freshDown))
@@ -914,13 +914,14 @@ namespace TakeTaikoSimulator.Scenes
                 else Move(move);
             }
 
-            if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter))
+            // 12/28 たけらい「スキップ中にどんの入力受け付けられてて押すとそれが選ばれる。されないようにして」
+            if (skipLock <= 0f && (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)))
                 Decide();
         }
 
         // スキップで進む数。「とじる」と見出しは数えない。
         private const int SkipCount = 7;
-        // スキップ後0.5秒は一覧の移動を止める。ドン・Enterの決定は使える。
+        // スキップ後0.5秒は、一覧の移動も決定（ドン・Enter・クリック）も止める。
         private const float SkipInterval = 0.5f;
         private float skipLock;
         private readonly SongSelectSkipGesture skipGesture = new();
@@ -1866,8 +1867,9 @@ namespace TakeTaikoSimulator.Scenes
                 }
                 else if (clickable && Gui.Clicked(selected && selectedArea is Rectangle open ? open : area))
                 {
-                    if (selected) Decide();
-                    else if (skipLock <= 0f)
+                    if (skipLock > 0f) { }   // スキップで流れている間は、押した板が思ったものと違うことがある
+                    else if (selected) Decide();
+                    else
                     {
                         skipGesture.Reset();
                         SetPos(pos);

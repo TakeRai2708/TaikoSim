@@ -82,8 +82,12 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // 踊り子の画像は動きながら半端な場所に描かれるので、ふちの黒いにじみが目立つ（Graphics/AlphaBleed.cs）
-        public static bool NeedsBleed(string fullPath) =>
-            fullPath.Replace('\\', '/').Contains("/Dancer/", StringComparison.OrdinalIgnoreCase);
+        //   名札の絵も、大きくしたり小さくしたりして描くので同じ（12/28。着せ替えの 1.4 倍で、絵のまわりに灰色の線が見えた）
+        public static bool NeedsBleed(string fullPath)
+        {
+            string path = fullPath.Replace('\\', '/');
+            return path.Contains("/Dancer/", StringComparison.OrdinalIgnoreCase) || path.Contains("/NamePlate/Plates/", StringComparison.OrdinalIgnoreCase);
+        }
 
         // aup2（AviUtl2 のプロジェクト）が使う画像の場所。読む側（PlayBackground.Aup2Clip）と同じく、
         //   作者の PC の場所は使わず、プロジェクトと同じフォルダの同じ名前の画像にする

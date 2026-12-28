@@ -133,6 +133,22 @@ try
         Check(ConfigManager.Sound.MasterVolume == 10, "音の設定が無いときは、初期値の音量で人の音量を上書きしない");
         PlayerSettings.Deactivate();
     }
+    // 12/28：オフセットの土台を −12／0 から −14／+1 に変えた。合わせてあった人の実際のずれは変えない
+    {
+        string gameFile = Path.Combine(folder, GameConfig.FileName);
+        (int, int, int, int) Offsets(string json)
+        {
+            File.WriteAllText(gameFile, json); ConfigManager.LoadAll();
+            GameConfig g = ConfigManager.Game;
+            return (g.AudioOffsetMs, g.ChartOffsetMs, g.EffectiveAudioOffsetMs, g.EffectiveChartOffsetMs);
+        }
+        const string old = "\"AudioOffsetRelativeMigrated\":true";
+        Check(Offsets("{" + old + ",\"AudioOffsetMs\":-2,\"ChartOffsetMs\":1}") == (0, 0, -14, 1), "リリース版の −2／+1 が、新しい土台の ±0 になる");
+        Check(Offsets("{" + old + ",\"AudioOffsetMs\":5,\"ChartOffsetMs\":-3}") == (7, -4, -7, -3), "合わせてあった人の、実際のずれは変わらない");
+        Check(Offsets("{" + old + "}") == (0, 0, -14, 1), "合わせていない人は、新しい土台になる");
+        Check(Offsets("{" + old + ",\"OffsetBase1228Migrated\":true,\"AudioOffsetMs\":-2,\"ChartOffsetMs\":1}") == (-2, 1, -16, 2), "直すのは一度だけ");
+        File.Delete(gameFile);
+    }
     File.WriteAllText(PlayerDataStore.NamePath(3), "{invalid");
     PlayerDataStore.Reload();
     bool rejected = false;

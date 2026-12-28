@@ -483,16 +483,22 @@ namespace TakeTaikoSimulator.Scenes
                 {
                     // 11/25 リザルト(0.7倍)だと虹が TaikøNauts より 1px 下に出て、上の黒い縁が 1px 太く見えた → リザルトだけ 1px(縮小前で 1.4px)上げる
                     float rainbowY = GaugeY + 6 - (result ? 1.4f : 0f);
+                    // 24枚が縦にすき間なく並んでいるので、縮めて描くと、となりのコマの黒いふちが上に薄い線で出ていた（12/28 たけらい「魂ゲージの上に黒線ある」）
+                    //   → 上下を半ドットずつ内側から切り取る（場所も同じだけ内側へ。絵はずれない）
+                    const float inset = 0.5f;
+                    float sourceY = frameIndex * frameHeight + inset;
+                    rainbowY += inset;
+                    frameHeight -= inset * 2;
                     if (stats.Norma == templateNorma)
-                        DrawPart(texture, new Rectangle(0, frameIndex * frameHeight, texture.Width, frameHeight),
+                        DrawPart(texture, new Rectangle(0, sourceY, texture.Width, frameHeight),
                             GaugeX + 6, rainbowY, tint: tint);
                     else
                     {
                         // ★11以上でも背景・目盛りと同じ場所に段差を置く。
                         float sourceStep = templateStep - 6, targetStep = stepX - 6;
-                        DrawPart(texture, new Rectangle(0, frameIndex * frameHeight, sourceStep, frameHeight),
+                        DrawPart(texture, new Rectangle(0, sourceY, sourceStep, frameHeight),
                             GaugeX + 6, rainbowY, targetStep, frameHeight, tint);
-                        DrawPart(texture, new Rectangle(sourceStep, frameIndex * frameHeight, texture.Width - sourceStep, frameHeight),
+                        DrawPart(texture, new Rectangle(sourceStep, sourceY, texture.Width - sourceStep, frameHeight),
                             GaugeX + 6 + targetStep, rainbowY, texture.Width - targetStep, frameHeight, tint);
                     }
                 }
