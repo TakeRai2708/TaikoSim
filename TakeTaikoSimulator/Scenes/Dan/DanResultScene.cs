@@ -202,6 +202,10 @@ namespace TakeTaikoSimulator.Scenes
             return default;
         }
 
+        // 設定で音量を動かしたら、鳴っている BGM にもすぐかける（12/28：この画面だけ変わらなかった）
+        public override void ApplyVolume() =>
+            bgm?.SetVolume((float)ConfigManager.Sound.GetFinalVolume(ConfigManager.Sound.BgmVolume));
+
         public override void OnBack() => Back();
         private void Back() => SceneManager.Simple(Online?.ReturnScene() ?? new DanSelectScene());
 

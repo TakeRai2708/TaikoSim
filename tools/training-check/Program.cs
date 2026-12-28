@@ -256,6 +256,75 @@ Console.WriteLine($"PASS: {passed} checks including eased scrolling and hold rep
     object file = history.GetMethod("Parse", hidden)!.Invoke(null, ["{\"AddedPlays\":null,\"addedPlays\":null}"])!;
     Check(file.GetType().GetProperty("AddedPlays")!.GetValue(file) != null, "addedPlays が null");
 }
+// 12/28 夜：全部のコードを読み直して、直した所
+{
+    var all = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+    var game = typeof(GameConfig).Assembly;
+    Type Of(string name) => game.GetType("TakeTaikoSimulator." + name, true)!;
+    // 設定で音量を変えたら、鳴っている BGM にもかける画面か（段位の2つだけ抜けていた）
+    foreach (string name in new[] { "DanSelectScene", "DanResultScene" })
+        Check(Of("Scenes." + name).GetMethod("ApplyVolume", all)!.DeclaringType!.Name == name, $"{name} の BGM も音量に合わせる");
+    // 手で書き換えて null になった設定でも、起動できる
+    var broken = new KeyConfig { DrumKeys = null!, SystemKeys = null! };
+    broken.Fix();
+    Check(broken.DrumKeys.Count == 8 && broken.SystemKeys[SystemAction.Settings] == KeyboardKey.F1, "キー設定が null でも初期値になる");
+    broken.DrumKeys[DrumPart.LeftDon] = [KeyboardKey.F];
+    var presets = new PresetConfig { Keys = [null!, new KeyPreset { Name = "のこす", DrumKeys = new() { [DrumPart.LeftDon] = null!, [DrumPart.RightDon] = [KeyboardKey.J] } }], Audio = null! };
+    presets.Fix(new GameConfig(), new SoundConfig(), broken);
+    Check(presets.Keys.Count == PresetConfig.Count && presets.Audio.Count == PresetConfig.Count && presets.Keys.All(p => p != null), "プリセットが null でも3つそろう");
+    Check(presets.Keys[0] is { Name: "のこす" } kept && kept.DrumKeys[DrumPart.RightDon].Single() == KeyboardKey.J, "読めたプリセットは残す");
+    // 曲のキャッシュに欠けた行があっても、ほかの曲は読める
+    var list = Of("Charts.SongList");
+    string cache = (string)list.GetProperty("CacheFile", all)!.GetValue(null)!;
+    byte[]? before = File.Exists(cache) ? File.ReadAllBytes(cache) : null;
+    try
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
+        int version = (int)list.GetField("CacheVersion", all)!.GetRawConstantValue()!;
+        File.WriteAllText(cache, "{\"Version\":" + version + """
+            ,"Songs":[null,{"Path":null},{"Path":"x/a.tja","Title":null},{"Path":"x/b.tja","Title":"b","Courses":null},{"Path":"x/c.tja","Title":"c","Courses":[null]},{"Path":"x/good.tja","Title":"good","Courses":[]}]}
+            """);
+        var rows = (System.Collections.IDictionary)list.GetMethod("LoadCache", all)!.Invoke(null, ["", 0])!;
+        Check(rows.Count == 1 && rows.Contains("x/good.tja"), "欠けた行だけ読み直す");
+    }
+    finally { if (before == null) File.Delete(cache); else File.WriteAllBytes(cache, before); }
+    // 演奏速度を遅くした演奏だけ、記録に残さない（たけらい「B」）
+    foreach (float speed in GameConfig.PlaySpeeds)
+    {
+        var play = new PlayScene("");
+        typeof(PlayScene).GetField("playSpeed", all)!.SetValue(play, (double)speed);
+        Check((bool)typeof(PlayScene).GetProperty("SlowPlay", all)!.GetValue(play)! == speed < 1f, $"演奏速度 {speed} の記録");
+    }
+    // 1回だけの動きが終わったら、次の動きは頭から始まる（長さがちがっても）
+    foreach (var (first, then) in new[] { (500, 1000), (1000, 300), (400, 400) })
+    {
+        var chara = new TakeTaikoSimulator.Graphics.MenuChara();
+        chara.PlayThen("a", first, "b", then);
+        for (double t = 0; t < first + 5; t += 10) chara.Update(0.01f);
+        double at = (double)typeof(TakeTaikoSimulator.Graphics.MenuChara).GetField("clock", all)!.GetValue(chara)!;
+        Check(at is >= 0 and < 0.02, $"動きのつなぎ目 {first} → {then}ms：{at * 1000:0}ms から始まった");
+    }
+    // デバッグ記録を始められなかったら、設定を一度 OFF にするまで、やり直さない
+    var run = Of("Diagnostics.LogPaths").GetField("runFolder", all)!;
+    object? oldRun = run.GetValue(null);
+    string place = Path.Combine(Path.GetTempPath(), $"debuglog-{Guid.NewGuid():N}");
+    File.WriteAllText(place, "");
+    try
+    {
+        run.SetValue(null, place);   // ファイルの中にフォルダは作れない
+        ConfigManager.Game.DebugLog = true;
+        TakeTaikoSimulator.Diagnostics.DebugLog.BeginFrame();
+        File.Delete(place);
+        TakeTaikoSimulator.Diagnostics.DebugLog.BeginFrame();
+        Check(!TakeTaikoSimulator.Diagnostics.DebugLog.Active && !Directory.Exists(place), "記録を始められなかったら、毎フレームやり直さない");
+        ConfigManager.Game.DebugLog = false; TakeTaikoSimulator.Diagnostics.DebugLog.BeginFrame();
+        ConfigManager.Game.DebugLog = true; TakeTaikoSimulator.Diagnostics.DebugLog.BeginFrame();
+        Check(TakeTaikoSimulator.Diagnostics.DebugLog.Active, "OFF → ON で、また始められる");
+        ConfigManager.Game.DebugLog = false; TakeTaikoSimulator.Diagnostics.DebugLog.BeginFrame();
+        Check(!TakeTaikoSimulator.Diagnostics.DebugLog.Active, "OFF で止まる");
+    }
+    finally { run.SetValue(null, oldRun); if (File.Exists(place)) File.Delete(place); if (Directory.Exists(place)) Directory.Delete(place, true); }
+}
 Console.WriteLine($"PASS: {passed} checks including the 12/28 review");
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(KeyConfig))]

@@ -303,6 +303,10 @@ namespace TakeTaikoSimulator.Configs
         // ===== おかしな値を直す(読み込み時に自動で呼ばれる) =====
         public void Fix()
         {
+            // 手で書き換えて空（null）になっていたら、初期値にする（そのままだと起動できない）
+            DrumKeys ??= DefaultDrumKeys();
+            SystemKeys ??= DefaultSystemKeys();
+
             // 使用済みのキー(Escは最初から使用済み扱い)
             var used = new HashSet<KeyboardKey> { BackKey };
 

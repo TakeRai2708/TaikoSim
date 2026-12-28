@@ -109,10 +109,10 @@ namespace TakeTaikoSimulator.Graphics
             clock += dt;
             if (next != null && clock >= loopSeconds)
             {
+                // 引くのは、終わったほうの長さ（次の長さを引くと、次の動きが途中から始まることがある。12/28）
+                clock -= loopSeconds;
                 anim = next;
                 loopSeconds = nextLoopSeconds;
-                clock -= loopSeconds;
-                if (clock < 0) clock = 0;
                 next = null;
             }
         }

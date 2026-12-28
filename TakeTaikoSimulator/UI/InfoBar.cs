@@ -21,6 +21,7 @@ namespace TakeTaikoSimulator.UI
         private const string Image = "Image/04.EnsoGame/Information_Bar.png";
         public const string NotSavedText = "特定の演奏オプションが使用されたため、今回のプレイは記録されません。";
         public const string AutoOnText = "オートプレイ中は、プレイが記録されません。";
+        public const string SlowText = "演奏速度が 1.0 より遅いときは、プレイが記録されません。";
 
         // 演奏画面・リザルトでの置き場所（絵の左上）と、出しておく秒
         public const float PlayX = 998f, PlayY = 119f;

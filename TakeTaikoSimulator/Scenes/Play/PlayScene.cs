@@ -192,6 +192,8 @@ namespace TakeTaikoSimulator.Scenes
         //   演奏速度：曲そのものの速さ。段位道場・2人プレイ・特訓モードでは 1.0 のまま
         //     （段位は試験、2人プレイは曲が1つ、特訓は自分の速度の切り替えがある）
         private double playSpeed = 1.0;
+        // ふつうより遅くした演奏は、記録に残さない（12/28 たけらい「B」。遅くすれば簡単に王冠が取れてしまうため）。速くした分は残す
+        private bool SlowPlay => playSpeed < 0.999;
         // 「今回のプレイは記録されません」の帯を出してからの秒（オートのとき。UI/InfoBar.cs）
         private float infoBarAge;
         private string genreName = "";   // 曲名の下の札に出すジャンル（UI/SongCounter.cs）
@@ -1027,7 +1029,7 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.Event("演奏", $"演奏が終わった：{chart?.Title}　{end.Result}　スコア {stats.Score}");
             PlayResultData data = new()
             {
-                AutoPlayed = autoPlay || SongHistory.IsGuest || IsOnline,   // ゲストも記録を残さない
+                AutoPlayed = autoPlay || SongHistory.IsGuest || IsOnline || SlowPlay,   // ゲストも記録を残さない
                 Baton = Baton != null,
                 Title = chart?.Title ?? "",
                 Course = course?.Type ?? CourseType.Oni,
@@ -1043,7 +1045,7 @@ namespace TakeTaikoSimulator.Scenes
                 Rivals = Match == null || online == null || Baton != null ? null : ResultRivals(),
             };
             // オンラインの演奏は記録しない（12/23 たけらい「オンラインは記録保存されないようにして」）
-            if (!autoPlay && !isTraining && course != null && !IsOnline)
+            if (!autoPlay && !isTraining && course != null && !IsOnline && !SlowPlay)
             {
                 SongClearType clear = end.Result switch
                 {
@@ -2160,7 +2162,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // オートのときは記録を残さないので、始まってからしばらく、右上に帯で知らせる（TaikøNauts と同じ場所・同じ文）
             //   ゲストのときも同じ（記録を残さない）。オンラインは、ルーム一覧に書いてあるので出さない（12/23）
-            if ((autoPlay || SongHistory.IsGuest) && !IsOnline && !isTraining && !localPlay)
+            if ((autoPlay || SongHistory.IsGuest || SlowPlay) && !IsOnline && !isTraining && !localPlay)
                 InfoBar.Draw(selfShift == 0 ? InfoBar.PlayX : 20, selfShift == 0 ? InfoBar.PlayY : 12, InfoBar.NotSavedText, InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));
 
             if (online != null)

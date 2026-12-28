@@ -1686,7 +1686,7 @@ namespace TakeTaikoSimulator.Overlays
 
             Rectangle bar = new Rectangle(ControlX, y + 6, BoxX - ControlX - 12, 30);
             Rectangle box = new Rectangle(BoxX, y + 3, RightEdge - BoxX, 36);
-            int result = Gui.Slider(id, bar, box, value, min, max, tenths);
+            int result = Gui.Slider(id, bar, box, value, min, max, tenths, new Rectangle(LabelX, y - 6, RightEdge - LabelX, RowHeight - 6));
 
             RowDivider(y);
             cursorY += RowHeight;
@@ -2178,8 +2178,8 @@ namespace TakeTaikoSimulator.Overlays
             else if (restartOpen) hint = "Esc：あとで";
             else if (waitingFastQuit != null || waitingTarget != null) hint = "キーを押すと登録　Esc：キャンセル";
             else if (Gui.IsEditing) hint = "数字を入力　Enter：決定　Esc：キャンセル";
-            else if (Gui.IsSliderFocused) hint = "←→：±1　Shift＋←→：±10　数字クリック：直接入力";
-            else hint = fullScreen ? "Esc：戻る　スライダーは←→でも調整できます" : "Esc：閉じる　スライダーは←→でも調整できます";
+            else if (Gui.IsSliderFocused) hint = "←→：±1　Shift＋←→：±10　数字をクリック：直接入力";
+            else hint = fullScreen ? "Esc：戻る　スライダーは、マウスを乗せて←→でも調整できます" : "Esc：閉じる　スライダーは、乗せて←→でも調整できます";
 
             Rectangle bar = new Rectangle(0, Screen.Height - HintHeight, CurrentWidth, HintHeight);
             UiTheme.FillBackgroundPart(BackArea, bar);

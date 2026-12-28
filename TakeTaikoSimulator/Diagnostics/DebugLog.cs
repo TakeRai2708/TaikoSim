@@ -358,6 +358,7 @@ namespace TakeTaikoSimulator.Diagnostics
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Active = false;
+                failed = true;   // 毎フレームやり直さない（設定を一度 OFF にすると、また試す）
                 // ここは Console に書くと自分に戻ってくるので、Debug にだけ出す
                 System.Diagnostics.Debug.WriteLine($"[DebugLog] 記録を始められませんでした: {ex.Message}");
             }
