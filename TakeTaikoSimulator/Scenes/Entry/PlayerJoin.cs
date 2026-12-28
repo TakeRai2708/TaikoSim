@@ -276,7 +276,7 @@ public sealed class PlayerJoin
         }
         try { PlayerDataStore.NamePlate(Slot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        { error = "名前の設定が読めません：" + ex.Message; return; }
+        { error = "名前の設定を読み込めませんでした：" + ex.Message; return; }
         try
         {
             // メニューを動かす人（最初に入った人）のデータだけ「今のデータ」にする。

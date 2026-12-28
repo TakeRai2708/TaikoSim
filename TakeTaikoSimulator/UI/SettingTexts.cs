@@ -10,19 +10,19 @@ namespace TakeTaikoSimulator.UI
     {
         // ===== 説明文 =====
 
-        public const string Window = "ウィンドウで表示します。ほかの作業をしながら遊びたい人向け。";
+        public const string Window = "ウィンドウで表示します。ほかの作業をしながら遊ぶ場合におすすめです。";
 
-        public const string UiTheme = "設定画面・初期設定・お知らせ（トースト）などの色です。ダークは黒っぽい落ち着いた色、さくらは明るいさくら色にこげ茶の字、くれないは深い紅にうすいピンクの字。ゲームの画面（選曲・演奏など）はスキンの絵なので変わりません。";
-        public const string Fullscreen = "モニターいっぱいの本物のフルスクリーンで表示します。画面合成（DWM）を通さないので、PCによっては遅れやカクつきが減ります。かわりに Alt＋Tab が少し遅くなります。";
-        public const string FullscreenNote = "※ 解像度はモニターのままです（切り替えません）";
+        public const string UiTheme = "設定画面・初期設定・通知などの配色を変更します。ダークは落ち着いた黒、さくらは明るい桜色、くれないは深い紅色です。選曲や演奏などの画面はスキンの画像を使用しているため、変わりません。";
+        public const string Fullscreen = "モニター全体にフルスクリーンで表示します。Windows の画面合成（DWM）を経由しないため、PC によっては遅延やカクつきが軽減されます。Alt＋Tab での切り替えには、少し時間がかかります。";
+        public const string FullscreenNote = "※ モニターの解像度は変更されません";
 
-        public const string WindowSystem = "窓・キー・マウスを動かす部品です。ふつうは raylib（初期値）。SDL3 は試験中で、垂直同期が画面にそろい、日本語の変換中の文字も見えます。起動できなかったときは、自動で raylib で起動します。変えたら再起動すると反映されます。";
-        public const string GraphicsBackend = "画面の描き方です。ふつうは OpenGL（初期値）を使ってください。DirectX 11 と Vulkan は ANGLE で変換して描きます。PC によってはキーが効かない・起動中に応答なしになることがあり、そのときは次の起動から自動で OpenGL にもどります。変えたら再起動すると反映されます。";
-        public const string VSync = "画面のちらつきを防ぎます。かわりに少し遅延が増えることがあります。";
+        public const string WindowSystem = "ウィンドウ表示と、キー・マウス入力の方式です。通常は raylib（初期値）を使用してください。SDL3 は試験中の機能で、垂直同期が画面の更新に合い、日本語の変換中の文字も表示されます。起動できなかった場合は、自動的に raylib で起動します。変更は再起動後に反映されます。";
+        public const string GraphicsBackend = "画面の描画方式です。通常は OpenGL（初期値）を使用してください。DirectX 11 と Vulkan は、ANGLE で変換して描画します。PC によっては、キーが反応しない、または起動中に応答しなくなることがあります。その場合は、次回の起動から自動的に OpenGL に戻ります。変更は再起動後に反映されます。";
+        public const string VSync = "画面のちらつきを防ぎます。遅延がわずかに増えることがあります。";
 
         public static readonly string TargetFps = OperatingSystem.IsMacOS()
-            ? "0 でおまかせ（モニターの速さに合わせて自動で決めます）。垂直同期オンのときは、モニターのリフレッシュレート（Hz）に合わせます。"
-            : "0 で無制限。垂直同期オンのときは、モニターのリフレッシュレート（Hz）に合わせます。";
+            ? "0 にすると自動で設定します（モニターの性能に合わせます）。垂直同期オンのときは、モニターのリフレッシュレート（Hz）に合わせます。"
+            : "0 にすると無制限になります。垂直同期オンのときは、モニターのリフレッシュレート（Hz）に合わせます。";
 
         // ===== 折り返して描く =====
 

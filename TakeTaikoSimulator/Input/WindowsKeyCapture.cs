@@ -66,7 +66,7 @@ namespace TakeTaikoSimulator.Input
             }
             if (!OperatingSystem.IsWindows())
             {
-                Status = "Windows以外のため利用不可";
+                Status = "Windows 以外のため利用できません";
                 return false;
             }
 

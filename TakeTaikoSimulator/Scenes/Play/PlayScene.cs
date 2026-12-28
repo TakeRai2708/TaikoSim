@@ -652,7 +652,7 @@ namespace TakeTaikoSimulator.Scenes
 
             if (string.IsNullOrWhiteSpace(chart.Wave))
             {
-                audioMessage = "WAVE: が書かれていないので、音なしで流します";
+                audioMessage = "譜面に音源の指定（WAVE:）がないため、曲なしで演奏します";
                 return;
             }
 
@@ -662,7 +662,7 @@ namespace TakeTaikoSimulator.Scenes
 
             if (song == null)
             {
-                audioMessage = $"{loadError}（音なしで流します）";
+                audioMessage = $"{loadError}（曲なしで演奏します）";
                 return;
             }
 
@@ -670,7 +670,7 @@ namespace TakeTaikoSimulator.Scenes
             if (!isTraining && playSpeed != 1.0 && !song.SetPlaybackRate(playSpeed))
             {
                 playSpeed = 1.0;
-                audioMessage = "演奏速度を変えられなかったので、ふつうの速さで流します";
+                audioMessage = "演奏速度を変更できなかったため、通常の速さで演奏します";
             }
 
             // 音量 = Master × Music
@@ -1258,7 +1258,7 @@ namespace TakeTaikoSimulator.Scenes
                 if (song.LengthMs > 0 && nowMs >= song.LengthMs) return;
                 if (!song.TryPlay(nowMs, out string startError))
                 {
-                    audioMessage = $"曲を再生できませんでした（{startError}）。譜面はそのまま続きます";
+                    audioMessage = $"曲を再生できませんでした（{startError}）。演奏はこのまま続けられます";
                     DebugLog.Event("曲の再生失敗", audioMessage, nowMs);
                 }
                 return;
@@ -1330,9 +1330,9 @@ namespace TakeTaikoSimulator.Scenes
                     SkinManager.SystemSkin = testView == 2;
                     SetDiagnosticMessage(testView switch
                     {
-                        0 => "見た目：いつものスキン（F10で切替）",
-                        1 => "見た目：いつものスキン＋ガイド（F10で切替）",
-                        _ => "見た目：システムのスキン＋ガイド（F10で切替）",
+                        0 => "表示：現在のスキン（F10で切替）",
+                        1 => "表示：現在のスキン＋ガイド（F10で切替）",
+                        _ => "表示：システムスキン＋ガイド（F10で切替）",
                     });
                 }
                 else if (pressed == KeyboardKey.F8 && IsFreeInPlay(KeyboardKey.F8))
@@ -1969,7 +1969,7 @@ namespace TakeTaikoSimulator.Scenes
             if (chart == null || course == null)
             {
                 FontManager.Draw(error, 80, 120, 36, new Color(255, 110, 100, 255));
-                FontManager.Draw(Platform.MobileHost.Hint("Esc：もどる"), 80, 180, 28, Color.LightGray);
+                FontManager.Draw(Platform.MobileHost.Hint("Esc：戻る"), 80, 180, 28, Color.LightGray);
                 return;
             }
 
@@ -2161,11 +2161,11 @@ namespace TakeTaikoSimulator.Scenes
             {
                 bool armed = Environment.TickCount64 <= escArmedUntil;
                 // レーンの下に出す（上だとコンボの巻物・連打の扇子と重なる。DuelBanner.PlayTop）
-                //   みんなの表示が下半分にあるときは、いつもの「今 ○位」は出さない（開始待ち・通信の知らせ・退出の確認だけ）
+                //   みんなの表示が下半分にあるときは、いつもの「現在 ○位」は出さない（開始待ち・通信の知らせ・退出の確認だけ）
                 //   始まる前の「開始まで○秒」も出さない（12/22 たけらい「曲始まる前のカウントダウンいらん」）。通信の知らせは出す
-                bool quiet = online.Status == "接続中" || online.Status.StartsWith("開始まで") || (band || Baton != null || dan != null) && online.Status.StartsWith("今 ");
+                bool quiet = online.Status == "接続中" || online.Status.StartsWith("開始まで") || (band || Baton != null || dan != null) && online.ShowsRank;
                 if (armed || !quiet)
-                    DuelBanner.Draw(armed ? "もう一度 Esc で退出（対戦から抜けます）"
+                    DuelBanner.Draw(armed ? "もう一度 Esc を押すと、対戦から退出します"
                     : online.Status + (online.Started ? "" : "　Esc 戻る"), DuelBanner.PlayTop);
                 if (!band && Baton == null && dan == null) RivalPanel.Draw(online.Rivals);
             }
@@ -2777,7 +2777,7 @@ namespace TakeTaikoSimulator.Scenes
             Line(branches.GetDebugText(), new Color(255, 170, 230, 255));
 
             KeyboardKey restartKey = ConfigManager.Key.SystemKeys.GetValueOrDefault(SystemAction.QuickRestart, KeyboardKey.F5);
-            Line($"{restartKey} 最初から　Esc もどる　F3 表示　F8 診断　F10 見た目（F3・F8・F10 は未割り当て時のみ）",
+            Line($"{restartKey} 最初から　Esc 戻る　F3 デバッグ表示　F8 入力診断　F10 表示切替（F3・F8・F10 は未割り当て時のみ）",
                 Color.SkyBlue);
         }
 

@@ -69,15 +69,15 @@ namespace TakeTaikoSimulator.Overlays
             if (game.Fullscreen)
             {
                 if (AppWindow.IsWindowFullscreen()) return null;
-                return new ApplyProblem("全画面", "全画面にできませんでした（ウィンドウのままです）", () => RevertWindow(old));
+                return new ApplyProblem("フルスクリーン", "フルスクリーンに切り替えられませんでした（ウィンドウ表示のままです）", () => RevertWindow(old));
             }
             int monitor = AppWindow.GetCurrentMonitor();
             // モニターと同じ大きさ以上は、わざとモニターにぴったり重ねている（Screen.ApplyWindowMode）。失敗ではない
             if (game.WindowWidth >= AppWindow.GetMonitorWidth(monitor) && game.WindowHeight >= AppWindow.GetMonitorHeight(monitor)) return null;
             int width = AppWindow.GetScreenWidth(), height = AppWindow.GetScreenHeight();
             if (width == game.WindowWidth && height == game.WindowHeight) return null;
-            return new ApplyProblem("ウィンドウの大きさ",
-                $"{game.WindowWidth}×{game.WindowHeight} → {width}×{height}（画面に入りきらないため）", () => RevertWindow(old));
+            return new ApplyProblem("ウィンドウサイズ",
+                $"{game.WindowWidth}×{game.WindowHeight} → {width}×{height}（画面に収まらないため）", () => RevertWindow(old));
         }
 
         private static void RevertWindow(GameConfig old)
@@ -93,8 +93,8 @@ namespace TakeTaikoSimulator.Overlays
         {
             SoundConfig sound = ConfigManager.Sound;
             if (AudioManager.IsAvailable && AudioManager.CurrentType == sound.OutputType) return null;
-            string now = AudioManager.IsAvailable ? $"{AudioManager.GetTypeName(AudioManager.CurrentType)} で鳴らしています" : "音を鳴らせていません";
-            return new ApplyProblem("音の出力", $"{AudioManager.GetTypeName(sound.OutputType)} を使えませんでした（{now}）", () =>
+            string now = AudioManager.IsAvailable ? $"{AudioManager.GetTypeName(AudioManager.CurrentType)} で再生しています" : "音声を再生できていません";
+            return new ApplyProblem("音の出力", $"{AudioManager.GetTypeName(sound.OutputType)} を使用できませんでした（{now}）", () =>
             {
                 ConfigManager.Sound.OutputType = old.OutputType;
                 ConfigManager.Sound.BassBufferMs = old.BassBufferMs;
@@ -110,7 +110,7 @@ namespace TakeTaikoSimulator.Overlays
         {
             SkinConfig skin = ConfigManager.Skin;
             if (string.IsNullOrEmpty(skin.SkinName) || SkinManager.CurrentName == skin.SkinName) return null;
-            return new ApplyProblem("スキン", $"{skin.SkinName} を読み込めませんでした（{SkinManager.CurrentName} を使っています）", () =>
+            return new ApplyProblem("スキン", $"{skin.SkinName} を読み込めませんでした（{SkinManager.CurrentName} を使用しています）", () =>
             {
                 ConfigManager.Skin.SkinsFolder = old.SkinsFolder;
                 ConfigManager.Skin.SkinName = old.SkinName;
@@ -126,7 +126,7 @@ namespace TakeTaikoSimulator.Overlays
         {
             applyProblems = null;
             if (!fullScreen && savedSound != null) CopyOutput(ConfigManager.Sound, savedSound);   // 閉じるときに、もう一度聞かない
-            ShowMessage("反映できなかった設定も、選んだ値のまま保存しました（次の起動でもう一度試します）", SuccessColor);
+            ShowMessage("反映できなかった設定も、選択した値で保存しました（次回の起動時に再度適用します）", SuccessColor);
             CloseIfWaiting();
         }
 
@@ -157,30 +157,30 @@ namespace TakeTaikoSimulator.Overlays
                 if (draftGame == null || savedGame == null || draftSound == null || savedSound == null
                     || draftKey == null || savedKey == null || draftSkin == null || savedSkin == null) return lines;
                 if (draftGame.WindowWidth != savedGame.WindowWidth || draftGame.WindowHeight != savedGame.WindowHeight)
-                    lines.Add($"ウィンドウの大きさ：{savedGame.WindowWidth}×{savedGame.WindowHeight} → {draftGame.WindowWidth}×{draftGame.WindowHeight}");
+                    lines.Add($"ウィンドウサイズ：{savedGame.WindowWidth}×{savedGame.WindowHeight} → {draftGame.WindowWidth}×{draftGame.WindowHeight}");
                 if (draftGame.Fullscreen != savedGame.Fullscreen)
-                    lines.Add($"全画面：{OnOff(savedGame.Fullscreen)} → {OnOff(draftGame.Fullscreen)}");
+                    lines.Add($"フルスクリーン：{OnOff(savedGame.Fullscreen)} → {OnOff(draftGame.Fullscreen)}");
                 if (draftGame.GraphicsBackend != savedGame.GraphicsBackend)
                     lines.Add($"描画方式：{GraphicsBackend.Name(savedGame.GraphicsBackend)} → {GraphicsBackend.Name(draftGame.GraphicsBackend)}");
                 if (draftGame.WindowSystem != savedGame.WindowSystem)
-                    lines.Add($"窓とキー入力：{AppWindow.Name(savedGame.WindowSystem)} → {AppWindow.Name(draftGame.WindowSystem)}");
+                    lines.Add($"ウィンドウ・入力方式：{AppWindow.Name(savedGame.WindowSystem)} → {AppWindow.Name(draftGame.WindowSystem)}");
                 int game = CountDiffs(JsonSerializer.SerializeToNode(savedGame, AppJsonContext.Default.GameConfig),
                     JsonSerializer.SerializeToNode(draftGame, AppJsonContext.Default.GameConfig), "WindowWidth", "WindowHeight", "Fullscreen", "GraphicsBackend", "WindowSystem");
-                if (game > 0) lines.Add($"画面・演奏などの設定（{game}か所）");
+                if (game > 0) lines.Add($"画面・演奏などの設定（{game}件）");
 
                 if (draftSound.OutputType != savedSound.OutputType)
                     lines.Add($"音の出力：{AudioManager.GetTypeName(savedSound.OutputType)} → {AudioManager.GetTypeName(draftSound.OutputType)}");
                 int sound = CountDiffs(JsonSerializer.SerializeToNode(savedSound, AppJsonContext.Default.SoundConfig),
                     JsonSerializer.SerializeToNode(draftSound, AppJsonContext.Default.SoundConfig), "OutputType");
-                if (sound > 0) lines.Add($"音量・音の設定（{sound}か所）");
+                if (sound > 0) lines.Add($"音量・音の設定（{sound}件）");
 
                 int keys = CountDiffs(JsonSerializer.SerializeToNode(savedKey, AppJsonContext.Default.KeyConfig),
                     JsonSerializer.SerializeToNode(draftKey, AppJsonContext.Default.KeyConfig));
-                if (keys > 0) lines.Add($"キー設定（{keys}か所）");
+                if (keys > 0) lines.Add($"キー設定（{keys}件）");
 
                 if (draftSkin.SkinName != savedSkin.SkinName)
                     lines.Add($"スキン：{savedSkin.SkinName} → {draftSkin.SkinName}");
-                else if (!ConfigManager.Same(draftSkin, savedSkin)) lines.Add("スキンのフォルダー");
+                else if (!ConfigManager.Same(draftSkin, savedSkin)) lines.Add("スキンフォルダ");
             }
             else
             {

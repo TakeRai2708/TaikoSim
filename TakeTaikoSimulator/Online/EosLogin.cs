@@ -37,7 +37,7 @@ internal static class EosLogin
         foreach (string key in keys)
             if (string.IsNullOrWhiteSpace(values.GetValueOrDefault(key)))
             {
-                Status = bundled ? "EOS 配布設定が不完全です" : $@"%LOCALAPPDATA%\TakeTaiko\eos.txt に {key} を設定してください";
+                Status = bundled ? "EOS の配布設定に不足があります" : $@"%LOCALAPPDATA%\TakeTaiko\eos.txt に {key} を設定してください";
                 return false;
             }
 
@@ -48,7 +48,7 @@ internal static class EosLogin
             var result = PlatformInterface.Initialize(ref init);
             if (result != Result.Success)
             {
-                Status = $"EOS 初期化失敗　{result}";
+                Status = $"EOS を初期化できませんでした　{result}";
                 return false;
             }
             initialized = true;
@@ -66,7 +66,7 @@ internal static class EosLogin
         platform = PlatformInterface.Create(ref options);
         if (platform == null)
         {
-            Status = "EOS 起動失敗　設定を確認してください";
+            Status = "EOS を起動できませんでした。設定をご確認ください";
             return false;
         }
         // ログインには期限がある。切れる少し前に知らせが来るので、同じ端末IDでログインし直す（長く遊んでもルームが切れないように）
@@ -103,7 +103,7 @@ internal static class EosLogin
         EosRoomBoard.Open(platform!, user);
     }
 
-    static void Lost() => Finish("EOS のログインが切れました。「EOSに再接続」を押してください");
+    static void Lost() => Finish("EOS からログアウトしました。「EOSに再接続」を押してください");
 #endif
 
     // ログインが済んでいるか（ルームの画面が、つながったときに気づくため）
@@ -150,7 +150,7 @@ internal static class EosLogin
         if (loggedIn || deadline != 0) return;
         if (halted)
         {
-            Status = "EOS でエラーが起きました。使うにはゲームを再起動してください";
+            Status = "EOS でエラーが発生しました。利用するにはゲームを再起動してください";
             return;
         }
         try
@@ -166,7 +166,7 @@ internal static class EosLogin
                 if (current != attempt) return;
                 if (created.ResultCode != Result.Success && created.ResultCode != Result.DuplicateNotAllowed)
                 {
-                    Finish($"EOS 端末ID作成失敗　{created.ResultCode}");
+                    Finish($"EOS 端末IDを作成できませんでした　{created.ResultCode}");
                     return;
                 }
                 Status = "EOS ログイン中…";
@@ -178,7 +178,7 @@ internal static class EosLogin
                     {
                         // ログインできたら、ルーム用の P2P を開く（Online/EosPacketChannel.cs）
                         if (logged.ResultCode == Result.Success) OpenRooms(logged.LocalUserId);
-                        Finish(logged.ResultCode == Result.Success ? "EOS ログイン成功" : $"EOS ログイン失敗　{logged.ResultCode}", logged.ResultCode == Result.Success);
+                        Finish(logged.ResultCode == Result.Success ? "EOS にログインしました" : $"EOS にログインできませんでした　{logged.ResultCode}", logged.ResultCode == Result.Success);
                         return;
                     }
                     Status = "EOS ゲスト作成中…";
@@ -188,7 +188,7 @@ internal static class EosLogin
                         if (current == attempt && registered.ResultCode == Result.Success)
                             OpenRooms(registered.LocalUserId);
                         if (current == attempt)
-                            Finish(registered.ResultCode == Result.Success ? "EOS ゲスト作成・ログイン成功" : $"EOS ゲスト作成失敗　{registered.ResultCode}", registered.ResultCode == Result.Success);
+                            Finish(registered.ResultCode == Result.Success ? "EOS にゲストとしてログインしました" : $"EOS ゲストを作成できませんでした　{registered.ResultCode}", registered.ResultCode == Result.Success);
                     });
                 });
             });
@@ -209,11 +209,11 @@ internal static class EosLogin
             platform.Tick();
             EosPacketChannel.Instance?.Tick();
             EosRoomBoard.Instance?.Tick();
-            if (deadline != 0 && Environment.TickCount64 >= deadline) Finish("EOS 接続タイムアウト");
+            if (deadline != 0 && Environment.TickCount64 >= deadline) Finish("EOS への接続がタイムアウトしました");
         }
         catch (Exception e)
         {
-            Finish($"EOS 通信エラー（{e.GetType().Name}）。使うにはゲームを再起動してください");
+            Finish($"EOS 通信エラー（{e.GetType().Name}）。利用するにはゲームを再起動してください");
             Shutdown();
             halted = true;
         }

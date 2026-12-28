@@ -141,7 +141,7 @@ public partial class PlayScene
                     trainingTimeline.SetSpeed(wanted);
                     trainingNotice = "";
                 }
-                else trainingNotice = "音声の速度を変更できませんでした。元の速度を保ちます。";
+                else trainingNotice = "曲の速さを変更できませんでした。元の速さのまま再生します。";
                 ClearTrainingInput();
                 return true;
             }
@@ -203,7 +203,7 @@ public partial class PlayScene
         trainingScroll.Reset(nowMs);
         trainingPaused = false;
         trainingNotice = trainingSection.Enabled ? $"区間演奏：{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節"
-            : measure == 0 ? "曲の頭から再生しています"
+            : measure == 0 ? "曲の最初から再生しています"
             : $"{Math.Min(2, measure)}小節前から再生しています（選択小節より前の音符は流れません）";
         ClearTrainingInput();
     }
@@ -305,7 +305,7 @@ public partial class PlayScene
         PrepareJudge();
         SeekTraining(trainingTimeline[measure], keepReview: false);
         trainingScroll.Reset(nowMs);
-        trainingNotice = "演奏オプションを変えました";
+        trainingNotice = "演奏オプションを変更しました";
         ClearTrainingInput();
         return true;
     }
@@ -358,7 +358,7 @@ public partial class PlayScene
                 if (at < note.EndTimeMs) autoHits.Enqueue((i, tick), at);
             }
         }
-        trainingNotice = "一時停止中は判定履歴を確認できます。再開時に集計をリセットします";
+        trainingNotice = "一時停止中は判定の履歴を確認できます。再開すると集計がリセットされます";
         ClearTrainingInput();
     }
 
@@ -381,7 +381,7 @@ public partial class PlayScene
         else
         {
             if (preview) SeekTraining(trainingTimeline[trainingTimeline.Count - 1], keepReview: false);   // オートの成績は残さない
-            trainingNotice = "曲の終わりです。もどって練習を続けられます";
+            trainingNotice = "曲の終わりです。前の小節に戻って練習を続けられます";
         }
         if (preview) trainingFlowCursor = TrainingMeasure;   // 譜面の流れの枠も、止まった小節へ
     }

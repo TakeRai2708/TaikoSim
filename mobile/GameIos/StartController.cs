@@ -115,7 +115,7 @@ internal sealed class StartController : UIViewController
         // 置いてある zip を先に並べておく（Songs・Skins に直接置いたものと、TakeTaiko のすぐ下に置いて中身で分けるもの）
         string mark = Path.Combine(folder, "Assets", "unpacked.txt");
         string version = $"{NSBundle.MainBundle.InfoDictionary["CFBundleVersion"]} {new FileInfo(bundle).Length} {File.GetLastWriteTimeUtc(bundle).Ticks}";
-        StartItem? assets = File.Exists(mark) && File.ReadAllText(mark) == version ? null : now.Add("ゲームの素材", "", new FileInfo(bundle).Length);
+        StartItem? assets = File.Exists(mark) && File.ReadAllText(mark) == version ? null : now.Add("ゲームデータ", "", new FileInfo(bundle).Length);
         var zips = new List<(string Path, string To, StartItem Item)>();
         foreach (string place in new[] { folder, songs, skins })
             foreach (string path in Directory.GetFiles(place).Where(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)).Order())
@@ -153,7 +153,7 @@ internal sealed class StartController : UIViewController
             {
                 if (KindOf(Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(folder, f))) is not string to) continue;
                 string target = Path.Combine(folder, to, name);
-                if (Directory.Exists(target)) now.Problem(name, $"同じ名前のフォルダが {to} にもうあります");
+                if (Directory.Exists(target)) now.Problem(name, $"同じ名前のフォルダが {to} にすでにあります");
                 else Directory.Move(path, target);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { now.Problem(name, Reason(ex)); }
@@ -177,7 +177,7 @@ internal sealed class StartController : UIViewController
         }
     }
 
-    private static string Reason(Exception ex) => ex is InvalidDataException ? "zip がこわれているか、コピーの途中です" : ex.Message;
+    private static string Reason(Exception ex) => ex is InvalidDataException ? "zip が破損しているか、コピーが完了していません" : ex.Message;
 
     // スキンの設定が浅い所にあればスキン、譜面があれば曲。どちらでもなければ触らない
     private static string? KindOf(IEnumerable<string> files)

@@ -19,7 +19,7 @@ internal static class UpdateDialog
         string text, string defaultFolder, bool desktopShortcut)
     {
         InstallerStep = 0;
-        var window = Create("インストール先", "TakeTaiko を入れる場所を選んでください", "", "インストール", "やめる", UpdateWindow.IconFolder);
+        var window = Create("インストール先", "TakeTaiko のインストール先を選択してください", "", "インストール", "やめる", UpdateWindow.IconFolder);
         window.Folder = defaultFolder;
         window.DesktopShortcut = desktopShortcut;
         return window.Show() == UpdateWindow.Accept && window.Folder is { } folder
@@ -64,10 +64,10 @@ internal static class UpdateDialog
     // 初めて起動したときのデータのコピー（Configs/DataPaths）。途中でやめるボタンは出さない
     internal static void Copying(Task task, Configs.DataPaths.ImportProgress progress)
     {
-        var window = Create("前のデータをコピー中", null,
-            "曲・設定・記録を、このフォルダーに引き継いでいます。\n最初の1回だけです。曲が多いと時間がかかるので、閉じずに待ってください。", null, null, UpdateWindow.IconFolder);
+        var window = Create("以前のデータをコピー中", null,
+            "曲・設定・記録を、このフォルダに引き継いでいます。\nこの処理は初回のみです。曲が多い場合は時間がかかります。閉じずにお待ちください。", null, null, UpdateWindow.IconFolder);
         window.Progress = 0;
-        window.ProgressText = "コピーするファイルを調べています…";
+        window.ProgressText = "コピーするファイルを確認しています…";
         window.Tick = () =>
         {
             long now = progress.Copied, total = progress.Total;

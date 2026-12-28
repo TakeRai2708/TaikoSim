@@ -168,7 +168,7 @@ internal static unsafe class TouchDrum
         pads.Clear();
         bool playingNow = playing && !stopped && !settings;
         float backHold = training && !settings && !((PlayScene)now!).TrainingPanelOpen ? TrainingHold : playingNow && !training ? PlayHold : 0;
-        pads.Add((new(gap, y, w, Tall(backHold > 0 ? 0.178f : 0.156f)), Pad.Back, "もどる", backHold));
+        pads.Add((new(gap, y, w, Tall(backHold > 0 ? 0.178f : 0.156f)), Pad.Back, "戻る", backHold));
         if (settings) return;
         if (wantedText)
         {
@@ -176,13 +176,13 @@ internal static unsafe class TouchDrum
             if (phoneEdge) { wide = Math.Max(w * 0.8f, width * 0.07f); x = width - edge - wide; }   // カメラの内側に置く
             pads.Add((new(x, h * 0.03f, wide, h * 0.28f), Pad.Text, "文字", 0));
             pads.Add((new(x, h * 0.35f, wide, h * 0.28f), Pad.Enter, "決定", 0));
-            pads.Add((new(x, h * 0.67f, wide, h * 0.28f), Pad.Erase, "けす", 0));
+            pads.Add((new(x, h * 0.67f, wide, h * 0.28f), Pad.Erase, "削除", 0));
             return;
         }
         if (training)
         {
             if (((PlayScene)now!).TrainingPanelOpen) return;   // メニューなどは、直接さわって決める
-            Add(Pad.Pause, stopped ? "つづける" : "とめる", 0.222f);
+            Add(Pad.Pause, stopped ? "再開" : "一時停止", 0.222f);
             if (stopped) Add(Pad.Settings, "設定");
             return;
         }
@@ -192,7 +192,7 @@ internal static unsafe class TouchDrum
         if (now.CanOpenSettings) Add(Pad.Settings, "設定");
         if (now is SongSelectScene songs && now.CanOpenSettings)
         {
-            if (songs.CanTouchSearch) Add(Pad.Search, "さがす");
+            if (songs.CanTouchSearch) Add(Pad.Search, "検索");
             if (songs.TouchFavorite is bool on) { favorite = on; Add(Pad.Favorite, "お気に入り"); }
             if (songs.CanTouchOption) Add(Pad.Option, "オプション");
         }

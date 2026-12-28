@@ -382,7 +382,7 @@ internal sealed class UpdateWindow(string heading, string body, string? primary,
                         if (CanClose) Finish(Cancel);
                         break;
                     case Browse:
-                        string? selected = FolderPicker.Pick("TakeTaiko フォルダーを作る場所を選んでください。", hwnd);
+                        string? selected = FolderPicker.Pick("TakeTaiko フォルダを作る場所を選んでください。", hwnd);
                         if (selected is not null)
                         {
                             Folder = StartupUpdate.InstallLocationUnder(selected);

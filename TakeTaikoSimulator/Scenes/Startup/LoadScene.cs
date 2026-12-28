@@ -366,7 +366,7 @@ namespace TakeTaikoSimulator.Scenes
                 // 読めなかった曲があれば、数を出す
                 if (step >= Step.Done && SongList.ErrorCount > 0)
                 {
-                    string error = $"読めなかった曲：{SongList.ErrorCount}曲（選曲画面に赤い字で出ます）";
+                    string error = $"読み込みエラー：{SongList.ErrorCount}曲（選曲画面に赤字で表示されます）";
                     Vector2 em = FontManager.Measure(error, 30);
                     FontManager.Draw(error, Screen.Width / 2f - em.X / 2f, 850, 30, ErrorColor);
                     if (!Platform.MobileHost.Active) FontManager.Draw("Enter：次へ", Left, 1000, 26, SubColor);

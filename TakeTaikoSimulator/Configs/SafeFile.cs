@@ -78,7 +78,7 @@ public static class SafeFile
             }
             File.Copy(path, BrokenPath(path), overwrite: true);
             Write(path, goodText, flush: true);
-            Tell($"{what}が壊れていたので、前に起動したときの控えから戻しました");
+            Tell($"{what}が破損していたため、前回起動時のバックアップから復元しました");
             return good;
         }
     }

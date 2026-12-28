@@ -115,7 +115,7 @@ public abstract class TakeActivity : NativeActivity
                 var send = new Intent(Intent.ActionSend).SetType("text/plain");
                 if (uri == null) send.PutExtra(Intent.ExtraText, text);
                 else { send.PutExtra(Intent.ExtraStream, uri); send.AddFlags(ActivityFlags.GrantReadUriPermission); }
-                me.StartActivity(Intent.CreateChooser(send, "ログを送る"));
+                me.StartActivity(Intent.CreateChooser(send, "ログを共有"));
             }
             catch (Exception ex) { Log.Error(Tag, "共有画面を開けない: " + ex); }
         });
@@ -165,9 +165,9 @@ public abstract class TakeActivity : NativeActivity
             bool sent = false;
             void Send(string? text) { if (sent) return; sent = true; done(text); }
             AlertDialog? dialog = new AlertDialog.Builder(me)
-                .SetTitle("文字を入れる")!.SetView(box)!
+                .SetTitle("文字を入力")!.SetView(box)!
                 .SetPositiveButton("決定", (_, _) => Send(box.Text ?? ""))!
-                .SetNegativeButton("やめる", (_, _) => Send(null))!.Create();
+                .SetNegativeButton("キャンセル", (_, _) => Send(null))!.Create();
             if (dialog == null) { Send(null); return; }
             dialog.DismissEvent += (_, _) => { Send(null); me.HideBars(); };
             box.EditorAction += (_, e) => { Send(box.Text ?? ""); e.Handled = true; dialog.Dismiss(); };

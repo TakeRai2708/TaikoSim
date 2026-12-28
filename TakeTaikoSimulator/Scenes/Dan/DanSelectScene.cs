@@ -255,7 +255,7 @@ namespace TakeTaikoSimulator.Scenes
             if (KeyPresses.IsPressed(KeyboardKey.F2))
             {
                 DanList.Reload();
-                ShowToast("段位リストを読み込み直しています…");
+                ShowToast("段位リストを再読み込みしています…");
                 return;
             }
             if (Courses.Count == 0) return;
@@ -814,7 +814,7 @@ namespace TakeTaikoSimulator.Scenes
             Rectangle inner = new(box.X + 16f, box.Y + 16f, box.Width - 32f, box.Height - 32f);
             SmoothShapes.Rounded(inner, Roundness(inner, 16f), 10, Cream);
 
-            Centered($"「{course.Title}」に挑戦するのか？", new Rectangle(inner.X, inner.Y + 40f, inner.Width, 60f), 40f, Ink);
+            Centered($"「{course.Title}」に挑戦しますか？", new Rectangle(inner.X, inner.Y + 40f, inner.Width, 60f), 40f, Ink);
 
             float buttonWidth = 300f, buttonHeight = 86f;
             float by = inner.Y + inner.Height - buttonHeight - 40f;
@@ -842,11 +842,11 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawEmpty()
         {
             Text("段位がありません", 160, 360, 40, new Color(255, 120, 120, 255));
-            Text("Songs フォルダの中に、段位のフォルダを入れてください。", 160, 430, 28, Color.White);
+            Text("Songs フォルダに、段位のフォルダを追加してください。", 160, 430, 28, Color.White);
             Text(SongList.SongsFolder, 160, 480, 24, new Color(255, 236, 160, 255));
             Text("段位をまとめるフォルダに dan.def（中に #TITLE:名前）を置き、", 160, 540, 28, Color.White);
-            Text("その下の段位ごとのフォルダに dan.json と譜面・音源を入れます。", 160, 582, 28, Color.White);
-            Text(Platform.MobileHost.Active ? "入れたら、アプリを開き直してください。" : "入れたら F2 で読み込み直してください。", 160, 640, 28, Color.White);
+            Text("その中の段位ごとのフォルダに、dan.json・譜面・音源を入れます。", 160, 582, 28, Color.White);
+            Text(Platform.MobileHost.Active ? "追加したら、アプリを再起動してください。" : "追加したら、F2 で再読み込みしてください。", 160, 640, 28, Color.White);
         }
 
         private Texture2D? Plate(DanCourse course)

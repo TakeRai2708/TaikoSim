@@ -199,7 +199,7 @@ namespace TakeTaikoSimulator.Scenes
                     // 札を押して外したまま進むと、その場所をたたけない（12/25）
                     if (ConfigManager.Key.GetEmptyParts() is { Count: > 0 } empty)
                     {
-                        ShowMessage($"{KeyConfig.GetDrumPartName(empty[0])}のキーがありません。［追加］で入れてください", ErrorColor);
+                        ShowMessage($"{KeyConfig.GetDrumPartName(empty[0])}にキーが割り当てられていません。［追加］から設定してください", ErrorColor);
                         break;
                     }
                     step = Step.Done;
@@ -240,7 +240,7 @@ namespace TakeTaikoSimulator.Scenes
                         keyIndex--;
                         DrumPart part = partsToAsk[keyIndex];
                         ConfigManager.Key.ClearDrumKeys(part);
-                        ShowMessage($"{KeyConfig.GetDrumPartName(part)}をやり直します", NeutralColor);
+                        ShowMessage($"{KeyConfig.GetDrumPartName(part)}を設定し直します", NeutralColor);
                     }
                     break;
 
@@ -372,8 +372,8 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawWelcome()
         {
             FontManager.Draw("TakeTaikoへようこそ！", Left, 300, 64, Gui.TextColor);
-            FontManager.Draw("最初に、画面・音量・叩くキーを設定します。", Left, 430, 32, Gui.TextColor);
-            FontManager.Draw("あとからいつでも設定（F1）で変更できます。", Left, 480, 28, Gui.SubTextColor);
+            FontManager.Draw("はじめに、画面・音量・叩くキーを設定します。", Left, 430, 32, Gui.TextColor);
+            FontManager.Draw("設定はあとから、設定画面（F1）でいつでも変更できます。", Left, 480, 28, Gui.SubTextColor);
         }
 
         // 2ページ目：画面
@@ -390,7 +390,7 @@ namespace TakeTaikoSimulator.Scenes
             float y = 326;
 
             // ----- UIの色（11/26 たけらい「初回セットアップで選べるようにしよ。その設定画面行くまではダークで」）。押したらその場で変わる -----
-            FontManager.Draw("UIの色", Left, y + 6, 28, Gui.TextColor);
+            FontManager.Draw("UIカラー", Left, y + 6, 28, Gui.TextColor);
             int themeIndex = (int)UiTheme.Parse(game.UiTheme);
             int newThemeIndex = Gui.Segmented("setupUiTheme", new Rectangle(ControlX, y, Right - ControlX, 44), ThemeNames, themeIndex);
             if (newThemeIndex >= 0 && newThemeIndex != themeIndex)
@@ -466,7 +466,7 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawSound()
         {
             Title("音量");
-            FontManager.Draw("それぞれの音の大きさを決めてください（0〜100）。", Left, 330, 28, Gui.TextColor);
+            FontManager.Draw("それぞれの音量を設定してください（0〜100）。", Left, 330, 28, Gui.TextColor);
 
             SoundConfig sound = ConfigManager.Sound;
             float y = 400;
@@ -477,7 +477,7 @@ namespace TakeTaikoSimulator.Scenes
             sound.BgmVolume = VolumeRow("setupBgm", "BGM（メニューの曲）", ref y, sound.BgmVolume);
             sound.VoiceVolume = VolumeRow("setupVoice", "Voice（声）", ref y, sound.VoiceVolume);
 
-            FontManager.Draw("※ Master は全体の音量です。ほかの音量は Master と掛け合わせて決まります", Left, y + 6, 22, Gui.SubTextColor);
+            FontManager.Draw("※ Master は全体の音量です。実際の音量は、それぞれの音量に Master を掛けた値になります", Left, y + 6, 22, Gui.SubTextColor);
         }
 
         // 音量の1行(名前＋スライダー)
@@ -501,7 +501,7 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawKeys()
         {
             Title("叩くキー");
-            FontManager.Draw($"1か所に {MaxKeysPerPart} つまで入れられます。［追加］を押してからキーを押してください。キーを押すと外せます。", Left, 330, 26, Gui.TextColor);
+            FontManager.Draw($"1か所につき {MaxKeysPerPart} つまで設定できます。［追加］を押してから、割り当てるキーを押してください。設定済みのキーをクリックすると外せます。", Left, 330, 26, Gui.TextColor);
             bool waiting = IsWaitingKey;
             // 1P だけ。2P は F1 の設定で入れる（最初は何も無し。11/28 たけらい）
             for (int player = 0; player < 1; player++)
@@ -553,13 +553,13 @@ namespace TakeTaikoSimulator.Scenes
                         changingPart = part;
                 }
             }
-            if (messageTimer <= 0) FontManager.Draw(keyIndex >= partsToAsk.Length && changingPart == null ? "設定を確認したら「次へ」を押してください" : "Esc：追加をキャンセル／1つ前をやり直す", Left, 802, 24, Gui.SubTextColor);
+            if (messageTimer <= 0) FontManager.Draw(keyIndex >= partsToAsk.Length && changingPart == null ? "設定を確認したら「次へ」を押してください" : "Esc：追加をキャンセル／1つ前に戻る", Left, 802, 24, Gui.SubTextColor);
         }
 
         // 5ページ目：完了
         private void DrawDone()
         {
-            Title("設定完了！");
+            Title("設定が完了しました！");
 
             GameConfig game = ConfigManager.Game;
             SoundConfig sound = ConfigManager.Sound;
@@ -616,7 +616,7 @@ namespace TakeTaikoSimulator.Scenes
             else if (IsWaitingKey)
             {
                 if (changingPart != null) hint = "Esc：追加をキャンセル";
-                else if (keyIndex > 0) hint = $"Esc：{KeyConfig.GetDrumPartName(partsToAsk[keyIndex - 1])}をやり直す";
+                else if (keyIndex > 0) hint = $"Esc：{KeyConfig.GetDrumPartName(partsToAsk[keyIndex - 1])}を設定し直す";
                 else if (isFirstRun || PlayerMode) hint = "Esc：前のページに戻る";
                 else hint = ""; // 一部だけ空のときの最初の場所は戻れない
             }

@@ -53,8 +53,8 @@ public partial class PlayScene
         if (note.Length > 0) TrainingText(note, speed.X + 36, speed.Y + 74, 26, audioMessage.Length > 0 ? Color.Orange : Gui.SakuraColor, 620);
         Gui.DrawCentered($"×{PlaybackRate:0.0}", new Rectangle(1444, speed.Y, 208, speed.Height), 46, Gui.TextColor);
 
-        Touch(TouchButton.PreviousSection, "1区間もどる"); Touch(TouchButton.PreviousBar, "1小節もどる");
-        Touch(TouchButton.NextBar, "1小節すすむ"); Touch(TouchButton.NextSection, "1区間すすむ");
+        Touch(TouchButton.PreviousSection, "1区間戻る"); Touch(TouchButton.PreviousBar, "1小節戻る");
+        Touch(TouchButton.NextBar, "1小節進む"); Touch(TouchButton.NextSection, "1区間進む");
         Touch(TouchButton.Slower, "おそく"); Touch(TouchButton.Faster, "はやく");
         Touch(TouchButton.Auto, $"オート：{(autoPlay ? "オン" : "オフ")}", autoPlay);
         Touch(TouchButton.Branch, $"分岐：{(course!.HasBranch ? TrainingBranchName(trainingBranch) : "なし")}");

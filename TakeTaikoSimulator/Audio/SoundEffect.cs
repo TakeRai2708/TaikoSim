@@ -47,7 +47,7 @@ namespace TakeTaikoSimulator.Audio
             maxOverlap = Math.Clamp(maxOverlap, 1, MaxOverlap);
             if (!AudioManager.IsAvailable)
             {
-                error = $"音が使えません：{AudioManager.Status}";
+                error = $"音声を使用できません：{AudioManager.Status}";
                 return null;
             }
             if (!File.Exists(path))

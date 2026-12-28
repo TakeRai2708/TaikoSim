@@ -68,8 +68,8 @@ internal static class StartScreen
         double total = items.Sum(i => (double)i.Size), done = items.Sum(i => i.Bytes);
         int finished = items.Count(i => i.State == StartState.Done), at = Array.FindIndex(items, i => i.State == StartState.Now);
         StartItem? current = at >= 0 ? items[at] : null;
-        string title = failed ? "入れられなかったものがあります" : current?.Kind switch
-        { "Songs" => "曲を入れています", "Skins" => "スキンを入れています", _ => "ゲームの準備をしています" };
+        string title = failed ? "追加できなかったファイルがあります" : current?.Kind switch
+        { "Songs" => "曲を追加しています", "Skins" => "スキンを追加しています", _ => "ゲームの準備をしています" };
         p.Text(title, x, 78, 56, White, true);
 
         if (failed)
@@ -81,10 +81,10 @@ internal static class StartScreen
                 Fit(p, problem, x + 32, y + 28, 32, width - 64, Orange);
                 y += RowHeight + 12;
             }
-            if (now.Problems.Count > Rows) p.Text($"ほかに {now.Problems.Count - Rows}個", x, y + 4, 30, Sub, false);
-            p.Text("元のファイルは残っているので、もう一度ためせます", x, 758, 32, Sub, false);
+            if (now.Problems.Count > Rows) p.Text($"ほか {now.Problems.Count - Rows}件", x, y + 4, 30, Sub, false);
+            p.Text("元のファイルは残っているため、もう一度お試しいただけます", x, 758, 32, Sub, false);
             var (again, begin) = Buttons(w);
-            Button(again, "もう一度", Pink); Button(begin, "このまま始める", Card);
+            Button(again, "再試行", Pink); Button(begin, "このまま始める", Card);
             return;
         }
 
@@ -92,7 +92,7 @@ internal static class StartScreen
         p.Text(percent, x + width - p.Measure(percent, 96, true), 48, 96, White, true);
         p.Box(x, 184, width, 32, 16, Track);
         p.Box(x, 184, Math.Max(32, (float)(width * done / Math.Max(1, total))), 32, 16, Pink);
-        p.Text($"{finished} / {items.Length}個　　{Size(done)} / {Size(total)}", x, 240, 34, Sub, false);
+        p.Text($"{finished} / {items.Length}件　　{Size(done)} / {Size(total)}", x, 240, 34, Sub, false);
         string left = Left(now.Seconds, done, total);
         p.Text(left, x + width - p.Measure(left, 34, false), 240, 34, Sub, false);
 
@@ -106,7 +106,7 @@ internal static class StartScreen
             p.Box(x, y, width, RowHeight, 20, active ? 0xFF4A1D2C : Card);
             string state = item.State switch
             {
-                StartState.Done => "できた", StartState.Failed => "できなかった", StartState.Waiting => "まだ",
+                StartState.Done => "完了", StartState.Failed => "失敗", StartState.Waiting => "待機中",
                 _ => item.Note.Length > 0 ? item.Note : $"{(int)(item.Part * 100)}%",
             };
             uint color = item.State switch { StartState.Done => Green, StartState.Failed => Orange, StartState.Waiting => Muted, _ => White };
@@ -117,7 +117,7 @@ internal static class StartScreen
             p.Text(size, sizeAt + 150 - p.Measure(size, 28, false), y + 31, 28, Muted, false);
             Fit(p, item.Title, x + 32, y + 26, 36, sizeAt - x - 60, item.State == StartState.Waiting ? Sub : White);
         }
-        p.Text("終わるまで、このまま待ってください。とちゅうで閉じても、次に開いたときに続きから入れます", x, 930, 30, Sub, false);
+        p.Text("完了するまで、このままお待ちください。途中で閉じた場合は、次回の起動時に続きから再開します", x, 930, 30, Sub, false);
 
         void Button((float X, float Y, float W, float H) b, string text, uint color)
         {
@@ -162,6 +162,6 @@ internal static class StartScreen
     {
         if (seconds < 4 || done < total * 0.02) return "";
         double left = seconds * (total - done) / done;
-        return left < 60 ? $"のこり 約{Math.Max(5, (int)(left / 5) * 5)}秒" : $"のこり 約{(int)Math.Ceiling(left / 60)}分";
+        return left < 60 ? $"残り約 {Math.Max(5, (int)(left / 5) * 5)}秒" : $"残り約 {(int)Math.Ceiling(left / 60)}分";
     }
 }

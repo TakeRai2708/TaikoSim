@@ -29,6 +29,6 @@ public static class MobileHost
     // 操作の説明。スマホにキーは無いので、画面のボタンの名前に変える。PC 版ではそのまま返す
     public static string Hint(string text) => !Active ? text : text
         .Replace("Shift+Enter：改行　", "").Replace("・Enter", "").Replace("Enter：", "決定：")
-        .Replace("Esc：もどる", "もどる：前の画面へ").Replace("Esc", "もどる")
-        .Replace("設定（F1）の「一般設定」", "右上の［設定］の「一般」");
+        .Replace("Esc：戻る", "戻る：前の画面へ").Replace("Esc", "戻る")
+        .Replace("設定（F1）の「一般」", "右上の［設定］の「曲」");
 }

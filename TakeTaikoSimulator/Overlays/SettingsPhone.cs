@@ -107,7 +107,7 @@ public partial class SettingsOverlay
         GameConfig game = ConfigManager.Game;
         // 左に見え方（演奏の画面を小さくしたもの）。右の行を動かすと、すぐ変わる
         const float width = 640, height = 360, scale = width / 1920f;
-        FontManager.Draw("見え方（動かすとすぐ変わる）", PhoneLeft, 36, 30, Gui.SakuraColor);
+        FontManager.Draw("表示の確認（変更はすぐに反映されます）", PhoneLeft, 36, 30, Gui.SakuraColor);
         Rectangle view = new(PhoneLeft, 92, width, height);
         Screen.BeginScissorMode((int)view.X, (int)view.Y, (int)width, (int)height);
         Raylib.DrawRectangleRec(view, new Color(70, 48, 92, 255));
@@ -125,7 +125,7 @@ public partial class SettingsOverlay
         TouchDrumView.Draw(new Vector2(view.X + width / 2, view.Y + height), scale, game, default);
         Screen.EndScissorMode();
         SmoothShapes.Border(view, 4, 2, Gui.BorderColor);
-        if (Gui.Button(new Rectangle(PhoneLeft, 480, 400, 104), "太鼓を初期に戻す", 34))
+        if (Gui.Button(new Rectangle(PhoneLeft, 480, 400, 104), "太鼓を初期設定に戻す", 34))
         {
             var first = new GameConfig();
             (game.TouchDrumSize, game.TouchDrumAlpha, game.TouchDrumUp, game.TouchKaHeight) = (first.TouchDrumSize, first.TouchDrumAlpha, first.TouchDrumUp, first.TouchKaHeight);
@@ -133,18 +133,18 @@ public partial class SettingsOverlay
 
         phoneX = PhoneLeft + width + 36; phoneWidth = PhoneRight - phoneX;
         game.TouchDrumSize = PhoneSlider("大きさ", game.TouchDrumSize, GameConfig.TouchSizeMin, GameConfig.TouchSizeMax, 5, "%");
-        game.TouchDrumAlpha = PhoneSlider("濃さ", game.TouchDrumAlpha, 0, 100, 5, "%");
+        game.TouchDrumAlpha = PhoneSlider("不透明度", game.TouchDrumAlpha, 0, 100, 5, "%");
         game.TouchDrumUp = PhoneSlider("高さ", game.TouchDrumUp, GameConfig.TouchUpMin, GameConfig.TouchUpMax, 10, "");
         game.TouchKaHeight = PhoneSlider("カッの高さ", game.TouchKaHeight, GameConfig.TouchKaMin, GameConfig.TouchKaMax, 5, "%");
-        if (MobileHost.CanVibrate) game.TouchVibration = PhoneToggle("叩いたら振動", game.TouchVibration);
+        if (MobileHost.CanVibrate) game.TouchVibration = PhoneToggle("叩いたときの振動", game.TouchVibration);
     }
 
     private void PhoneScreenPage()
     {
         GameConfig game = ConfigManager.Game;
-        int now = (int)UiTheme.Parse(game.UiTheme), theme = PhoneChoice("UIの色", UiThemeNames, now);
+        int now = (int)UiTheme.Parse(game.UiTheme), theme = PhoneChoice("UIカラー", UiThemeNames, now);
         if (theme != now) { game.UiTheme = ((UiThemeKind)theme).ToString(); UiTheme.Apply(game); }
-        game.ShowFps = PhoneToggle("FPS表示", game.ShowFps, "左上に、1秒に何回描けているかを出します");
+        game.ShowFps = PhoneToggle("FPS表示", game.ShowFps, "1秒あたりの描画回数を左上に表示します");
     }
 
     private void PhoneSoundPage()
@@ -158,15 +158,15 @@ public partial class SettingsOverlay
         if (before != HashCode.Combine(volumeMaster, volumeSe, volumeMusic, volumeBgm, volumeVoice)) ApplyVolumes();
 
         SoundConfig sound = ConfigManager.Sound;
-        if (InPlay) PhoneNote("音のバッファ", InPlayNote);
+        if (InPlay) PhoneNote("バッファ", InPlayNote);
         else
         {
-            int engine = PhoneChoice("音の出し方", new[] { "BASS", "TakeAudio" }, sound.OutputType == AudioOutputType.TakeAudioEngine ? 1 : 0);
+            int engine = PhoneChoice("出力方式", new[] { "BASS", "TakeAudio" }, sound.OutputType == AudioOutputType.TakeAudioEngine ? 1 : 0);
             sound.OutputType = engine == 1 ? AudioOutputType.TakeAudioEngine : AudioOutputType.Bass;
             if (engine == 1) PhoneNote("TakeAudio（試作）", $"音の出口（{TakeAudioOutput.ApiName}）へ直接出して、遅れを減らします。使えないときは BASS に戻ります");
-            else sound.BassBufferMs = PhoneSlider("音のバッファ", sound.BassBufferMs, AudioManager.BufferMin, AudioManager.BufferMax, 1, "ms",
-                "小さいほど早く鳴ります。音が切れたら増やします");
-            if (AudioOutputPending(sound) && PhoneButton("まだ反映していません", "反映する", "押すと、音を準備し直します", main: true)) ApplyAudioOutput();
+            else sound.BassBufferMs = PhoneSlider("バッファ", sound.BassBufferMs, AudioManager.BufferMin, AudioManager.BufferMax, 1, "ms",
+                "小さいほど遅延が減ります。音が途切れる場合は大きくしてください");
+            if (AudioOutputPending(sound) && PhoneButton("未反映の変更があります", "適用", "適用すると、音声を再初期化します", main: true)) ApplyAudioOutput();
         }
         PhoneNote("今の出力", AudioManager.Status);
     }
@@ -174,22 +174,22 @@ public partial class SettingsOverlay
     private void PhonePlayPage()
     {
         GameConfig game = ConfigManager.Game;
-        if (!InPlay && PhoneButton("タイミングを測る", "測る", "叩いて、音のずれを決めます"))
+        if (!InPlay && PhoneButton("タイミング調整", "測定する", "太鼓を叩いて、音のずれを測定します"))
         {
             Close();
             SceneManager.Simple(new TimingCalibrationScene());
         }
-        game.AudioOffsetMs = PhoneSlider("音のずれ", game.AudioOffsetMs, GameConfig.OffsetMin, GameConfig.OffsetMax, 1, "ms", "判定ごとずらします。マイナスで早く、プラスで遅く");
-        game.ChartOffsetMs = PhoneSlider("譜面のずれ", game.ChartOffsetMs, GameConfig.OffsetMin, GameConfig.OffsetMax, 1, "ms", "音符の見た目だけずらします。判定は変わりません");
+        game.AudioOffsetMs = PhoneSlider("音オフセット", game.AudioOffsetMs, GameConfig.OffsetMin, GameConfig.OffsetMax, 1, "ms", "判定と音のタイミングを調整します。マイナスで早く、プラスで遅くなります");
+        game.ChartOffsetMs = PhoneSlider("譜面オフセット", game.ChartOffsetMs, GameConfig.OffsetMin, GameConfig.OffsetMax, 1, "ms", "音符の表示位置だけを調整します。判定は変わりません");
         game.MiniTaikoKaOnTop = PhoneChoice("ミニ太鼓の光", new[] { "ドンが上", "カッが上" }, game.MiniTaikoKaOnTop ? 1 : 0) == 1;
 
         // PC で出す説明の小窓は、Esc キーの話なので出さない
-        game.DopagakiMode = PhoneToggle("ドパガキ仕様", game.DopagakiMode, "待ち時間や演出を短くします");
+        game.DopagakiMode = PhoneToggle("ドパガキ仕様", game.DopagakiMode, "待ち時間や演出を短縮します");
         if (!game.DopagakiMode) return;
         FastOptions f = game.Fast;   // キーで使う物（即リトライ・長押しで終了）は、スマホでは出さない
         f.SkipTransitions = PhoneToggle("　移行アニメーション省略", f.SkipTransitions);
         f.RandomStop = PhoneToggle("　ランダム選曲をドンで止める", f.RandomStop);
-        f.QuickBoot = PhoneToggle("　爆速起動", f.QuickBoot, "　前回のプレイヤーで、すぐ選曲へ");
+        f.QuickBoot = PhoneToggle("　爆速起動", f.QuickBoot, "　起動後、前回のプレイヤーで選曲画面に進みます");
         f.InstantPreview = PhoneToggle("　即プレビュー", f.InstantPreview);
         f.SameCourse = PhoneToggle("　前回の難易度で即演奏", f.SameCourse);
         f.AutoReturn = PhoneToggle("　リザルト自動スキップ", f.AutoReturn);
@@ -201,11 +201,11 @@ public partial class SettingsOverlay
     {
         string state = SongList.IsScanning
             ? (SongList.ScanTotal < 0 ? "曲ファイルを探しています…" : $"読み込み中…　{SongList.ScanDone} / {SongList.ScanTotal}")
-            : $"{SongList.SongCount}曲" + (SongList.ErrorCount > 0 ? $"（読めなかった曲 {SongList.ErrorCount}）" : "");
-        if (PhoneButton("曲の一覧", "更新する", state) && !SongList.IsScanning)
+            : $"{SongList.SongCount}曲" + (SongList.ErrorCount > 0 ? $"（読み込みエラー {SongList.ErrorCount}）" : "");
+        if (PhoneButton("曲の一覧", "再読み込み", state) && !SongList.IsScanning)
         {
             if (InPlay) ShowMessage(InPlayNote, ErrorColor);
-            else { SongList.StartScan(); ShowMessage("曲を読み込み直しています", SuccessColor); }
+            else { SongList.StartScan(); ShowMessage("曲を再読み込みしています", SuccessColor); }
         }
         GameConfig game = ConfigManager.Game;
         game.RecordGroup = (RecordGroup)PhoneChoice("王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup, tall: true);
@@ -219,23 +219,23 @@ public partial class SettingsOverlay
         foreach (string name in visibleSkinNames)
         {
             bool current = name == skin.SkinName;
-            if (PhoneButton(name, current ? "使用中" : "使う", current ? "今使っているスキン" : "", main: current) && !current)
+            if (PhoneButton(name, current ? "使用中" : "使う", current ? "現在使用しているスキン" : "", main: current) && !current)
             {
                 skin.SkinName = name;
                 ApplySkinNow(skin);
                 return;
             }
         }
-        if (PhoneButton("スキンの一覧", "更新する", $"{visibleSkinNames.Count}個")) { RefreshSkins(); return; }
+        if (PhoneButton("スキンの一覧", "再読み込み", $"{visibleSkinNames.Count}件")) { RefreshSkins(); return; }
         if (SkinManager.SystemSkin || SkinManager.CurrentPath == null) return;
-        if (PhoneButton("キャラの位置", "おすすめ", "どんちゃんと、ほかのキャラの位置と大きさをそろえます")) RunCharaPositionPreset(apply: true);
-        if (PhoneButton("キャラの位置を元に戻す", "元に戻す")) RunCharaPositionPreset(apply: false);
+        if (PhoneButton("キャラクターの位置", "おすすめ", "キャラクターの位置と大きさを、おすすめの値に調整します")) RunCharaPositionPreset(apply: true);
+        if (PhoneButton("キャラクターの位置を元に戻す", "元に戻す")) RunCharaPositionPreset(apply: false);
     }
 
     private void PhoneDataPage()
     {
         PhoneNote("TakeTaiko", AppVersionText);
-        if (MobileHost.SaveLog != null && PhoneButton("ログ", "保存して送る", OperatingSystem.IsIOS() ? "調子が悪いときに使います。「ファイル」アプリの TakeTaiko にも残ります" : "調子が悪いときに使います。「ダウンロード」にも残ります"))
+        if (MobileHost.SaveLog != null && PhoneButton("ログ", "保存して共有", OperatingSystem.IsIOS() ? "不具合を報告するときに使用します。「ファイル」アプリの TakeTaiko にも保存されます" : "不具合を報告するときに使用します。「ダウンロード」にも保存されます"))
         {
             if (MobileHost.SaveLog()) ShowMessage("ログを保存しました", SuccessColor);
             else ShowMessage("ログを保存できませんでした", ErrorColor);
@@ -243,8 +243,8 @@ public partial class SettingsOverlay
         string[] names = Enumerable.Range(1, 3).Select(slot => PlayerDataStore.HasName(slot) ? $"{slot}：{PlayerDataStore.DisplayName(slot)}" : $"{slot}：なし").ToArray();
         resetSlot = PhoneChoice("初期化するデータ", names, resetSlot - 1, tall: true) + 1;
         if (InPlay) return;
-        if (PhoneButton("選んで初期化", "選ぶ", "消す物を選びます。消す前に確認が出ます")) { resetAll = false; resetParts = PlayerDataParts.None; resetStep = 1; Gui.Reset(); }
-        if (PhoneButton("全部初期化", "全部", "消したデータは元に戻せません")) { resetAll = true; resetParts = PlayerDataParts.All; resetStep = 2; Gui.Reset(); }
+        if (PhoneButton("項目を選んで初期化", "選ぶ", "削除する項目を選択します。実行前に確認画面が表示されます")) { resetAll = false; resetParts = PlayerDataParts.None; resetStep = 1; Gui.Reset(); }
+        if (PhoneButton("すべて初期化", "初期化", "削除したデータは元に戻せません")) { resetAll = true; resetParts = PlayerDataParts.All; resetStep = 2; Gui.Reset(); }
     }
 
     // ===== 行 =====

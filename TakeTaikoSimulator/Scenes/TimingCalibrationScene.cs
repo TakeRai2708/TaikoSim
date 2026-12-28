@@ -80,7 +80,7 @@ public sealed class TimingCalibrationScene : Scene
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            error = $"メトロノームの音を作れませんでした：{ex.Message}";
+            error = $"メトロノームの音を作成できませんでした：{ex.Message}";
             return;
         }
         click = Song.Load(path, out string loadError);
@@ -157,7 +157,7 @@ public sealed class TimingCalibrationScene : Scene
         StopRun();
         if (errors.Count < MinHits)
         {
-            error = $"叩いた回数が少なかったので測れませんでした（{errors.Count}回。{MinHits}回以上必要）";
+            error = $"叩いた回数が少ないため、測定できませんでした（{errors.Count}回／{MinHits}回以上必要）";
             phase = Phase.Ready;
             return;
         }
@@ -191,7 +191,7 @@ public sealed class TimingCalibrationScene : Scene
         UiTheme.FillPanel(Panel, 24);
         SmoothShapes.Border(Panel, 24, 1.5f, Gui.BorderColor);
         FontManager.Draw("タイミング調整", 420, 196, 44, Gui.SakuraColor);
-        FontManager.Draw("メトロノームの音に合わせてドンを叩いてください（画面は見なくてOK）", 422, 252, 24, Gui.SubTextColor);
+        FontManager.Draw("メトロノームの音に合わせてドンを叩いてください（画面を見る必要はありません）", 422, 252, 24, Gui.SubTextColor);
 
         // まんなかの円：拍で光る
         Gui.GlowCircle(Center, 110, Gui.AccentColor, flash * 0.8f);
@@ -206,15 +206,15 @@ public sealed class TimingCalibrationScene : Scene
         }
 
         if (error.Length > 0) FontManager.Draw(error, 420, 790, 24, UiTheme.P.Error);
-        if (Gui.Button(BackButton, "もどる")) OnBack();
+        if (Gui.Button(BackButton, "戻る")) OnBack();
     }
 
     private void DrawReady()
     {
         Gui.DrawCentered("スタート", new Rectangle(Center.X - 110, Center.Y - 30, 220, 60), 34, Gui.TextColor);
         DrawLines(
-            $"BPM120 で {Beats} 回鳴ります（4拍目ごとに高い音）。最初の {WarmUp} 回は慣れ用で、数えません。",
-            $"今の音オフセット：{ConfigManager.Game.AudioOffsetMs:+0;-0;0} ms（土台 {GameConfig.BaseAudioOffsetMs} ms から）　／　出力：{AudioManager.GetTypeName(AudioManager.CurrentType)}");
+            $"BPM120 で {Beats} 回鳴ります（4拍ごとに高い音が鳴ります）。最初の {WarmUp} 回は練習用のため、測定に含まれません。",
+            $"現在の音オフセット：{ConfigManager.Game.AudioOffsetMs:+0;-0;0} ms（基準値 {GameConfig.BaseAudioOffsetMs} ms からの差）　／　出力：{AudioManager.GetTypeName(AudioManager.CurrentType)}");
         if (Gui.PrimaryButton(StartButton, "はじめる")) StartRun();
     }
 
@@ -222,7 +222,7 @@ public sealed class TimingCalibrationScene : Scene
     {
         int remaining = Math.Max(0, Beats - Math.Max(0, (int)Math.Floor((nowMs - LeadMs) / BeatMs)));
         Gui.DrawCentered(remaining.ToString(), new Rectangle(Center.X - 110, Center.Y - 40, 220, 80), 64, Gui.TextColor);
-        DrawLines($"叩いた回数：{usedBeats.Count}", Platform.MobileHost.Hint("Esc：やめる"));
+        DrawLines($"叩いた回数：{usedBeats.Count}", Platform.MobileHost.Hint("Esc：キャンセル"));
         DrawDots();
     }
 
@@ -231,18 +231,18 @@ public sealed class TimingCalibrationScene : Scene
         int value = Recommended(result);
         Gui.DrawCentered($"{value:+0;-0;0} ms", new Rectangle(Center.X - 110, Center.Y - 30, 220, 60), 40, Gui.TextColor);
         int current = ConfigManager.Game.AudioOffsetMs;
-        string way = value == current ? "今の設定と同じでした" : value > current ? $"今の設定より {value - current} ms 遅く叩いていました" : $"今の設定より {current - value} ms 早く叩いていました";
+        string way = value == current ? "現在の設定と同じでした" : value > current ? $"現在の設定より {value - current} ms 遅く叩いていました" : $"現在の設定より {current - value} ms 早く叩いていました";
         double spread = errors.Count > 1 ? Math.Sqrt(errors.Select(e => (e - result) * (e - result)).Average()) : 0;
-        DrawLines($"音オフセットを {value:+0;-0;0} ms にしますか？（{way}）",
-            $"{errors.Count}回の中央値。ばらつき ±{spread:0} ms" + (spread > 40 ? "（大きめなので、もう一回測るのがおすすめ）" : ""));
+        DrawLines($"音オフセットを {value:+0;-0;0} ms に変更しますか？（{way}）",
+            $"{errors.Count}回の中央値。ばらつき ±{spread:0} ms" + (spread > 40 ? "（ばらつきが大きいため、再測定をおすすめします）" : ""));
         DrawDots();
-        if (Gui.PrimaryButton(StartButton, "反映する"))
+        if (Gui.PrimaryButton(StartButton, "適用する"))
         {
             ConfigManager.Game.AudioOffsetMs = value;
             ConfigManager.SaveAll();
             SceneManager.Simple(new ModeSelectScene());
         }
-        if (Gui.Button(SecondButton, "もう一回")) StartRun();
+        if (Gui.Button(SecondButton, "もう一度測定")) StartRun();
     }
 
     private static void DrawLines(string first, string second)

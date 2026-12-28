@@ -115,7 +115,7 @@ public sealed class FeedbackScene : Scene
     private void Send()
     {
         draft.Insert(WindowsIme.Commit(), MaxLength);   // 変換の途中でボタンを押しても、消えないように
-        if (string.IsNullOrWhiteSpace(draft.Text)) { error = "内容を書いてください"; return; }
+        if (string.IsNullOrWhiteSpace(draft.Text)) { error = "内容を入力してください"; return; }
         string url = IssueUrl + "?title=" + Uri.EscapeDataString("TakeTaiko フィードバック") + "&body=" + Uri.EscapeDataString(draft.Text);
         try
         {
@@ -125,7 +125,7 @@ public sealed class FeedbackScene : Scene
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            error = "送信画面を開けませんでした。書いた内容は残しています";
+            error = "送信画面を開けませんでした。入力した内容は保持されています";
         }
     }
 
@@ -239,7 +239,7 @@ public sealed class FeedbackScene : Scene
         SmoothShapes.Rectangle(tile, 18, Gui.BoxHoverColor);
         DrawEnvelope(tile);
         FontManager.Draw("フィードバック", 520, 220, 44, Gui.SakuraColor);
-        FontManager.Draw("ご意見・不具合を書いてください", 522, 274, 24, Gui.SubTextColor);
+        FontManager.Draw("ご意見・不具合をお聞かせください", 522, 274, 24, Gui.SubTextColor);
         string count = $"{Count(draft.Text)} / {MaxLength}";
         float countWidth = FontManager.Measure(count, 24).X;
         FontManager.Draw(count, Box.X + Box.Width - countWidth, 274, 24, Count(draft.Text) >= MaxLength ? Gui.AccentColor : Gui.SubTextColor);
@@ -249,18 +249,18 @@ public sealed class FeedbackScene : Scene
         SmoothShapes.Rectangle(Box, 14, Gui.BoxColor);
         SmoothShapes.Border(Box, 14, 2f, Gui.AccentColor);
         if (draft.Text.Length == 0 && WindowsIme.CompositionText.Length == 0)
-            FontManager.Draw("例：選曲画面で箱を開けたとき、たまに一瞬ちらつきます", Box.X + TextPad, Box.Y + TextPad, TextSize, Gui.MutedTextColor);
+            FontManager.Draw("例：選曲画面でフォルダを開いたとき、一瞬ちらつくことがあります", Box.X + TextPad, Box.Y + TextPad, TextSize, Gui.MutedTextColor);
         DrawText();
 
         // 送り方のメモ
         SmoothShapes.Rectangle(NoteCard, 12, Gui.BoxColor);
         SmoothShapes.Border(NoteCard, 12, 1f, Gui.BorderColor);
-        FontManager.Draw("送信は次の画面（GitHub）で。投稿は公開されます", NoteCard.X + 24, NoteCard.Y + 18, 24, Gui.SubTextColor);
+        FontManager.Draw("次の画面（GitHub）で送信します。投稿内容は公開されます", NoteCard.X + 24, NoteCard.Y + 18, 24, Gui.SubTextColor);
 
         // 下：操作の説明・エラー・ボタン
         if (error.Length > 0) FontManager.Draw(error, 420, 846, 26, UiTheme.P.Error);
-        else FontManager.Draw(Platform.MobileHost.Hint("Enter：送信画面へ　Shift+Enter：改行　Esc：もどる"), 420, 848, 24, Gui.MutedTextColor);
-        if (Gui.Button(BackButton, "もどる")) OnBack();
+        else FontManager.Draw(Platform.MobileHost.Hint("Enter：送信画面へ　Shift+Enter：改行　Esc：戻る"), 420, 848, 24, Gui.MutedTextColor);
+        if (Gui.Button(BackButton, "戻る")) OnBack();
         if (Gui.PrimaryButton(SendButton, "送信画面へ")) Send();
     }
 

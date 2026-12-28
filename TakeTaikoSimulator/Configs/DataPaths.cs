@@ -123,8 +123,8 @@ public static class DataPaths
         Console.WriteLine($"[データ] ドキュメントのデータをコピーできませんでした: {error}");
         try
         {
-            Updates.UpdateDialog.Notice("前のデータをコピーできませんでした",
-                $"{error}\n\n前のデータは {source} に残っています。このままゲームを始めます。次に起動したとき、もう一度コピーします。");
+            Updates.UpdateDialog.Notice("以前のデータをコピーできませんでした",
+                $"{error}\n\n以前のデータは {source} に残っています。このままゲームを開始します。次回の起動時に、もう一度コピーを行います。");
         }
         catch (Exception ex) { Console.WriteLine($"[データ] お知らせを出せませんでした: {ex.Message}"); }
     }

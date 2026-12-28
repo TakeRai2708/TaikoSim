@@ -138,8 +138,8 @@ namespace TakeTaikoSimulator.Configs
             SystemAction.TrainingNextBar => "特訓：次の小節",
             SystemAction.TrainingFaster => "特訓：速度を上げる",
             SystemAction.TrainingSlower => "特訓：速度を下げる",
-            SystemAction.TrainingPreviousSection => "特訓：1区間もどる",
-            SystemAction.TrainingNextSection => "特訓：1区間すすむ",
+            SystemAction.TrainingPreviousSection => "特訓：1区間戻る",
+            SystemAction.TrainingNextSection => "特訓：1区間進む",
             SystemAction.TrainingAuto => "特訓：オート",
             SystemAction.TrainingBranch => "特訓：譜面分岐",
             SystemAction.TrainingMenu => "特訓：メニュー",
@@ -177,7 +177,7 @@ namespace TakeTaikoSimulator.Configs
 
             if (key == KeyboardKey.Null)
             {
-                message = "そのキーは使えません";
+                message = "このキーは使用できません";
                 return false;
             }
 
@@ -190,7 +190,7 @@ namespace TakeTaikoSimulator.Configs
             string? owner = yielding == null ? FindOwner(key) : null;
             if (owner != null)
             {
-                message = $"そのキーは{owner}で割り当てられています";
+                message = $"このキーはすでに{owner}に割り当てられています";
                 return false;
             }
 
@@ -201,12 +201,12 @@ namespace TakeTaikoSimulator.Configs
             }
             if (list.Contains(key))
             {
-                message = $"{key} はもう{name}に入っています";
+                message = $"{key} はすでに{name}に割り当てられています";
                 return false;
             }
             if (list.Count >= MaxKeysPerPart)
             {
-                message = $"{name}のキーは {MaxKeysPerPart} つまでです（いらないキーを外してから追加してください）";
+                message = $"{name}に設定できるキーは {MaxKeysPerPart} つまでです（不要なキーを外してから追加してください）";
                 return false;
             }
 
@@ -215,7 +215,7 @@ namespace TakeTaikoSimulator.Configs
             if (yielding is SystemAction moved)
             {
                 Fix();
-                message += $"（{GetSystemActionName(moved)}は {SystemKeys[moved]} に移しました）";
+                message += $"（{GetSystemActionName(moved)}は {SystemKeys[moved]} に変更しました）";
             }
             return true;
         }
@@ -226,7 +226,7 @@ namespace TakeTaikoSimulator.Configs
             if (DrumKeys.TryGetValue(part, out var old) && old.Contains(key))
             {
                 DrumKeys[part] = new() { key };
-                message = $"{GetDrumPartName(part)}を{key}にしました";
+                message = $"{GetDrumPartName(part)}を {key} に変更しました";
                 return true;
             }
             if (!TryAddDrumKey(part, key, out message)) return false;
@@ -248,19 +248,19 @@ namespace TakeTaikoSimulator.Configs
             // 今と同じキーなら何もしない
             if (SystemKeys.TryGetValue(action, out KeyboardKey current) && current == key)
             {
-                message = $"{name}はすでに{key}です";
+                message = $"{name}はすでに {key} に設定されています";
                 return true;
             }
 
             string? owner = FindOwner(key);
             if (owner != null)
             {
-                message = $"そのキーは{owner}で割り当てられています";
+                message = $"このキーはすでに{owner}に割り当てられています";
                 return false;
             }
 
             SystemKeys[action] = key;
-            message = $"{name}を{key}にしました";
+            message = $"{name}を {key} に変更しました";
             return true;
         }
 
@@ -280,7 +280,7 @@ namespace TakeTaikoSimulator.Configs
 
             // 0個になったら知らせる(0個でもOK。キーを別の場所に移すときに一度外せるように)
             message = list.Count == 0
-                ? $"{key} を{name}から外しました（{name}のキーが無くなりました）"
+                ? $"{key} を{name}から外しました（{name}にキーが割り当てられていません）"
                 : $"{key} を{name}から外しました";
             return true;
         }

@@ -130,7 +130,7 @@ public class StartActivity : Activity
         {
             using var copy = new MemoryStream();
             using (Stream from = Assets!.Open("bundle.zip")) from.CopyTo(copy);
-            StartItem item = now.Add("ゲームの素材", "", copy.Length);
+            StartItem item = now.Add("ゲームデータ", "", copy.Length);
             List(now, inbox);   // 曲やスキンも、先に全部並べておく
             item.State = StartState.Now;
             Unpacker.Extract(copy, folder, part => { item.Part = part; item.Note = ""; });
@@ -160,10 +160,10 @@ public class StartActivity : Activity
                     try
                     {
                         // 全部移せたときだけ、置いてあったものを消す
-                        if (!Directory.Exists(from)) throw new IOException("置き場所が、今は読めません");
+                        if (!Directory.Exists(from)) throw new IOException("保存場所を読み込めませんでした");
                         if (isFolder)
                         {
-                            if (!Directory.Exists(path)) throw new IOException("フォルダが、今は読めません");   // 部品が落ちた瞬間は、あるフォルダも「無い」と返ってくる
+                            if (!Directory.Exists(path)) throw new IOException("フォルダを読み込めませんでした");   // 部品が落ちた瞬間は、あるフォルダも「無い」と返ってくる
                             CopyFolder(path, Path.Combine(to, name), item, move: true);
                             RemoveEmpty(path);
                         }
@@ -181,12 +181,12 @@ public class StartActivity : Activity
                         Android.Util.Log.Info(TakeActivity.Tag, $"[Android] {name} の {attempt} 回目がだめだった：{ex.GetType().Name} {ex.Message}");
                         if (System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds < 60 && ex is not (InvalidDataException or NotSupportedException))
                         {
-                            item.Note = $"もう一度ためしています（{attempt}）";
+                            item.Note = $"再試行しています（{attempt}）";
                             Thread.Sleep(Math.Min(4000, 1000 * attempt));
                             continue;
                         }
                         item.State = StartState.Failed;
-                        now.Problem(name, ex is InvalidDataException ? "zip がこわれているか、コピーの途中です" : ex.Message);
+                        now.Problem(name, ex is InvalidDataException ? "zip が破損しているか、コピーが完了していません" : ex.Message);
                         break;
                     }
                 }

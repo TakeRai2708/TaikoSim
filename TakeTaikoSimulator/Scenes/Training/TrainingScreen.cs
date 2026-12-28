@@ -144,9 +144,9 @@ public partial class PlayScene
         SmoothShapes.Border(panel, 20, 2, Gui.BorderColor);
         (SystemAction Action, string Text, bool PausedOnly)[] keys =
         {
-            (SystemAction.TrainingPreviousSection, "1区間もどる", true), (SystemAction.TrainingNextSection, "1区間すすむ", true),
-            (SystemAction.TrainingPreviousBar, "1小節もどる", true), (SystemAction.TrainingNextBar, "1小節すすむ", true),
-            (SystemAction.TrainingFaster, "曲をはやく", false), (SystemAction.TrainingSlower, "曲をおそく", false),
+            (SystemAction.TrainingPreviousSection, "1区間戻る", true), (SystemAction.TrainingNextSection, "1区間進む", true),
+            (SystemAction.TrainingPreviousBar, "1小節戻る", true), (SystemAction.TrainingNextBar, "1小節進む", true),
+            (SystemAction.TrainingFaster, "曲を速くする", false), (SystemAction.TrainingSlower, "曲を遅くする", false),
             (SystemAction.TrainingAuto, "オートを切り替える", true), (SystemAction.TrainingBranch, "譜面分岐を切り替える", true),
         };
         for (int i = 0; i < keys.Length; i++)
@@ -163,12 +163,12 @@ public partial class PlayScene
             TrainingText(keys[i].Text, x + 110, y + 11, 28, held ? Gui.SakuraColor : color, 330);
         }
         bool warn = audioMessage.Length > 0;   // 曲が読めなかったときの注意
-        TrainingText(warn ? audioMessage : "区間・小節・オート・分岐は、止めているときに変えられます。おそくすると音も低くなります。",
+        TrainingText(warn ? audioMessage : "区間・小節・オート・分岐は、一時停止中に変更できます。曲を遅くすると、音も低くなります。",
             panel.X + 28, panel.Y + 312, 22, warn ? Color.Orange : Gui.SubTextColor, 900);
 
         (string Key, string Text)[] buttons =
         {
-            (start, trainingPaused ? "演奏する" : "止める"), (TrainingKey(SystemAction.TrainingMenu), "メニュー"), ("Esc", "長押しでおわる"),
+            (start, trainingPaused ? "演奏する" : "止める"), (TrainingKey(SystemAction.TrainingMenu), "メニュー"), ("Esc", "長押しで終了"),
         };
         for (int i = 0; i < buttons.Length; i++)
         {

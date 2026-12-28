@@ -31,7 +31,7 @@ namespace TakeTaikoSimulator.Audio
         public static bool IsAvailable { get; private set; } = false;
 
         // 今の状態(ホーム画面・設定パネルに表示する)
-        public static string Status { get; private set; } = "まだ準備していません";
+        public static string Status { get; private set; } = "準備が完了していません";
 
         // 今使っている出し方(設定と違うことがある：選んだ方式が使えなくて BASS にしたときなど)
         public static AudioOutputType CurrentType { get; private set; } = AudioOutputType.Bass;
@@ -156,7 +156,7 @@ namespace TakeTaikoSimulator.Audio
                 string takeAudioError = error;
                 if (TryInit(AudioOutputType.WasapiShared, GetBufferMs(sound, AudioOutputType.WasapiShared), 0, out error))
                 {
-                    Status = $"TakeAudioEngine が使えなかったので WASAPI 共有（BASS）で鳴らしています（{takeAudioError}）";
+                    Status = $"TakeAudioEngine を使用できないため、WASAPI 共有（BASS）で再生しています（{takeAudioError}）";
                     Console.WriteLine($"[音] {Status}");
                     return;
                 }
@@ -170,7 +170,7 @@ namespace TakeTaikoSimulator.Audio
                 int fallbackBuffer = Math.Clamp(sound.BassBufferMs, BufferMin, BufferMax);
                 if (TryInit(AudioOutputType.Bass, fallbackBuffer, 0, out string fallbackError))
                 {
-                    Status = $"{GetTypeName(wanted)} が使えなかったので BASS で鳴らしています（{error}）";
+                    Status = $"{GetTypeName(wanted)} を使用できないため、BASS で再生しています（{error}）";
                     Console.WriteLine($"[音] {Status}");
                     return;
                 }
@@ -178,7 +178,7 @@ namespace TakeTaikoSimulator.Audio
                 CleanUp();
             }
 
-            Status = $"音の準備に失敗しました（{error}）";
+            Status = $"音声の初期化に失敗しました（{error}）";
             Console.WriteLine($"[音] {Status}");
         }
 
@@ -206,7 +206,7 @@ namespace TakeTaikoSimulator.Audio
             // DirectSound・WASAPI・ASIO は Windows だけ。ほかの OS(macOS など)では BASS(その OS のふつうの出し方)か TakeAudioEngine にする
             if (type is not (AudioOutputType.Bass or AudioOutputType.TakeAudioEngine) && !OperatingSystem.IsWindows())
             {
-                error = "Windows だけの方式です";
+                error = "Windows 専用の出力方式です";
                 return false;
             }
             try
@@ -238,13 +238,13 @@ namespace TakeTaikoSimulator.Audio
             catch (BadImageFormatException)
             {
                 // 32bit版の dll を置いてしまったとき
-                error = "dll の種類が違います（x64 フォルダの方を使ってください）";
+                error = "dll の種類が異なります（x64 フォルダのファイルを使用してください）";
                 return false;
             }
             catch (EntryPointNotFoundException)
             {
                 // dll が古すぎる
-                error = "dll のバージョンが古いです（新しいものに入れ替えてください）";
+                error = "dll のバージョンが古いため使用できません（最新のものに差し替えてください）";
                 return false;
             }
         }
@@ -286,8 +286,8 @@ namespace TakeTaikoSimulator.Audio
             bassDeviceLatencyMs = info.Latency;
             BassBufferMs = Bass.GetConfig(Configuration.DeviceBufferLength);
             bassEngineMs = lowLatency ? LowLatencyEngineMs() : DefaultOutputEngineMs();
-            Console.WriteLine($"[音] {(directSound ? "DirectSound" : "BASS")}：機器の間隔 {Bass.GetConfig(Configuration.DevicePeriod)}ms を頼んだ" +
-                $"（{(lowLatency ? "共有の低遅延" : "ふつう")}）・BASS の測った遅れ {info.Latency}ms・機器の最小バッファ {info.MinBufferLength}ms・エンジンの見積もり {bassEngineMs:0.#}ms");
+            Console.WriteLine($"[音] {(directSound ? "DirectSound" : "BASS")}：機器の間隔 {Bass.GetConfig(Configuration.DevicePeriod)}ms を指定" +
+                $"（{(lowLatency ? "共有の低遅延" : "標準")}）・BASS の計測遅延 {info.Latency}ms・機器の最小バッファ {info.MinBufferLength}ms・エンジンの見積もり {bassEngineMs:0.#}ms");
 
             // 曲と叩いた音を入れるミキサー（OpenTaiko と同じ）。ミキサー自身がためる量は、バッファと同じ長さにする
             //   （ふつうの BASS の曲は 500ms ためる。ミキサーでそれをやると、叩いた音がその分遅れる）
@@ -313,7 +313,7 @@ namespace TakeTaikoSimulator.Audio
 
             string name = directSound ? "DirectSound" : "BASS";
             string buffer = bufferMs > 0 ? $"{bufferMs}ms" : "自動";
-            Status = $"{name}（バッファ {buffer}＋エンジン {bassEngineMs:0}ms{(bassMixerMode ? "・曲はミキサー／叩いた音は直接" : "")}）　BASS {Bass.Version}";
+            Status = $"{name}（バッファ {buffer}＋エンジン {bassEngineMs:0}ms{(bassMixerMode ? "・曲はミキサー経由／打音は直接出力" : "")}）　BASS {Bass.Version}";
             error = "";
             return true;
         }
@@ -350,7 +350,7 @@ namespace TakeTaikoSimulator.Audio
                 // 0 = 「音を出さない機器」で BASS を準備(音を出すのは BASSWASAPI の係)
                 if (!Bass.Init(0, 44100, DeviceInitFlags.Default))
                 {
-                    error = $"BASS の準備（{Bass.LastError}）";
+                    error = $"BASS を初期化できませんでした（{Bass.LastError}）";
                     return false;
                 }
                 bassInitialized = true;
@@ -382,7 +382,7 @@ namespace TakeTaikoSimulator.Audio
             if (!initialized)
             {
                 Errors code = Bass.LastError;
-                error = code == Errors.Busy ? "ほかのアプリが独り占めしています（Busy）" : code.ToString();
+                error = code == Errors.Busy ? "ほかのアプリが使用中です（Busy）" : code.ToString();
                 return false;
             }
             wasapiInitialized = true;
@@ -399,7 +399,7 @@ namespace TakeTaikoSimulator.Audio
             int mixer = BassMix.CreateMixerStream(info.Frequency, info.Channels, BassFlags.MixerNonStop | BassFlags.Float | BassFlags.Decode);
             if (mixer == 0)
             {
-                error = $"ミキサーを作れませんでした（{Bass.LastError}）";
+                error = $"ミキサーを作成できませんでした（{Bass.LastError}）";
                 return false;
             }
             Mixer = mixer;
@@ -421,14 +421,14 @@ namespace TakeTaikoSimulator.Audio
                 wasapiEngineMs = Math.Clamp(outputDevice.DefaultUpdatePeriod * 1000.0 * 2, 0, 60);
             Console.WriteLine($"[音] {(exclusive ? "WASAPI 排他" : lowLatencyShared ? "WASAPI 共有（低遅延）" : "WASAPI 共有")}：" +
                 $"バッファ {actualMs:0.##}ms{(eventDriven ? "×2" : "")}・エンジンの見積もり {wasapiEngineMs:0.#}ms・{info.Frequency}Hz" +
-                (lowLatencyShared ? $"・間隔 {LowLatencyPeriodMs}ms を頼んだ" : ""));
+                (lowLatencyShared ? $"・間隔 {LowLatencyPeriodMs}ms を指定" : ""));
 
             string name = exclusive ? "WASAPI 排他" : lowLatencyShared ? "WASAPI 共有・低遅延" : "WASAPI 共有";
-            string wantedText = lowLatencyShared ? "Windows におまかせ" : bufferMs > 0 ? $"{bufferMs}ms" : "自動";
+            string wantedText = lowLatencyShared ? "Windows の自動設定" : bufferMs > 0 ? $"{bufferMs}ms" : "自動";
             string buffers = eventDriven ? $"{actualMs:0.#}ms×2" : $"{actualMs:0.#}ms";
             string engine = wasapiEngineMs > 0 ? $"＋エンジン {wasapiEngineMs:0.#}ms" : "";
             Status = $"{name}（バッファ {buffers}{engine}／希望 {wantedText}・{info.Frequency}Hz）";
-            if (SharedEffectsUseSamples) Status = $"{name}（曲 {actualMs:0.#}ms{engine}／打音は別共有）";
+            if (SharedEffectsUseSamples) Status = $"{name}（曲 {actualMs:0.#}ms{engine}／打音は別の共有出力）";
             error = "";
             return true;
         }
@@ -444,7 +444,7 @@ namespace TakeTaikoSimulator.Audio
             Bass.Configure(Configuration.UpdateThreads, 0);
             if (!Bass.Init(0, 48000, DeviceInitFlags.Default))
             {
-                error = $"BASS の準備（{Bass.LastError}）";
+                error = $"BASS を初期化できませんでした（{Bass.LastError}）";
                 return false;
             }
             bassInitialized = true;
@@ -454,7 +454,7 @@ namespace TakeTaikoSimulator.Audio
             int mixer = BassMix.CreateMixerStream(rate, 2, BassFlags.MixerNonStop | BassFlags.Float | BassFlags.Decode);
             if (mixer == 0)
             {
-                error = $"ミキサーを作れませんでした（{Bass.LastError}）";
+                error = $"ミキサーを作成できませんでした（{Bass.LastError}）";
                 return false;
             }
             Mixer = mixer;
@@ -492,7 +492,7 @@ namespace TakeTaikoSimulator.Audio
 
             if (!Bass.Init(0, 44100, DeviceInitFlags.Default))
             {
-                error = $"BASS の準備（{Bass.LastError}）";
+                error = $"BASS を初期化できませんでした（{Bass.LastError}）";
                 return false;
             }
             bassInitialized = true;
@@ -510,7 +510,7 @@ namespace TakeTaikoSimulator.Audio
             int mixer = BassMix.CreateMixerStream((int)asioRate, 2, BassFlags.MixerNonStop | BassFlags.Float | BassFlags.Decode);
             if (mixer == 0)
             {
-                error = $"ミキサーを作れませんでした（{Bass.LastError}）";
+                error = $"ミキサーを作成できませんでした（{Bass.LastError}）";
                 return false;
             }
             Mixer = mixer;
@@ -518,7 +518,7 @@ namespace TakeTaikoSimulator.Audio
             // 出力の1チャンネル目にミキサーをつなぐ(Join = 2チャンネル目も一緒に)
             if (!BassAsio.ChannelEnableBass(false, 0, mixer, true))
             {
-                error = $"ASIO の出力にミキサーをつなげませんでした（{BassAsio.LastError}）";
+                error = $"ASIO の出力にミキサーを接続できませんでした（{BassAsio.LastError}）";
                 return false;
             }
 

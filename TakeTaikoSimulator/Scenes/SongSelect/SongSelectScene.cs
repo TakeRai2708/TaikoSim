@@ -988,7 +988,7 @@ namespace TakeTaikoSimulator.Scenes
                     if (item.SongCount == 0)
                     {
                         MenuSounds.Ka();
-                        ShowToast(item.Special == Special.Favorites ? Platform.MobileHost.Active ? "お気に入りはまだありません" : "お気に入りはまだありません（曲をえらんで F4 で入れられます）" : "曲がありません");
+                        ShowToast(item.Special == Special.Favorites ? Platform.MobileHost.Active ? "お気に入りの曲がありません" : "お気に入りの曲がありません（曲を選んで F4 を押すと追加できます）" : "曲がありません");
                         return;
                     }
                     if (item.Special == Special.DanSongs && !danPick)
@@ -1161,7 +1161,7 @@ namespace TakeTaikoSimulator.Scenes
         private void ToggleFavorite(SongEntry song)
         {
             bool added = SongHistory.ToggleFavorite(song.Key);
-            ShowToast(added ? $"お気に入りに入れました：{song.Title}" : $"お気に入りから外しました：{song.Title}");
+            ShowToast(added ? $"お気に入りに追加しました：{song.Title}" : $"お気に入りから外しました：{song.Title}");
             MenuSounds.Don();
             if (openSpecial == Special.Favorites && !added)
             {
@@ -2697,7 +2697,7 @@ namespace TakeTaikoSimulator.Scenes
             searchGenre = genre == 0 ? null : searchGenres[genre];
             int count = SearchResults().Count;
             FontManager.Draw($"一致する曲：{count}曲", 410, 600, 28, count == 0 ? Gui.SubTextColor : Gui.TextColor);
-            FontManager.Draw("指定しない項目は「すべて」のままで検索できます", 410, 650, 24, Gui.SubTextColor);
+            FontManager.Draw("条件を指定しない項目は「すべて」のままにしてください", 410, 650, 24, Gui.SubTextColor);
             if (Gui.Button(new(410, 725, 200, 56), "条件をクリア"))
             { searchText = ""; searchInput.Reset(""); searchScrollX = caretTimer = 0f; searchCourse = null; searchStars = null; searchGenre = null; }
             if (Gui.Button(new(1060, 725, 200, 56), "戻る")) OnBack();
@@ -2729,12 +2729,12 @@ namespace TakeTaikoSimulator.Scenes
         private static void DrawEmpty()
         {
             Text("曲がありません", 160, 360, 40, ErrorColor);
-            Text(OperatingSystem.IsIOS() ? "「ファイル」アプリの TakeTaiko の中に、曲の zip かフォルダを入れて、TakeTaiko を開き直してください。"
-                : "下のフォルダに、曲のフォルダ（.tja と .ogg が入ったもの）を入れてください。", 160, 430, 28, Color.White);
+            Text(OperatingSystem.IsIOS() ? "「ファイル」アプリの TakeTaiko に曲の zip またはフォルダを追加して、TakeTaiko を再起動してください。"
+                : "次のフォルダに、曲のフォルダ（.tja と .ogg が入ったもの）を追加してください。", 160, 430, 28, Color.White);
             // フォルダのパスは薄い灰色だと読めないので、うすい黄色にする
             Text(SongList.SongsFolder, 160, 480, 24, new Color(255, 236, 160, 255));
-            Text("カテゴリ分けしたいときは、box.def の入ったフォルダの中に入れてください。", 160, 530, 28, Color.White);
-            Text(Platform.MobileHost.Hint("入れたら、設定（F1）の「一般設定」→［曲の一覧を更新］を押してください。"), 160, 580, 28, Color.White);
+            Text("ジャンル別に表示する場合は、box.def が入ったフォルダの中に追加してください。", 160, 530, 28, Color.White);
+            Text(Platform.MobileHost.Hint("追加したら、設定（F1）の「一般」→［曲の一覧を再読み込み］を押してください。"), 160, 580, 28, Color.White);
         }
     }
 }

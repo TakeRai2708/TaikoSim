@@ -84,15 +84,15 @@ public partial class PlayScene
     private string TrainingItemHelp(TrainingItem item) => item switch
     {
         TrainingItem.Close => "メニューを閉じます",
-        TrainingItem.Options => "はやさ・ドロン・ランダム・音色などを変えます（いつもの設定も変わります）",
-        TrainingItem.Flow => "譜面を1行4小節で並べて見ます",
-        TrainingItem.Branch => course?.HasBranch == true ? "決定で、自動 → 普通 → 玄人 → 達人 と切り替わります" : "この譜面には分岐がありません",
+        TrainingItem.Options => "はやさ・ドロン・ランダム・音色などを変更します（通常の演奏の設定にも反映されます）",
+        TrainingItem.Flow => "譜面を1行4小節で一覧表示します",
+        TrainingItem.Branch => course?.HasBranch == true ? "決定を押すと、自動 → 普通 → 玄人 → 達人 の順に切り替わります" : "この譜面には分岐がありません",
         TrainingItem.Section => trainingSection.Ready
-            ? $"ジャンプポイント（{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節）の中だけを演奏します"
-            : "先にジャンプポイントを決めます（決定で設定へ）",
+            ? $"ジャンプポイント（{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節）の区間だけを演奏します"
+            : "先にジャンプポイントの設定が必要です（決定を押すと設定画面へ）",
         TrainingItem.Last => "最後の小節へ移動します",
         TrainingItem.First => "最初の小節へ移動します",
-        _ => "開始と終わりの小節を選びます。選ぶと区間演奏がオンになります",
+        _ => "開始と終了の小節を選択します。選択すると、区間演奏がオンになります",
     };
 
     private void DrawTrainingMenu()
@@ -111,7 +111,7 @@ public partial class PlayScene
                 selected ? Gui.OnAccentColor : Gui.TextColor);
         }
         Gui.DrawCentered(TrainingItemHelp((TrainingItem)trainingMenuCursor), new Rectangle(TrainingMenuPanel.X, 846, TrainingMenuPanel.Width, 54), 32, Gui.TextColor);
-        Gui.DrawCentered(Platform.MobileHost.Active ? "さわって決定　「もどる」でとじる" : "← →：選ぶ　Enter：決定　Esc：とじる", new Rectangle(TrainingMenuPanel.X, 902, TrainingMenuPanel.Width, 40), 24, Gui.SubTextColor);
+        Gui.DrawCentered(Platform.MobileHost.Active ? "タップ：決定　戻る：閉じる" : "← →：選択　Enter：決定　Esc：閉じる", new Rectangle(TrainingMenuPanel.X, 902, TrainingMenuPanel.Width, 40), 24, Gui.SubTextColor);
     }
 
     // 縦書き。1文字ずつ下に並べる（「：」は横に向け、小さい字は右上に寄せる）。長いときは縮める

@@ -178,7 +178,7 @@ internal static class TakeActivity
         UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
         {
             if (screen == null || screen.PresentedViewController != null) { done(null); return; }
-            UIAlertController box = UIAlertController.Create("文字を入れる", null, UIAlertControllerStyle.Alert);
+            UIAlertController box = UIAlertController.Create("文字を入力", null, UIAlertControllerStyle.Alert);
             box.AddTextField(field => field.ReturnKeyType = UIReturnKeyType.Done);
             void Send(string? text)
             {
@@ -186,7 +186,7 @@ internal static class TakeActivity
                 screen.View?.BecomeFirstResponder();   // 外付けキーボードを、またゲームで受け取る
             }
             UIAlertAction enter = UIAlertAction.Create("決定", UIAlertActionStyle.Default, _ => Send(box.TextFields?[0].Text ?? ""));
-            box.AddAction(UIAlertAction.Create("やめる", UIAlertActionStyle.Cancel, _ => Send(null)));
+            box.AddAction(UIAlertAction.Create("キャンセル", UIAlertActionStyle.Cancel, _ => Send(null)));
             box.AddAction(enter);
             box.PreferredAction = enter;   // キーボードの「完了」でも決定になる
             screen.PresentViewController(box, true, null);

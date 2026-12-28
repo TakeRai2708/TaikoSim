@@ -25,10 +25,10 @@ if (room != DuelRoom.FromPassphrase(endpoint, $" {secret} ") ||
     throw new Exception("duel routing");
 var a = Join(room);
 await Expect(a, "待って");
-await Expect(Join(room, 2), "違います");
+await Expect(Join(room, 2), "相手と異なります");
 var b = Join(room);
 await Expect(b, "開始まで");
-await Expect(Join(room), "満室");
+await Expect(Join(room), "満員");
 if (a.Started || b.Started) throw new Exception("early start");
 await Expect(a, "相手 0");
 if (!a.Started || !b.Started) throw new Exception("late start");
@@ -50,7 +50,7 @@ a = Join(room);
 b = Join(room);
 await Expect(a, "開始まで");
 b.Leave();
-await Expect(a, "対戦中止");
+await Expect(a, "対戦を中止しました");
 
 var cancelled = a;
 room = Room();
@@ -87,6 +87,6 @@ var offline = new OnlineDuel(new DuelRoom(new Uri("http://127.0.0.1:9/duel/v2"),
     typeof(Program).Assembly.Location, 3);
 var watch = System.Diagnostics.Stopwatch.StartNew();
 await Expect(offline, "不安定");
-for (int i = 0; i < 200 && !offline.Status.Contains("対戦中止"); i++) await Task.Delay(50);
-if (!offline.Status.Contains("対戦中止") || watch.ElapsedMilliseconds < 5500) throw new Exception($"retry {watch.ElapsedMilliseconds} {offline.Status}");
+for (int i = 0; i < 200 && !offline.Status.Contains("対戦を中止しました"); i++) await Task.Delay(50);
+if (!offline.Status.Contains("対戦を中止しました") || watch.ElapsedMilliseconds < 5500) throw new Exception($"retry {watch.ElapsedMilliseconds} {offline.Status}");
 Console.WriteLine("PASS: matching, countdown, live scores, rival stats, win/loss, disconnect, draw, v1 compatibility, retry");

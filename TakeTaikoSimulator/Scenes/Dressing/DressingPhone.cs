@@ -161,7 +161,7 @@ public sealed partial class DressingScene
         float x = PhoneSide + PhonePad, width = PhoneCards - PhonePad * 2, y = 40 - phoneScroll;
         if (Row("名前", Current.Plate.Name)) BeginNameEdit();
         if (Row("称号", Current.Plate.Title.Length == 0 ? "なし" : Current.Plate.Title)) BeginNameEdit(true);
-        FontManager.Draw(rankChoices[Slot].Length == 1 ? "段位（まだ合格した段位がありません）" : "段位（合格したものから選べます）", x, y + 20, 30, Gui.SakuraColor);
+        FontManager.Draw(rankChoices[Slot].Length == 1 ? "段位（合格した段位がありません）" : "段位（合格した段位から選択できます）", x, y + 20, 30, Gui.SakuraColor);
         y += 76;
         float w = (width - PhoneGap) / 2;
         for (int i = 0; i < rankChoices[Slot].Length; i++)
@@ -180,7 +180,7 @@ public sealed partial class DressingScene
             SmoothShapes.Rectangle(row, 24, Gui.WithAlpha(UiTheme.P.Card, 1f));
             FontManager.Draw(label, row.X + 32, row.Y + 26, 28, Gui.SubTextColor);
             FontManager.Draw(value, row.X + 32, row.Y + 72, 40 * Math.Min(1, (width - 370) / Math.Max(1, FontManager.Measure(value, 40).X)), Gui.TextColor);
-            return Gui.Button(new Rectangle(row.X + width - 32 - 270, row.Y + 24, 270, 104), "書きかえる", 34);
+            return Gui.Button(new Rectangle(row.X + width - 32 - 270, row.Y + 24, 270, 104), "変更する", 34);
         }
     }
 
@@ -217,7 +217,7 @@ public sealed partial class DressingScene
         if (appliedAge >= 0 && !asking && !naming)
             Gui.DrawCentered("保存しました", new Rectangle(panel.X, 910, panel.Width, 60), 36, Raylib.ColorAlpha(Gui.TextColor, Math.Clamp((2 - appliedAge) / .3f, 0, 1)));
         else if (drafts.Values.Any(d => d.Dirty))
-            Gui.DrawCentered("右の「適用」で保存します", new Rectangle(panel.X, 910, panel.Width, 60), 30, Gui.SubTextColor);
+            Gui.DrawCentered("右の「適用」を押すと保存されます", new Rectangle(panel.X, 910, panel.Width, 60), 30, Gui.SubTextColor);
     }
 
     // カードの絵。見えているカードの分だけ、裏のスレッドで読んで小さくしておく（元の絵は大きくて、100 以上ある）

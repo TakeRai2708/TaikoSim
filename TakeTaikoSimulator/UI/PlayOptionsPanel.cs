@@ -139,7 +139,7 @@ namespace TakeTaikoSimulator.UI
                 GetBool = () => Cfg.ShowScoreboard, SetBool = v => Cfg.ShowScoreboard = v },
             new Item { Label = "オート連打", Kind = Kind.AutoRoll,
                 GetInt = () => Cfg.AutoRollPerSecond, SetInt = v => Cfg.AutoRollPerSecond = v },
-            new Item { Label = "毎回同じ出方", Kind = Kind.Toggle,
+            new Item { Label = "毎回同じ配置", Kind = Kind.Toggle,
                 GetBool = () => Cfg.AutoFixedPattern, SetBool = v => Cfg.AutoFixedPattern = v },
         };
 
@@ -565,9 +565,9 @@ namespace TakeTaikoSimulator.UI
 
         private static string ErrorText(Item item) => item.Kind switch
         {
-            Kind.HiSpeed => "0〜100 の数字を入れてね",
-            Kind.AutoRoll => "0〜1000 の整数を入れてね",
-            _ => "0〜100 の整数を入れてね",
+            Kind.HiSpeed => "0〜100 の数値を入力してください",
+            Kind.AutoRoll => "0〜1000 の整数を入力してください",
+            _ => "0〜100 の整数を入力してください",
         };
 
         // ===== 描く(マウスの操作もここで受け取る) =====
