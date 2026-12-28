@@ -48,7 +48,7 @@ public sealed partial class DressingScene
             float y = panel.Y + 74 + row * 84;
             FontManager.Draw(name, panel.X + 24, y, 22, Gui.SubTextColor);
             int old = (int)MathF.Round(value);
-            return Gui.Slider("plate-text:" + row, new(panel.X + 30, y + 32, 250, 34), new(panel.X + 304, y + 27, 72, 42), old, min, max);
+            return Gui.Slider("plate-text:" + row, new(panel.X + 30, y + 32, 250, 34), new(panel.X + 304, y + 27, 72, 42), old, min, max, row: new(panel.X + 8, y - 6, panel.Width - 16, 80));
         }
         // 触った項目だけを変える（自動の半端な値を、触っていないのに丸めて「変えた」ことにしない）
         float Pick(int value, float before) => value == (int)MathF.Round(before) ? before : value;
@@ -85,5 +85,6 @@ public sealed partial class DressingScene
         }
         else FontManager.Draw("今は自動で決めています", reset.X, reset.Y + 14, 24, Gui.MutedTextColor);
         FontManager.Draw("名札の称号をドラッグしても動かせます", at.X, at.Y + 80 * scale + 14, 22, Gui.SubTextColor);
+        FontManager.Draw("スライダーにマウスを乗せると、←→で1ずつ動かせます", at.X, at.Y + 80 * scale + 46, 22, Gui.SubTextColor);
     }
 }

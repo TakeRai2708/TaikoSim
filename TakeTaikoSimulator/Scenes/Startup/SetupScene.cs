@@ -494,7 +494,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             Rectangle bar = new Rectangle(ControlX, y + 7, BoxX - ControlX - 12, 30);
             Rectangle box = new Rectangle(BoxX, y + 4, Right - BoxX, 36);
-            return Gui.Slider(id, bar, box, value, min, max);
+            return Gui.Slider(id, bar, box, value, min, max, row: new Rectangle(Left, y, Right - Left, 46));
         }
 
         // 4ページ目：叩くキー

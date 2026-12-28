@@ -171,6 +171,7 @@ namespace TakeTaikoSimulator.UI
 
         private int cursor;            // 選んでいる項目
         private const float AutoNoticeX = 490f, AutoNoticeY = 830f;   // お知らせの帯の絵の左上（前は 板の右どなり, 950）
+        private string noticeText = InfoBar.AutoOnText;
         private float autoNoticeAge = -1f;   // 「オートプレイ中は記録されません」を出してからの秒（-1 なら出していない）
         private const float AutoNoticeSeconds = 4f;
         private int editRow = -1;      // 数字を入力中の項目(-1 ならしていない)
@@ -423,7 +424,7 @@ namespace TakeTaikoSimulator.UI
         private void Change(int row, int dir)
         {
             Item item = items[row];
-            bool autoBefore = Cfg.AutoPlay;
+            bool autoBefore = Cfg.AutoPlay, slowBefore = Cfg.PlaySpeed < 0.999f;
             switch (item.Kind)
             {
                 case Kind.Disabled:
@@ -475,8 +476,11 @@ namespace TakeTaikoSimulator.UI
             }
             undoReset = null;
             // オートプレイを「する」にした：記録が残らないことを、板の右に帯で知らせる（UI/InfoBar.cs）
-            if (Cfg.AutoPlay && !autoBefore) autoNoticeAge = 0f;
-            else if (!Cfg.AutoPlay) autoNoticeAge = -1f;
+            //   演奏速度を 1.0 より遅くしたときも同じ（12/28）
+            bool slow = Cfg.PlaySpeed < 0.999f;
+            if (Cfg.AutoPlay && !autoBefore) (autoNoticeAge, noticeText) = (0f, InfoBar.AutoOnText);
+            else if (slow && !slowBefore) (autoNoticeAge, noticeText) = (0f, InfoBar.SlowText);
+            else if (noticeText == InfoBar.SlowText ? !slow : !Cfg.AutoPlay) autoNoticeAge = -1f;
             SaveOptions();
             PlayOptionSound(don: false);
         }
@@ -623,7 +627,7 @@ namespace TakeTaikoSimulator.UI
             // オートプレイを「する」にしたときのお知らせ。
             // 11/22 たけらいの指定：難易度の板のすぐ下（えらぶ／決定の案内にかぶらない所）。
             // 帯の見えている部分のまん中が、難易度の板のまん中 x≈956・y≈887 に来るようにする
-            InfoBar.Draw(AutoNoticeX, AutoNoticeY, InfoBar.AutoOnText, InfoBar.AlphaAt(autoNoticeAge, AutoNoticeSeconds));
+            InfoBar.Draw(AutoNoticeX, AutoNoticeY, noticeText, InfoBar.AlphaAt(autoNoticeAge, AutoNoticeSeconds));
         }
 
         // ----- 板と、左上の 1P の印 -----

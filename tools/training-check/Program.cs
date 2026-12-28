@@ -288,6 +288,13 @@ Console.WriteLine($"PASS: {passed} checks including eased scrolling and hold rep
         Check(rows.Count == 1 && rows.Contains("x/good.tja"), "欠けた行だけ読み直す");
     }
     finally { if (before == null) File.Delete(cache); else File.WriteAllBytes(cache, before); }
+    // 演奏速度を遅くした演奏だけ、記録に残さない（たけらい「B」）
+    foreach (float speed in GameConfig.PlaySpeeds)
+    {
+        var play = new PlayScene("");
+        typeof(PlayScene).GetField("playSpeed", all)!.SetValue(play, (double)speed);
+        Check((bool)typeof(PlayScene).GetProperty("SlowPlay", all)!.GetValue(play)! == speed < 1f, $"演奏速度 {speed} の記録");
+    }
     // 1回だけの動きが終わったら、次の動きは頭から始まる（長さがちがっても）
     foreach (var (first, then) in new[] { (500, 1000), (1000, 300), (400, 400) })
     {

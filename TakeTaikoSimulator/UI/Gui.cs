@@ -176,15 +176,21 @@ namespace TakeTaikoSimulator.UI
 
         // スライダーのドラッグ中のID
         private static string? draggingId;
+        private static float dragOffset;       // つまみをつかんだとき、真ん中からどれだけずれた所をつかんだか
 
         // 選択中のスライダーのID(←→キーで動かせる)
         private static string? focusedId;
+        // マウスが乗っているスライダー。クリックしなくても ←→ が効く(12/28 たけらい「一回クリックしないと矢印がキーで動かせない」)
+        private static string? hoveredId;
+        private static int hoveredFrame = -10;
+        private static Vector2 focusMouse;     // クリックで選んだときのマウスの場所（そこから動くまでは、選んだほうが相手）
 
         // 数値の直接入力
         private static string? editingId;
         private static readonly TextInputBuffer editInput = new();
         private static bool editSelectAll;  // 全選択中か(打つと上書き)
         private static float caretTimer;
+        private static (float X, int Value) dragStart;
 
         // プルダウン
         private static string? popupId;
@@ -202,7 +208,8 @@ namespace TakeTaikoSimulator.UI
         public static bool IsPopupOpen => popupId != null;
 
         // スライダーを選択中か(←→で動かせる状態)
-        public static bool IsSliderFocused => focusedId != null;
+        //   設定パネルの後ろの画面も BeginFrame を呼ぶので、2回前までに描いたものは「今」と数える
+        public static bool IsSliderFocused => focusedId != null || hoveredId != null && frameNo - hoveredFrame <= 2;
 
         // ===== 毎フレームの準備 =====
 
@@ -241,6 +248,7 @@ namespace TakeTaikoSimulator.UI
         {
             draggingId = null;
             focusedId = null;
+            hoveredId = null;
             editingId = null;
             popupId = null;
             popupResults.Clear();
@@ -259,6 +267,9 @@ namespace TakeTaikoSimulator.UI
         {
             return mouseInputEnabled && Raylib.CheckCollisionPointRec(mouse, area) && Raylib.CheckCollisionPointRec(mouse, clip);
         }
+
+        // 部品を光らせるか。スライダーをつかんでいる間は、通りすがりの部品を光らせない
+        private static bool Hovering(Rectangle area) => !blocked && draggingId == null && IsMouseOver(area);
 
         // クリックされたか(プルダウンが開いている間は反応しない)
         public static bool Clicked(Rectangle area)
@@ -297,7 +308,7 @@ namespace TakeTaikoSimulator.UI
         // ボタン。クリックされたら true
         public static bool Button(Rectangle area, string text, float size = 26)
         {
-            bool hover = !blocked && IsMouseOver(area);
+            bool hover = Hovering(area);
             float h = HoverAnim("btn", area, text, hover);
             float press = HoverAnim("btnp", area, text, hover && mouseDown);
             Rectangle body = Pressed(area, press);
@@ -311,7 +322,7 @@ namespace TakeTaikoSimulator.UI
         // 決定・適用など、主な操作の朱色のボタン
         public static bool PrimaryButton(Rectangle area, string text, float size = 26)
         {
-            bool hover = !blocked && IsMouseOver(area);
+            bool hover = Hovering(area);
             float h = HoverAnim("pbtn", area, text, hover);
             float press = HoverAnim("pbtnp", area, text, hover && mouseDown);
             Rectangle body = Pressed(area, press);
@@ -325,7 +336,7 @@ namespace TakeTaikoSimulator.UI
         // チェックボックス。area は行全体(文字の部分を押してもON/OFFできる)
         public static bool Checkbox(Rectangle area, string text, bool value)
         {
-            bool hover = !blocked && IsMouseOver(area);
+            bool hover = Hovering(area);
             Label(text, area.X, area.Y + 4, 26);
 
             // ON/OFF は共通の丸いノブにする。丸は 0.1秒くらいでスッとすべって、色もじわっと変わる
@@ -345,21 +356,34 @@ namespace TakeTaikoSimulator.UI
 
         // スライダー＋数値ボックス
         // bar：ドラッグする部分、box：数字の部分(クリックで直接入力)
-        // クリックすると選択中になり、←→で±1、Shift＋←→で±10
-        public static int Slider(string id, Rectangle bar, Rectangle box, int value, int min, int max, bool tenths = false)
+        // row：その項目の行全体。マウスを乗せるだけで、←→で±1、Shift＋←→で±10（クリックすると、マウスが離れても選んだまま）
+        public static int Slider(string id, Rectangle bar, Rectangle box, int value, int min, int max, bool tenths = false, Rectangle? row = null)
         {
+            // つかめる所は、左右にもつまみの大きさの分だけ広げる（端にあるとき、つまみの外側の半分がつかめなかった）
+            Rectangle grip = new(bar.X - 12f, bar.Y, bar.Width + 24f, bar.Height);
             string Format(int v) => tenths ? (v / 10m).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : v.ToString();
             // ----- 選択(クリックで選択、ほかの場所をクリックで解除) -----
-            if (Clicked(bar) || Clicked(box))
+            if (Clicked(grip) || Clicked(box))
             {
                 focusedId = id;
+                focusMouse = mouse;
             }
-            else if (focusedId == id && mousePressed && !IsMouseOver(bar) && !IsMouseOver(box))
+            else if (focusedId == id && mousePressed && !IsMouseOver(grip) && !IsMouseOver(box))
             {
                 focusedId = null;
             }
 
-            bool focused = focusedId == id;
+            // マウスを動かして乗せたら、そっちが相手になる（前にクリックしたスライダーの選択は外す）
+            bool over = !blocked && draggingId == null && editingId == null
+                && (IsMouseOver(grip) || IsMouseOver(box) || row is Rectangle whole && IsMouseOver(whole));
+            if (over)
+            {
+                if (focusedId != id && mouse != focusMouse) focusedId = null;
+                hoveredId = id;
+                hoveredFrame = frameNo;
+            }
+
+            bool focused = focusedId == id || over && focusedId == null;
 
             // ----- ←→キーで動かす(数値入力中とプルダウン表示中は無効) -----
             if (focused && editingId != id && !blocked)
@@ -374,17 +398,26 @@ namespace TakeTaikoSimulator.UI
             }
 
             // ----- バー -----
-            if (Clicked(bar)) draggingId = id;
-
-            if (draggingId == id && mouseDown)
+            if (Clicked(grip))
             {
-                float t = Math.Clamp((mouse.X - bar.X) / bar.Width, 0f, 1f);
+                draggingId = id;
+                // つまみをつかんだときは、その場から動かす（前は、つまみの端を押しただけで値がずれた）。それ以外の所は、押した所へ飛ぶ
+                float knobX = bar.X + bar.Width * (max == min ? 0f : Math.Clamp((value - min) / (float)(max - min), 0f, 1f));
+                dragOffset = Math.Abs(mouse.X - knobX) <= 14f ? mouse.X - knobX : 0f;
+                dragStart = (mouse.X, value);
+            }
+
+            if (draggingId == id && mouseDown && mouse.X == dragStart.X && dragOffset != 0f) value = dragStart.Value;   // つかんだだけ
+            else if (draggingId == id && mouseDown)
+            {
+                dragStart.X = float.NaN;
+                float t = Math.Clamp((mouse.X - dragOffset - bar.X) / bar.Width, 0f, 1f);
                 value = (int)MathF.Round(min + t * (max - min));
             }
 
             float ratio = max == min ? 0f : Math.Clamp((value - min) / (float)(max - min), 0f, 1f);
             bool dragging = draggingId == id;
-            bool barHover = !blocked && IsMouseOver(bar);
+            bool barHover = Hovering(grip);
 
             // つまみの場所：ドラッグ中はマウスにぴったり、キーや数字入力で変えたときはスッと動く
             float shown = dragging ? SetAnim($"sl:v:{id}", ratio) : Approach($"sl:v:{id}", ratio, 22f);
@@ -475,11 +508,12 @@ namespace TakeTaikoSimulator.UI
             }
 
             // 数字の箱は角を丸くして、細いふち
-            bool boxHover = !blocked && IsMouseOver(box);
+            bool boxHover = Hovering(box);
             float bhov = HoverAnim("slbox", box, id, boxHover);
             if (editing) Glow(box, ControlRadius, AccentColor, 0.7f);
             SmoothShapes.Rectangle(box, ControlRadius, editing ? BackgroundColor : Lerp(BoxColor, BoxHoverColor, bhov));
-            SmoothShapes.Border(box, ControlRadius, editing ? 2f : 1f, editing ? AccentColor : BorderColor);
+            // ←→で動かせるスライダーは、数字の箱のふちも朱色にする（つまみの光だけだと、どれが動くか分かりにくい）
+            SmoothShapes.Border(box, ControlRadius, editing ? 2f : 1f + 0.5f * glow, editing ? AccentColor : Lerp(BorderColor, AccentColor, glow));
 
             if (editing)
             {
@@ -528,7 +562,7 @@ namespace TakeTaikoSimulator.UI
             for (int i = 0; i < options.Length; i++)
             {
                 Rectangle item = new Rectangle(area.X + 3f + i * cell, area.Y + 3f, cell, area.Height - 6f);
-                bool hover = !blocked && IsMouseOver(item);
+                bool hover = Hovering(item);
                 float h = Approach($"seg:{id}:{i}", hover && i != selected ? 1f : 0f, 18f);
                 DrawCentered(options[i], item, 22, i == selected ? OnAccentColor : Lerp(SubTextColor, TextColor, h));
                 if (Clicked(item)) result = i;
@@ -556,7 +590,7 @@ namespace TakeTaikoSimulator.UI
             }
 
             bool open = popupId == id;
-            bool hover = !blocked && IsMouseOver(area);
+            bool hover = Hovering(area);
             float h = HoverAnim("dd", area, id, hover || open);
             float openGlow = Approach($"dd:o:{id}", open ? 1f : 0f, 16f);
             Glow(area, ControlRadius, AccentColor, openGlow * 0.7f);
