@@ -458,8 +458,20 @@ foreach (var (label, Client) in transports)
     finally { root.Delete(true); }
     await host.Leave();
     await Denied(guest.Status(), HttpStatusCode.NotFound);
-    // ホストがゲームを閉じた（ホストの役目が止まった）ら、答えが無いまま8秒で失敗する（60秒も待たない）
+    // ホストが解散して役目を終えても、しばらくは「ルームがない」と答える（参加者が、だれもいないルームに残らないように。12/28）
     hostSide.Closed(host);
+    await Denied(guest.Status(), HttpStatusCode.NotFound);
+    // すぐ次のルームを作っても、前の受付が新しいルームの要求を横取りしない
+    var again = hostSide.ForCreate();
+    await again.Enter(true, "次のルーム", "public", "");
+    for (int i = 0; i < 20; i++)
+    {
+        var late = guestSide.ForJoin(hostSide.Share(again.Id), out string next);
+        await late.Enter(false, next, "", "");
+        await late.Leave();
+    }
+    // ホストのゲームが落ちた（だれも答えない）ら、答えが無いまま8秒で失敗する（60秒も待たない）
+    guest = new RoomClient(new PacketRoomTransport(net.Join("LONELYPEER"), "NOBODY"));
     var timer = System.Diagnostics.Stopwatch.StartNew();
     try { await guest.Status(); throw new Exception("no host"); }
     catch (HttpRequestException e) when (e.StatusCode == null) { }

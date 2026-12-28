@@ -111,7 +111,7 @@ internal sealed class BotRunner
                 {
                     return;   // ルームが終わった・新しい演奏に変わった
                 }
-                catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
+                catch (Exception)
                 {
                     if (Environment.TickCount64 - lastOk >= RetryMs) return;
                 }
