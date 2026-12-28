@@ -387,22 +387,49 @@ internal sealed class Library
     public Done Trash(IReadOnlyList<ManageItem> items, string? currentSkin, Action<int>? progress = null)
     {
         Done done = new();
-        for (int i = 0; i < items.Count; i++)
+        RecycleBin.ForgetDrives();
+        for (int start = 0; start < items.Count; start += TrashTogether)
         {
-            ManageItem item = items[i];
-            try
+            ManageItem[] group = items.Skip(start).Take(TrashTogether).ToArray();
+            Exception?[] errors = new Exception?[group.Length];
+            // 入れる前の確かめ（重複は、中身を全部見比べる）。4つずつ同時に
+            Parallel.For(0, group.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
             {
-                if (item.State == ItemState.Standard) throw new IOException("標準スキンのため、削除できません");
-                if (!Songs && SamePath(item.Target.Folder, currentSkin)) throw new IOException("現在使用しているスキンのため、削除できません");
-                if (item.State == ItemState.Duplicate && !SameBytes(item.Used!, item.Old!))
-                    throw new IOException("内容が完全には一致しないため、移動しませんでした");
-                foreach (string path in item.Target.Paths) { RecycleBin.Send(path); done.Trashed.Add(path); }
-                done.Count++;
+                try { CheckTrash(group[i], currentSkin); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { errors[i] = ex; }
+            });
+            // フォルダごとのものは、まとめて入れる
+            List<string> folders = group.Where((item, i) => errors[i] == null && item.Target.WholeFolder).Select(item => item.Target.Folder).ToList();
+            Dictionary<string, Exception> failed = RecycleBin.SendAll(folders);
+            for (int i = 0; i < group.Length; i++)
+            {
+                ManageItem item = group[i];
+                try
+                {
+                    if (errors[i] is Exception error) throw error;
+                    if (item.Target.WholeFolder)
+                    {
+                        if (failed.TryGetValue(item.Target.Folder, out Exception? reason)) throw reason;
+                        done.Trashed.Add(item.Target.Folder);
+                    }
+                    // 譜面と音が別々のものは、譜面が入れられなかったら音を残すように、1つずつ
+                    else foreach (string path in item.Target.Paths) { RecycleBin.Send(path); done.Trashed.Add(path); }
+                    done.Count++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Problem(done, item, ex); }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Problem(done, item, ex); }
-            progress?.Invoke(i + 1);
+            progress?.Invoke(start + group.Length);
         }
         return done;
+    }
+    private const int TrashTogether = 32;   // 一度に入れる数。多すぎると、進み具合が長い間動かない
+
+    private void CheckTrash(ManageItem item, string? currentSkin)
+    {
+        if (item.State == ItemState.Standard) throw new IOException("標準スキンのため、削除できません");
+        if (!Songs && SamePath(item.Target.Folder, currentSkin)) throw new IOException("現在使用しているスキンのため、削除できません");
+        if (item.State == ItemState.Duplicate && !SameBytes(item.Used!, item.Old!))
+            throw new IOException("内容が完全には一致しないため、移動しませんでした");
     }
 
     /// <summary>したことを逆にたどって元に戻す。戻せなかったものは Problems と Left に入る</summary>

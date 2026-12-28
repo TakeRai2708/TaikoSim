@@ -35,23 +35,66 @@ internal static class RecycleBin
             return;
         }
         if (!OperatingSystem.IsWindows()) throw new IOException("この OS ではごみ箱を使用できません");
+        CheckWindows(path);
 
+        var (code, aborted) = Delete([path]);
+        if (code != 0 || aborted)
+            throw new IOException(code is 0x20 or 0x21 ? "ほかのアプリが使用中です" : $"ごみ箱に移動できませんでした（{code}）");
+        if (File.Exists(path) || Directory.Exists(path)) throw new IOException("ごみ箱に移動できませんでした");
+    }
+
+    /// <summary>いくつもまとめてごみ箱に入れる。だめだったものだけ、理由を返す（12/29：1つずつ頼むと、2800曲で約17分かかっていた）</summary>
+    public static Dictionary<string, Exception> SendAll(IReadOnlyList<string> paths)
+    {
+        Dictionary<string, Exception> failed = new();
+        if (MoveFolder == null && OperatingSystem.IsWindows() && paths.Count > 1)
+        {
+            // まとめて頼めるものだけ先に入れる。残ったもの（使用中・入れられない場所など）は、下で1つずつ入れて理由を調べる
+            List<string> ready = new();
+            foreach (string path in paths)
+            {
+                string full = Path.GetFullPath(path);
+                try { CheckWindows(full); }
+                catch (IOException) { continue; }
+                if (File.Exists(full) || Directory.Exists(full)) ready.Add(full);
+            }
+            if (ready.Count > 0) Delete(ready);
+            HashSet<string> sent = new(ready.Where(p => !File.Exists(p) && !Directory.Exists(p)), StringComparer.OrdinalIgnoreCase);
+            paths = paths.Where(p => !sent.Contains(Path.GetFullPath(p))).ToList();
+        }
+        foreach (string path in paths)
+        {
+            try { Send(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed[path] = ex; }
+        }
+        return failed;
+    }
+
+    // ごみ箱があると分かったドライブ。調べるたびに、Windows がごみ箱の中身を全部数えるので、1回の操作の間は覚えておく（Library.Trash の始めに忘れる）
+    private static readonly HashSet<string> drives = new(StringComparer.OrdinalIgnoreCase);
+    public static void ForgetDrives() => drives.Clear();
+
+    // ごみ箱に入れられる場所か
+    private static void CheckWindows(string path)
+    {
         string root = Path.GetPathRoot(path) ?? "";
         QueryInfo info = new() { Size = Marshal.SizeOf<QueryInfo>() };
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) || SHQueryRecycleBinW(root, ref info) != 0)
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || !drives.Contains(root) && SHQueryRecycleBinW(root, ref info) != 0)
             throw new IOException("このドライブではごみ箱を使用できません");
+        drives.Add(root);
         if (path.Length >= 259) throw new IOException("ファイルの場所が長すぎるため、ごみ箱に移動できません");
+    }
 
-        IntPtr from = Marshal.StringToHGlobalUni(path + "\0");   // 終わりの \0 が2つ要る
+    private static (int Code, bool Aborted) Delete(IReadOnlyList<string> paths)
+    {
+        IntPtr from = Marshal.StringToHGlobalUni(string.Join('\0', paths) + "\0");   // \0 で区切る。終わりの \0 は2つ要る
         try
         {
-            FileOperation operation = new() { Function = Delete, From = from, Flags = AllowUndo | NoConfirmation | Silent | NoErrorUi | WantNukeWarning };
+            FileOperation operation = new() { Function = DeleteFunction, From = from, Flags = AllowUndo | NoConfirmation | Silent | NoErrorUi | WantNukeWarning };
             int code = SHFileOperationW(ref operation);
-            if (code != 0 || operation.Aborted != 0)
-                throw new IOException(code is 0x20 or 0x21 ? "ほかのアプリが使用中です" : $"ごみ箱に移動できませんでした（{code}）");
+            return (code, operation.Aborted != 0);
         }
         finally { Marshal.FreeHGlobal(from); }
-        if (File.Exists(path) || Directory.Exists(path)) throw new IOException("ごみ箱に移動できませんでした");
     }
 
     /// <summary>ごみ箱に入れたものを、元の場所に戻す。見つからなければ IOException</summary>
@@ -114,7 +157,7 @@ internal static class RecycleBin
         return (Encoding.Unicode.GetString(data, start, (data.Length - start) & ~1).Split('\0')[0], time);
     }
 
-    private const uint Delete = 3;
+    private const uint DeleteFunction = 3;
     private const ushort Silent = 0x4, NoConfirmation = 0x10, AllowUndo = 0x40, NoErrorUi = 0x400, WantNukeWarning = 0x4000;
 
     [StructLayout(LayoutKind.Sequential)]

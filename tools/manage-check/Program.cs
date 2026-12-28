@@ -17,7 +17,7 @@ string Tja(string title, string wave = "a.ogg", string extra = "") => $"TITLE:{t
 void Song(string root, string folder, string title, string sound = "おと", string extra = "") { Put(root, folder + "/a.tja", Tja(title, extra: extra)); Put(root, folder + "/a.ogg", sound); }
 ManageItem Find(Library l, string name) => l.Items.Single(i => i.Name == name);
 bool Has(string root, string path) => File.Exists(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
-string Tree(string root) => string.Join("\n", Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(f => Path.GetRelativePath(root, f) + "=" + Convert.ToHexString(File.ReadAllBytes(f))));
+string Tree(string root) => string.Join("\n", Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(f => Path.GetRelativePath(root, f) + "=" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)))));
 
 try
 {
@@ -92,6 +92,58 @@ try
     Directory.Delete(blocked);
     undo = Library.Undo(undo.Left!);
     Check(undo.Problems.Count == 0 && undo.Left == null && Tree(used) + Tree(old) == before, "もう一度戻すと、全部のファイルが前と同じ");
+
+    // 12/29：たくさんまとめて入れる（1つだめでも、ほかは入る。戻すと全部そろう）
+    {
+        string many = Path.Combine(top, "たくさん"), manyOld = Path.Combine(top, "たくさん未使用");
+        int count = real ? 200 : 70;
+        for (int i = 0; i < count; i++)
+        {
+            Song(many, $"曲{i:000}", $"曲{i:000}", $"おと{i:000}"); Song(manyOld, $"曲{i:000}", $"曲{i:000}", i == 40 ? "ちがう" : $"おと{i:000}");
+            if (real) foreach (string root in new[] { many, manyOld }) File.WriteAllBytes(Path.Combine(root, $"曲{i:000}", "b.ogg"), new byte[3_000_000]);
+        }
+        File.WriteAllText(Path.Combine(manyOld, "曲040", "a.ogg"), "おと999");   // 大きさは同じで、中身が違う
+        string all = Tree(manyOld);
+        Library m = Library.Scan(true, many, manyOld);
+        List<ManageItem> target = m.Items.OrderBy(i => i.Name, StringComparer.Ordinal).ToList();
+        FileStream? hold = real ? File.OpenRead(Path.Combine(manyOld, "曲050", "a.ogg")) : null;   // 本物のごみ箱：使用中のファイル
+        List<int> steps = new();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Library.Done sent = m.Trash(target, null, steps.Add);
+        double together = watch.Elapsed.TotalMilliseconds;
+        hold?.Dispose();
+        int stay = real ? 2 : 1;
+        Check(sent.Count == count - stay && sent.Problems.Count == stay && sent.Trashed.Count == sent.Count && Directory.GetDirectories(manyOld).Length == stay
+            && Has(manyOld, "曲040/a.ogg") && (!real || Has(manyOld, "曲050/a.ogg")), $"{count}曲をまとめてごみ箱へ。だめな {stay} 曲だけ残る：{string.Join(" / ", sent.Problems)}");
+        Check(steps[^1] == count && steps.SequenceEqual(steps.Order()) && steps.Count == (count + 31) / 32, $"進み具合：{string.Join(" ", steps)}");
+        undo = Library.Undo(sent);
+        Check(undo.Problems.Count == 0 && Tree(manyOld) == all, $"まとめて入れたものも、全部元に戻せる {string.Join(" / ", undo.Problems)}");
+        if (real)
+        {
+            string[] left = Directory.GetDirectories(manyOld);
+            watch.Restart();
+            foreach (string folder in left) RecycleBin.Send(folder);
+            double single = watch.Elapsed.TotalMilliseconds;
+            Console.WriteLine($"計測：1つずつ {single / count:0.0} ms/曲（見比べなし）　まとめて {together / count:0.0} ms/曲（見比べ込み）　{count}曲");
+        }
+        Directory.Delete(many, true); Directory.Delete(manyOld, true);
+        if (real)
+        {
+            // ごみ箱にたくさん入っているときの速さ
+            int next = 0;
+            string Small() { string folder = $"小{next++:0000}"; Song(manyOld, folder, folder); return Path.Combine(manyOld, folder); }
+            double Time(Action<List<string>> send, int n) { List<string> list = Enumerable.Range(0, n).Select(_ => Small()).ToList(); watch.Restart(); send(list); return watch.Elapsed.TotalMilliseconds / n; }
+            foreach (int fill in new[] { 0, 1500, 1500 })
+            {
+                if (fill > 0) Time(list => { foreach (string[] part in list.Chunk(32)) RecycleBin.SendAll(part); }, fill);
+                watch.Restart(); RecycleBin.ForgetDrives(); RecycleBin.SendAll([Small()]); double first = watch.Elapsed.TotalMilliseconds;
+                double old1 = Time(list => { foreach (string p in list) { RecycleBin.ForgetDrives(); RecycleBin.Send(p); } }, 64), one1 = Time(list => { foreach (string p in list) RecycleBin.Send(p); }, 64),
+                    new1 = Time(list => { foreach (string[] part in list.Chunk(32)) RecycleBin.SendAll(part); }, 64);
+                Console.WriteLine($"計測：ごみ箱に約{next}曲あるとき　前のやり方 {old1:0.0}　数え直しなし {one1:0.0}　まとめて {new1:0.0} ms/曲（最初の1曲 {first:0} ms）");
+            }
+            Directory.Delete(manyOld, true);
+        }
+    }
 
     // 別のドライブへの移動が途中で終わって残ったものは、一覧に出さない
     Song(used, "01 アニメ/とちゅう" + Library.MovingSuffix, "とちゅう", "お");
