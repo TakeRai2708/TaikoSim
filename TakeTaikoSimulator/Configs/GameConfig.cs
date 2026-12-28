@@ -51,7 +51,7 @@ namespace TakeTaikoSimulator.Configs
         //   12/20 たけらい「コードで -9 にして、そこから設定で変える。設定の表示は ±0 から」：
         //     土台はコード（BaseAudioOffsetMs）。12/21 たけらい「−3 のほうが音オフセットやりやすい」で -9 → -3、さらに 12/21「土台はー１４にして」で -14。設定の AudioOffsetMs は、そこからの調整分（初期値 0）
         //     判定に使うのは EffectiveAudioOffsetMs（= 土台 + 設定）
-        public const int BaseAudioOffsetMs = -12;   // 12/23 たけらい「音オフセットベースー12にして」（前は −14）
+        public const int BaseAudioOffsetMs = -14;   // 12/28 たけらい「リリース版のオフセットをベースにして」：リリース版の設定が −12 ＋ −2 だった（12/23 は −12）
         public const int DefaultAudioOffsetMs = 0;
         public int AudioOffsetMs { get; set; } = DefaultAudioOffsetMs;
         [System.Text.Json.Serialization.JsonIgnore]
@@ -62,7 +62,15 @@ namespace TakeTaikoSimulator.Configs
 
         // 譜面オフセット(ミリ秒)：音符の見た目(表示位置)だけずらす。判定は変わらない
         // マイナスで早く、プラスで遅く
+        //   音オフセットと同じで、設定は土台からの調整分（初期値 0）。土台は、同じく 12/28 のリリース版の設定（+1）
+        public const int BaseChartOffsetMs = 1;
         public int ChartOffsetMs { get; set; } = 0;
+        [System.Text.Json.Serialization.JsonIgnore]
+        public int EffectiveChartOffsetMs => BaseChartOffsetMs + ChartOffsetMs;
+        // 12/28：土台を −12／0 から −14／+1 に変えたとき、自分で合わせてあった値（0 以外）を一度だけ直したか
+        public bool OffsetBase1228Migrated { get; set; } = false;
+        /// <summary>前の土台のときの調整分 → 今の土台での調整分。自分で合わせてあった人は、実際のずれが変わらない。0（合わせていない）なら 0 のまま、新しい土台になる</summary>
+        public static int FromOldBase(int value, int oldBase, int newBase) => value == 0 ? 0 : Math.Clamp(value + oldBase - newBase, OffsetMin, OffsetMax);
 
         // UI の色（"Dark" ダーク／"Pink" ピンク）。11/26 たけらい：初回セットアップで選ぶ。選ぶまではダーク
         public string UiTheme { get; set; } = "Dark";

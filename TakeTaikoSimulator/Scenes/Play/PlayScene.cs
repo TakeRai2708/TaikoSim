@@ -895,7 +895,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             // ゴーゴーの演出は見た目なので、音符と同じ時間(譜面オフセット込み)で見る
             // 分岐のある譜面は、今の分岐のゴーゴーだけを見る
-            bool goGoNow = course != null && course.IsGoGoAt(nowMs - ViewAudioOffsetMs - ConfigManager.Game.ChartOffsetMs, branches.IsActive);
+            bool goGoNow = course != null && course.IsGoGoAt(nowMs - ViewAudioOffsetMs - ConfigManager.Game.EffectiveChartOffsetMs, branches.IsActive);
             if (course != null) effects.SetGoGo(goGoNow);
             puchiGoGo = goGoNow;
             UpdateChara(dt, goGoNow);
@@ -1976,7 +1976,7 @@ namespace TakeTaikoSimulator.Scenes
             // 音オフセット(判定ごとずらす)と譜面オフセット(見た目だけずらす)。どちらもマイナスで早く来る
             // 判定と見た目は同じ時計（11/8 から。効果音の遅れの補正は入れない）
             double gameMs = nowMs - AudioOffsetMs;
-            double viewMs = nowMs - ViewAudioOffsetMs - ConfigManager.Game.ChartOffsetMs;
+            double viewMs = nowMs - ViewAudioOffsetMs - ConfigManager.Game.EffectiveChartOffsetMs;
 
             // デバッグ記録：どこに何 ms かかったかを測る(PerfSection.Play〜)
             long t = DebugLog.Begin();

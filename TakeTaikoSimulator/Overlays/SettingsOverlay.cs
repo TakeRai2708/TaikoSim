@@ -1408,7 +1408,7 @@ namespace TakeTaikoSimulator.Overlays
 
             // 譜面オフセット(見た目だけずらす)
             game.ChartOffsetMs = SliderRow("chartOffset", "譜面オフセット[ms]", game.ChartOffsetMs, GameConfig.OffsetMin, GameConfig.OffsetMax);
-            HelpTip("音符の表示位置だけを調整します（判定は変わりません）");
+            HelpTip($"音符の表示位置だけを調整します（判定は変わりません）。基準値 {GameConfig.BaseChartOffsetMs:+0;-0;0} ms からの差を設定します");
 
             HelpTip("どちらも、マイナスで早く、プラスで遅くなります");
 
