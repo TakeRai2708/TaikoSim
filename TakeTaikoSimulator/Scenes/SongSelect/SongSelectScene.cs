@@ -657,6 +657,21 @@ namespace TakeTaikoSimulator.Scenes
             songPos = index;
         }
 
+        // 次に選曲画面を開いたとき、この曲にカーソルを置く（管理画面の［選曲画面で表示］）。一覧に無ければ false
+        public static bool PlaceAt(SongEntry song)
+        {
+            int category = SongList.Categories.FindIndex(c => c.Songs.Contains(song));
+            if (category < 0) return false;
+            builtFor = SongList.Categories;
+            openSpecial = Special.None;
+            openCat = category;
+            inSongs = true;
+            startAtFirstCategory = false;
+            lastSongKey = song.Key;
+            searchText = "";
+            return true;
+        }
+
         private static int Mod(int value, int count) => count == 0 ? 0 : ((value % count) + count) % count;
 
         private List<Item> CurrentList => inSongs ? songs : genres;

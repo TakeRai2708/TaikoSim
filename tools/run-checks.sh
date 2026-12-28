@@ -60,7 +60,7 @@ run() {
 }
 echo "== テスト"
 for t in fast-check record-check nameplate-check training-check search-check search-input-check \
-         selection-skip-check display-index-check chara-check bot-check room-check duel-check; do run "$t"; done
+         selection-skip-check display-index-check chara-check bot-check manage-check room-check duel-check; do run "$t"; done
 run dan-check -- --requirements-test
 echo "== 合格 $ok / 不合格 $bad"
 [ "$bad" -eq 0 ]

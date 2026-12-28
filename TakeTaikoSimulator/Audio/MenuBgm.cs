@@ -161,7 +161,7 @@ public static class MenuBgm
             _ => (SkinManager.SongSelectBgmIntroMs, SkinManager.SongSelectBgmLoopEndMs),
         };
         bool introLoop = intro > 0 || loopEnd > 0;
-        player.Update(path, SkinManager.Generation, AudioManager.Generation, scene?.MenuBgmMuted ?? false,
+        player.Update(path, SkinManager.Generation, AudioManager.Generation, (scene?.MenuBgmMuted ?? false) || Overlays.ManageOverlay.Previewing,
             config.GetFinalVolume(config.BgmVolume), dt, introLoop ? 0 : scene?.MenuBgmLoopMs ?? 0, intro, loopEnd);
     }
 

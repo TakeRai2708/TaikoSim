@@ -156,7 +156,7 @@ namespace TakeTaikoSimulator.Overlays
         private static Color NeutralColor => UiTheme.P.Neutral;
 
         // キー入力待ち中か(Game がスクショキーを無視するのに使う)
-        public bool IsWaitingKey => waitingFastQuit != null || waitingTarget != null || presetNaming >= 0;
+        public bool IsWaitingKey => waitingFastQuit != null || waitingTarget != null || presetNaming >= 0 || manage.IsTyping;
 
         // ===== 閉じるときの確認ダイアログ =====
         private bool confirmOpen = false;
@@ -178,6 +178,9 @@ namespace TakeTaikoSimulator.Overlays
         // 「フォルダを選択」が押された(描画中に画面を出すと危ないので、次の Update で出す)
         private bool pickFolderRequested = false;
         private bool pickSongsRequested = false;   // 曲の［フォルダ選択］
+
+        // 曲・スキンの管理画面（12/28。開いている間は、設定の上に全画面で重ねる）
+        private readonly ManageOverlay manage = new();
 
         // 選んでいるスキンのプレビュー(UI/SkinPreview.cs)
         private readonly SkinPreview skinPreview = new();
@@ -231,6 +234,7 @@ namespace TakeTaikoSimulator.Overlays
         {
             if (!IsOpen) return;
             if (!fullScreen && savedSound != null && AudioOutputPending(ConfigManager.Sound)) CopyOutput(savedSound, ConfigManager.Sound);
+            manage.ForceClose();
             restartOpen = false;
             applyProblems = null;
             presetNaming = -1;
@@ -435,6 +439,8 @@ namespace TakeTaikoSimulator.Overlays
             if (messageTimer > 0f) messageTimer -= dt;
             if (toastAge >= 0f && (toastAge += dt) > ToastIn + ToastHold + ToastOut) toastAge = -1f;
 
+            if (manage.IsOpen) { UpdateManage(dt); return; }
+
             // プリセットの名前を入れている間（Esc でやめる。変換中の Esc は IME に渡す）
             if (presetNaming >= 0)
             {
@@ -563,6 +569,7 @@ namespace TakeTaikoSimulator.Overlays
             bool animating = IsAnimating || waitingFastQuit != null;
             if (animating) Gui.SetMouseInputEnabled(false); // すべっている間はマウスにも反応しない
             Gui.BeginFrame();
+            if (manage.IsOpen) { manage.Draw(); if (applyProblems != null) DrawApplyProblemsDialog(); return; }
 
             Rectangle content = new Rectangle(SidebarWidth + 18, HeaderHeight + 16,
                 CurrentWidth - SidebarWidth - 42, Screen.Height - HeaderHeight - HintHeight - 32);
@@ -831,6 +838,8 @@ namespace TakeTaikoSimulator.Overlays
                 ShowMessage("曲を再読み込みしています", SuccessColor);
             }
             cursorY += 52;
+            if (Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), "曲を管理（重複の削除・フォルダの整理）")) OpenManage(songs: true);
+            cursorY += 52;
             NoteRow("※ 曲を追加・削除したあとは、［曲の一覧を再読み込み］を押してください");
             NoteRow("※ フォルダを変更しても、曲のファイルは移動しません。フォルダ内の構成が同じであれば、王冠やスコアも引き継がれます");
 
@@ -936,6 +945,75 @@ namespace TakeTaikoSimulator.Overlays
             // このデータで遊んでいる途中・データを選んでいる途中なら、エントリー画面からやり直す（消えたデータのまま続けない）
             if (inUse || SceneManager.Current is EntryScene) SceneManager.Simple(new EntryScene());
             ShowMessage(inUse ? $"データ{slot} を初期化しました（エントリー画面に戻ります）" : $"データ{slot} を初期化しました", SuccessColor);
+        }
+
+        // ===== 曲・スキンの管理画面（Overlays/ManageOverlay.cs） =====
+
+        private void OpenManage(bool songs)
+        {
+            if (InPlay) { ShowMessage(InPlayNote, ErrorColor); return; }
+            if (InRoom) { ShowMessage(InRoomNote, ErrorColor); return; }
+            manage.Open(songs);
+        }
+
+        private void UpdateManage(float dt)
+        {
+            if (applyProblems != null)   // スキンを切り替えられなかったとき
+            {
+                if (InputManager.IsBackPressed()) KeepApplyProblems();
+                return;
+            }
+            manage.Update(dt);
+            if (!manage.IsOpen) { visibleSkinNames = ActiveSkin.GetSkinList(); return; }
+            if (manage.PickFolderRequested)
+            {
+                manage.PickFolderRequested = false;
+                ChangeManagedFolder();
+            }
+            if (manage.UseSkinRequested is string name)
+            {
+                manage.UseSkinRequested = null;
+                SkinConfig skin = ActiveSkin;
+                skin.SkinsFolder = ConfigManager.Skin.SkinsFolder;
+                skin.SkinName = name;
+                ApplySkinNow(skin);
+                manage.Say(message, messageColor);
+            }
+            if (manage.ShowSongRequested is SongEntry song)
+            {
+                manage.ShowSongRequested = null;
+                if (LocalSession.Count == 0) manage.Say("選曲画面を開くには、先にプレイヤーを選択してください", ErrorColor);
+                else if (HasPendingChanges) manage.Say("設定に未適用の変更があります。適用してからお試しください", ErrorColor);
+                else if (SongSelectScene.PlaceAt(song))
+                {
+                    manage.Close();
+                    ForceClose();
+                    SceneManager.Simple(new SongSelectScene());
+                }
+            }
+        }
+
+        // 管理画面の［変更］：使用中のフォルダを選び直す
+        private void ChangeManagedFolder()
+        {
+            string? picked = Platform.FolderPicker.Pick(manage.ShowsSongs
+                ? "曲のフォルダを選択してください（ジャンルや曲のフォルダが入っている、最上位のフォルダ）"
+                : "スキンフォルダ（スキンが入っているフォルダ）を選択してください");
+            if (picked == null) return;
+            if (manage.ShowsSongs)
+            {
+                string before = SongList.SongsFolder;
+                SetSongsFolder(picked);
+                if (before == SongList.SongsFolder) { manage.Say(message, messageColor); return; }
+            }
+            else
+            {
+                if (!SkinConfig.IsSkinFolder(picked) && new SkinConfig { SkinsFolder = picked }.GetSkinList().Count == 0)
+                { manage.Say("このフォルダにスキンが見つかりませんでした", ErrorColor); return; }
+                ChangeSkinsFolder(picked);
+                ApplySkinNow(ActiveSkin);
+            }
+            manage.Rescan(message, messageColor);
         }
 
         // 曲のフォルダを変える（"" なら初期の場所）。すぐ保存して、曲を読み直す（［適用］は要らない）
@@ -1424,6 +1502,8 @@ namespace TakeTaikoSimulator.Overlays
             {
                 RefreshSkins();
             }
+            cursorY += 52;
+            if (Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), "スキンを管理（重複の削除・フォルダの整理）")) OpenManage(songs: false);
             cursorY += 52;
             NoteRow("※ このウィンドウにフォルダをドラッグ＆ドロップして変更することもできます");
 
