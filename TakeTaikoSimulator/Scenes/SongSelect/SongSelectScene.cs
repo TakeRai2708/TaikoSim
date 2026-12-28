@@ -138,6 +138,7 @@ namespace TakeTaikoSimulator.Scenes
         private Action? flipOpen;          // FlipSwitch で開くジャンル
         private bool flipOpened;
         private bool flipFromBack;         // 「とじる」でめくっている(細い線から広がるときは、戻り先のジャンルの色の板にする)
+        private SongEntry? uraSong;                    // uraClock を数えている曲
         private float uraClock;                        // 板が開いてからの時間(おにと裏おにの札を入れ替えるのに使う)
         private Color backColor = new Color(30, 40, 70, 255);
 
@@ -744,7 +745,11 @@ namespace TakeTaikoSimulator.Scenes
 
             list.Update(dt, CurrentPos);
             UpdateTnBackground(dt);
-            uraClock = list.Expand > 0f ? uraClock + dt : 0f;
+            // 12/29 たけらい「裏譜面あるときは絶対表から」：出している曲が変わったら、おにから始める
+            //   （ランダム選曲は板が開いたまま曲が変わるので、時計が進み続けて、裏から出ることがあった）
+            SongEntry? showing = (roll != null ? roll.Shown : CurrentItem)?.Song;
+            uraClock = list.Expand > 0f && roll == null && showing == uraSong ? uraClock + dt : 0f;   // ランダムの間は、おにのまま
+            uraSong = showing;
             if (diffOpen) diffTime += dt;
             UpdateUraTransition(dt);
 
@@ -2249,7 +2254,7 @@ namespace TakeTaikoSimulator.Scenes
                 DrawChip(type, level, chip, alpha, song.Branches.Contains(type));
                 if (alternate && type == CourseType.Oni)
                 {
-                    float ura = UraBlend(uraClock);
+                    float ura = song == uraSong ? UraBlend(uraClock) : 0f;
                     if (ura > 0f) DrawChip(CourseType.Edit, uraLevel, chip, alpha * ura, song.Branches.Contains(CourseType.Edit)); // おにの上に、だんだん重ねる
                 }
                 x += chipWidth + gap;
