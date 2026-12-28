@@ -25,7 +25,7 @@ namespace TakeTaikoSimulator.Overlays
         public const int PanelWidth = 900; // F1 でも説明と操作欄が並ぶ幅
         private bool fullScreen;
         // 画面全体をおおっているか(すべっている間は、後ろの画面も見えるので false)
-        public bool IsFullScreen => IsOpen && fullScreen && !IsAnimating;
+        public bool IsFullScreen => IsOpen && (fullScreen || Platform.MobileHost.Active) && !IsAnimating;
 
         // ===== 開く・閉じる動き =====
         private const float OpenSeconds = 0.30f, CloseSeconds = 0.22f;
@@ -58,8 +58,6 @@ namespace TakeTaikoSimulator.Overlays
         private float SidebarWidth => fullScreen ? 280 : 176;
         private float HintHeight => fullScreen ? 88 : 80;
         private float CurrentWidth => fullScreen ? Screen.Width : PanelWidth;
-        // スマホは指で押せるように大きく出す（12/25 たけらい「設定も押しづらい」）。確認の小窓は元から大きいので、そのまま
-        public static float TouchZoom => Platform.MobileHost.Active ? 1.5f : 1f;
 
         // 中身の並び
         private float SectionX => fullScreen ? 340 : 198;
@@ -101,8 +99,8 @@ namespace TakeTaikoSimulator.Overlays
         private bool restartOpen;   // 描画方式を変えて適用したあとの「再起動しますか？」
         private GameConfig ActiveGame => fullScreen ? draftGame! : ConfigManager.Game;
         // 右の中身のパネル（グラデーションの基準の四角。上に重ねる帯もこの四角の続きの色でぬる）
-        private Rectangle PanelArea => new Rectangle(SidebarWidth, HeaderHeight, CurrentWidth - SidebarWidth, Screen.ViewHeight - HeaderHeight - HintHeight);
-        private Rectangle BackArea => new Rectangle(0, 0, CurrentWidth, Screen.ViewHeight);   // 背景のグラデーションの基準
+        private Rectangle PanelArea => new Rectangle(SidebarWidth, HeaderHeight, CurrentWidth - SidebarWidth, Screen.Height - HeaderHeight - HintHeight);
+        private Rectangle BackArea => new Rectangle(0, 0, CurrentWidth, Screen.Height);   // 背景のグラデーションの基準
         private static readonly string[] UiThemeNames = { "ダーク", "さくら", "くれない" };   // 11/26 さくら色に作り直したので名前も（設定ファイルの値は Pink のまま）   // UiThemeKind の順
         private SoundConfig ActiveSound => fullScreen ? draftSound! : ConfigManager.Sound;
         private KeyConfig ActiveKey => fullScreen ? draftKey! : ConfigManager.Key;
@@ -158,7 +156,7 @@ namespace TakeTaikoSimulator.Overlays
         private static Color NeutralColor => UiTheme.P.Neutral;
 
         // キー入力待ち中か(Game がスクショキーを無視するのに使う)
-        public bool IsWaitingKey => waitingFastQuit != null || waitingTarget != null || presetNaming >= 0;
+        public bool IsWaitingKey => waitingFastQuit != null || waitingTarget != null || presetNaming >= 0 || manage.IsTyping;
 
         // ===== 閉じるときの確認ダイアログ =====
         private bool confirmOpen = false;
@@ -180,6 +178,9 @@ namespace TakeTaikoSimulator.Overlays
         // 「フォルダを選択」が押された(描画中に画面を出すと危ないので、次の Update で出す)
         private bool pickFolderRequested = false;
         private bool pickSongsRequested = false;   // 曲の［フォルダ選択］
+
+        // 曲・スキンの管理画面（12/28。開いている間は、設定の上に全画面で重ねる）
+        private readonly ManageOverlay manage = new();
 
         // 選んでいるスキンのプレビュー(UI/SkinPreview.cs)
         private readonly SkinPreview skinPreview = new();
@@ -233,6 +234,7 @@ namespace TakeTaikoSimulator.Overlays
         {
             if (!IsOpen) return;
             if (!fullScreen && savedSound != null && AudioOutputPending(ConfigManager.Sound)) CopyOutput(savedSound, ConfigManager.Sound);
+            manage.ForceClose();
             restartOpen = false;
             applyProblems = null;
             presetNaming = -1;
@@ -338,7 +340,7 @@ namespace TakeTaikoSimulator.Overlays
             draftKey = ConfigManager.Copy(savedKey);
             draftSkin = ConfigManager.Copy(savedSkin);
             if (stored) ShowMessage("設定を適用して保存しました", SuccessColor);
-            else ShowMessage("設定を適用しました（ファイルには保存できませんでした）", ErrorColor);
+            else ShowMessage("設定を適用しましたが、ファイルに保存できませんでした", ErrorColor);
             if (backendChanged) restartOpen = true;
 
             // 12/21：押さないと反映されない設定（ウィンドウ・音の出力・スキン）が本当にそうなったかを確かめる
@@ -351,14 +353,14 @@ namespace TakeTaikoSimulator.Overlays
 
         // 再起動すると変わるもの（Windows は描画方式、Mac は窓とキー入力）
         private static string RestartTarget => AppWindow.SdlAvailable
-            ? $"窓とキー入力（{AppWindow.Name(ConfigManager.Game.WindowSystem)}）"
+            ? $"ウィンドウ・入力方式（{AppWindow.Name(ConfigManager.Game.WindowSystem)}）"
             : $"描画方式（{GraphicsBackend.Name(ConfigManager.Game.GraphicsBackend)}）";
 
         // 「再起動しますか？」の［あとで］・Esc
         private void RestartLater()
         {
             restartOpen = false;
-            ShowMessage($"{RestartTarget} は次回の起動時に適用します", SuccessColor);
+            ShowMessage($"{RestartTarget} は次回の起動時に適用されます", SuccessColor);
         }
 
         // 描画方式を変えたあとの「再起動しますか？」（11/22 たけらい）
@@ -371,9 +373,9 @@ namespace TakeTaikoSimulator.Overlays
             FontManager.Draw("ドパガキ仕様", box.X + 50, box.Y + 42, 38, Gui.TextColor);
             FastOptions f = ActiveGame.Fast;
             FontManager.Draw("詳細設定で演出やキー、待ち時間を変更できます。", box.X + 50, box.Y + 118, 28, Gui.TextColor);
-            FontManager.Draw(f.HoldQuit ? $"{f.QuitKey} を {f.HoldTenths / 10f:0.0} 秒長押しでゲーム終了" : "長押し終了は OFF です。",
+            FontManager.Draw(f.HoldQuit ? $"{f.QuitKey} を {f.HoldTenths / 10f:0.0} 秒長押しでゲーム終了" : "長押しでの終了は OFF になっています。",
                 box.X + 50, box.Y + 168, 28, Gui.TextColor);
-            FontManager.Draw("Esc を短く押すと、いつもどおり戻ります。", box.X + 50, box.Y + 218, 28, Gui.TextColor);
+            FontManager.Draw("Esc を短く押すと、通常どおり前の画面に戻ります。", box.X + 50, box.Y + 218, 28, Gui.TextColor);
             if (Gui.PrimaryButton(new Rectangle(box.X + 280, box.Y + 295, 300, 65), "OK"))
                 ShowingFastHelp = false;
         }
@@ -386,13 +388,13 @@ namespace TakeTaikoSimulator.Overlays
             SmoothShapes.Border(box, 20, 1.5f, Gui.BorderColor);
 
             FontManager.Draw("再起動しますか？", box.X + 50, box.Y + 48, 38, Gui.TextColor);
-            FontManager.Draw($"{RestartTarget}は、再起動すると切り替わります。",
+            FontManager.Draw($"{RestartTarget}の変更は、再起動後に反映されます。",
                 box.X + 50, box.Y + 118, 26, Gui.SubTextColor);
 
             Rectangle later = new Rectangle(box.X + 42, box.Y + 230, 365, 65);
             Rectangle yes = new Rectangle(box.X + 453, box.Y + 230, 365, 65);
             if (Gui.Button(later, "あとで")) RestartLater();
-            else if (Gui.PrimaryButton(yes, "はい"))
+            else if (Gui.PrimaryButton(yes, "再起動する"))
             {
                 restartOpen = false;
                 Game.RequestRestart();
@@ -437,6 +439,8 @@ namespace TakeTaikoSimulator.Overlays
             if (messageTimer > 0f) messageTimer -= dt;
             if (toastAge >= 0f && (toastAge += dt) > ToastIn + ToastHold + ToastOut) toastAge = -1f;
 
+            if (manage.IsOpen) { UpdateManage(dt); return; }
+
             // プリセットの名前を入れている間（Esc でやめる。変換中の Esc は IME に渡す）
             if (presetNaming >= 0)
             {
@@ -462,7 +466,7 @@ namespace TakeTaikoSimulator.Overlays
             {
                 pickSongsRequested = false;
                 if (InRoom) { ShowMessage(InRoomNote, ErrorColor); return; }
-                if (Platform.FolderPicker.Pick("曲のフォルダ（曲やジャンルのフォルダが入っている、いちばん外側のフォルダ）を選んでください") is string songs)
+                if (Platform.FolderPicker.Pick("曲のフォルダを選択してください（ジャンルや曲のフォルダが入っている、最上位のフォルダ）") is string songs)
                     SetSongsFolder(songs);
                 return;
             }
@@ -560,15 +564,15 @@ namespace TakeTaikoSimulator.Overlays
 
         public void Draw()
         {
+            if (Platform.MobileHost.Active) { DrawPhone(); return; }   // スマホは専用の画面（Overlays/SettingsPhone.cs）
             bool helpWasOpen = ShowingFastHelp;
-            bool modal = TouchZoom != 1f && (ShowingFastHelp || confirmOpen || unsavedOpen || restartOpen || applyProblems != null || resetStep != 0 || presetNaming >= 0);
             bool animating = IsAnimating || waitingFastQuit != null;
             if (animating) Gui.SetMouseInputEnabled(false); // すべっている間はマウスにも反応しない
-            Screen.BeginZoom(TouchZoom);
             Gui.BeginFrame();
+            if (manage.IsOpen) { manage.Draw(); if (applyProblems != null) DrawApplyProblemsDialog(); return; }
 
             Rectangle content = new Rectangle(SidebarWidth + 18, HeaderHeight + 16,
-                CurrentWidth - SidebarWidth - 42, Screen.ViewHeight - HeaderHeight - HintHeight - 32);
+                CurrentWidth - SidebarWidth - 42, Screen.Height - HeaderHeight - HintHeight - 32);
             if (!ShowingFastHelp && !confirmOpen && !unsavedOpen && !restartOpen && applyProblems == null && resetStep == 0 && !animating) UpdateScroll(content);
 
             // 後ろを暗くする(開き具合に合わせて)。全画面は開ききったら後ろが見えないので、動いている間だけ
@@ -583,8 +587,12 @@ namespace TakeTaikoSimulator.Overlays
 
             UiTheme.FillBackground(BackArea);   // 11/26 背景も斜めのグラデーション（全画面は画面全体、パネルはパネルの幅）
             UiTheme.FillPanel(PanelArea, 0f);   // 11/26 パネルは斜めのグラデーション（UiTheme）
+            // 後ろで動くもの（12/28 たけらい。設定の「背景の動き」）。F1 のパネルでは、パネルの中だけに出す
+            Screen.BeginScissorMode((int)slideX, 0, (int)CurrentWidth, Screen.Height);
+            BackMotion.Draw();
+            Screen.EndScissorMode();
             Raylib.DrawLine((int)SidebarWidth, (int)HeaderHeight, (int)SidebarWidth,
-                (int)(Screen.ViewHeight - HintHeight), Gui.BorderColor);
+                (int)(Screen.Height - HintHeight), Gui.BorderColor);
 
             // はみ出しを切る範囲は、横にずらした分も足す(切る範囲は Translatef の影響を受けないので)
             Screen.BeginScissorMode((int)(content.X + slideX), (int)content.Y, (int)content.Width, (int)content.Height);
@@ -644,13 +652,6 @@ namespace TakeTaikoSimulator.Overlays
 
             DrawMessage();
 
-            if (modal)
-            {
-                Rlgl.PopMatrix();
-                Screen.EndZoom();
-                Rlgl.PushMatrix();
-                Gui.RefreshMouse();
-            }
             if (ShowingFastHelp)
             {
                 if (helpWasOpen) DrawFastHelp(); // ON を押したクリックで OK が押されないようにする
@@ -664,7 +665,6 @@ namespace TakeTaikoSimulator.Overlays
             else Gui.DrawPopups();
 
             Rlgl.PopMatrix();
-            Screen.EndZoom();
             DrawToast();
             if (animating) Gui.SetMouseInputEnabled(true);
         }
@@ -693,25 +693,25 @@ namespace TakeTaikoSimulator.Overlays
             game.DebugLog = CheckboxRow("デバッグ記録（CSV）", game.DebugLog);
             NoteRow(DebugLog.Active && DebugLog.SessionFolder != null
                 ? $"記録中：Logs/{Path.GetFileName(DebugLog.SessionFolder)}/ の Debug（frames・events）と Input（input）"
-                : "ON にすると Logs/ に、毎フレームの重さ・できごと・入力・キャラの読みこみを記録します");
+                : "ON にすると、フレームごとの負荷・イベント・入力・キャラクターの読み込みを Logs/ に記録します");
 
-            SubHeader("画面に出す");
-            game.ShowPerfOverlay = CheckboxRow("重さの内訳を画面に出す", game.ShowPerfOverlay);
+            SubHeader("画面表示");
+            game.ShowPerfOverlay = CheckboxRow("処理負荷の内訳を表示", game.ShowPerfOverlay);
             game.ShowAudioEngineOverlay = CheckboxRow("使用中の音声エンジンを表示", game.ShowAudioEngineOverlay);
             NoteRow(AudioManager.CurrentEngineLabel);
-            game.ShowCursorPosition = CheckboxRow("マウスの位置の座標を出す", game.ShowCursorPosition);
+            game.ShowCursorPosition = CheckboxRow("マウスの座標を表示", game.ShowCursorPosition);
 
             SubHeader("演奏中のキー");
-            game.DebugPlayKeys = CheckboxRow("デバッグ用のキーを使う", game.DebugPlayKeys);
-            NoteRow("F3 デバッグ表示・F8 入力診断・F10 見た目（段位道場の F3 は別）");
+            game.DebugPlayKeys = CheckboxRow("デバッグ用のキーを有効にする", game.DebugPlayKeys);
+            NoteRow("F3 デバッグ表示・F8 入力診断・F10 見た目（段位道場の F3 は対象外）");
 
             // 12/3 たけらい：入力は高精度で固定。60打/秒制限は起動のたびに ON、ここで OFF にもできる
             SubHeader("入力");
-            TakeTaikoSimulator.Input.DrumInputScheduler.LimitTo60PerSecond = CheckboxRow("60打/秒制限をかける",
+            TakeTaikoSimulator.Input.DrumInputScheduler.LimitTo60PerSecond = CheckboxRow("60打/秒の制限を有効にする",
                 TakeTaikoSimulator.Input.DrumInputScheduler.LimitTo60PerSecond);
-            NoteRow("ふだんは ON（高精度・60打/秒まで）。OFF は今の起動中だけで、次に起動すると ON に戻ります");
+            NoteRow("通常は ON（高精度・60打/秒まで）で使用します。OFF は今回の起動中のみ有効で、次回の起動時に ON に戻ります");
 
-            NoteRow("このカテゴリを隠すには、もう一度 d・e・b・u・g と打つか、上の「設定」を7回クリック");
+            NoteRow("このカテゴリを非表示にするには、もう一度「debug」と入力するか、上の「設定」を7回クリックしてください");
         }
 
         private void AssignFastKey(bool quit, KeyboardKey key)
@@ -719,7 +719,7 @@ namespace TakeTaikoSimulator.Overlays
             FastOptions f = ActiveGame.Fast;
             if (f.Conflict(ActiveKey, key, quit) is string owner)
             {
-                ShowMessage($"{key} は {owner} で使用中です", ErrorColor);
+                ShowMessage($"{key} は{owner}で使用されています", ErrorColor);
                 return;
             }
             if (quit) f.QuitKey = key;
@@ -733,13 +733,13 @@ namespace TakeTaikoSimulator.Overlays
             float y = ToScreenY(cursorY);
             Gui.Label(quit ? "終了キー" : "リトライキー", LabelX, y + 4, 26);
             Rectangle box = new(ControlX, y + 3, RightEdge - ControlX - 100, 36);
-            if (waitingFastQuit == quit) DrawWaitingBox(box, "キーを押してね");
+            if (waitingFastQuit == quit) DrawWaitingBox(box, "キーを押してください");
             else if (Gui.Button(box, $"[ {key} ]")) waitingFastQuit = quit;
             if (Gui.Button(new Rectangle(RightEdge - 94, y + 3, 94, 36), "初期値"))
                 AssignFastKey(quit, quit ? KeyConfig.BackKey : KeyboardKey.F2);
             cursorY += RowHeight;
             if (f.Conflict(ActiveKey, key, quit) is string other)
-                NoteRow($"{other} と重複しているため無効です。キーを変更してください。");
+                NoteRow($"{other}と重複しているため無効です。別のキーに変更してください。");
         }
 
         private void DrawFastOptions(GameConfig game)
@@ -747,26 +747,26 @@ namespace TakeTaikoSimulator.Overlays
             FastOptions f = game.Fast;
             SubHeader("ドパガキ仕様の詳細設定");
             f.SkipTransitions = CheckboxRow("移行アニメーション省略", f.SkipTransitions);
-            NoteRow("画面切り替えの演出を飛ばします。演奏中の動きはそのままです。");
+            NoteRow("画面切り替えの演出を省略します。演奏中の表示は変わりません。");
             f.RandomStop = CheckboxRow("ランダム選曲をドンで止める", f.RandomStop);
-            NoteRow("止めたときに見えていた曲に決まります。OFF で移行アニメーション省略が ON なら、回さずに決まります。");
+            NoteRow("ドンで止めたときに表示されていた曲に決まります。OFF の場合、移行アニメーション省略が ON のときは、抽選の演出なしで決まります。");
             f.Retry = CheckboxRow("即リトライ", f.Retry);
-            NoteRow("1人演奏のリザルトから同じ曲・難易度でやり直します。");
+            NoteRow("1人演奏のリザルト画面から、同じ曲・難易度ですぐにやり直せます。");
             if (f.Retry) FastKeyRow(f, false);
             f.QuickBoot = CheckboxRow("爆速起動", f.QuickBoot);
-            NoteRow("前回のプレイヤーで選曲へ。起動中に Shift を押すと通常の入口に戻ります。");
+            NoteRow("起動後、前回のプレイヤーで選曲画面に進みます。起動中に Shift を押すと、通常のエントリー画面から始まります。");
             f.InstantPreview = CheckboxRow("即プレビュー", f.InstantPreview);
-            NoteRow("選曲の板が開くのを待たずに、譜面の DEMOSTART から再生します。");
+            NoteRow("曲のパネルが開くのを待たずに、DEMOSTART の位置から試聴を再生します。");
             f.AutoReturn = CheckboxRow("リザルト自動スキップ", f.AutoReturn);
-            NoteRow("1人演奏の結果が表示されたあと、自動で戻ります。");
+            NoteRow("1人演奏の結果を表示したあと、自動的に選曲画面へ戻ります。");
             if (f.AutoReturn)
                 f.ReturnTenths = SliderRow("fastReturn", "待ち時間（秒）", f.ReturnTenths, 1, 100, tenths: true);
             f.SameCourse = CheckboxRow("前回の難易度で即演奏", f.SameCourse);
-            NoteRow("1人演奏で同じ難易度がある曲に適用。Shift を押しながら決定すると選び直せます。");
+            NoteRow("1人演奏で、前回と同じ難易度がある曲をすぐに開始します。Shift を押しながら決定すると、難易度を選べます。");
             f.MuteGuidance = CheckboxRow("案内ボイス省略", f.MuteGuidance);
-            NoteRow("メニューの案内音声を止めます。決定音や演奏中の声は残ります。");
+            NoteRow("メニューの案内音声を再生しません。決定音や演奏中のボイスは再生されます。");
             f.HoldQuit = CheckboxRow("長押しでゲーム終了", f.HoldQuit);
-            NoteRow("終了キーを押し続けるとゲームを終了します。Esc の短押しは戻る操作です。");
+            NoteRow("終了キーを長押しするとゲームを終了します。Esc を短く押した場合は、前の画面に戻ります。");
             if (f.HoldQuit)
             {
                 FastKeyRow(f, true);
@@ -786,7 +786,7 @@ namespace TakeTaikoSimulator.Overlays
             if (SceneManager.IsOnline)
             {
                 DisabledRow("ドパガキ仕様", "オンライン中は無効");
-                NoteRow("オンラインを終了すると、元の設定に戻ります。");
+                NoteRow("オンラインを終了すると、自動的に元の設定に戻ります。");
             }
             else
             {
@@ -797,19 +797,19 @@ namespace TakeTaikoSimulator.Overlays
             }
             SubHeader("記録表示");
             game.RecordGroup = (RecordGroup)DropdownRow("recordGroup", "王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup);
-            NoteRow("表示する獲得数の難易度です。曲ごとの記録は難易度別に保存します。");
+            NoteRow("獲得数を集計する難易度です。曲ごとの記録は、難易度別に保存されます。");
 
             // ----- Discord(「プレイ中」の表示。スマホの Discord には出せないので、スマホでは出さない) -----
             if (!Platform.MobileHost.Active)
             {
             SubHeader("Discord");
-            game.DiscordPresence = CheckboxRow("Discord に遊んでいる内容を出す", game.DiscordPresence);
-            game.DiscordHideSongTitle = CheckboxRow("曲名を出さない（難易度だけ出す）", game.DiscordHideSongTitle);
+            game.DiscordPresence = CheckboxRow("Discord にプレイ状況を表示する", game.DiscordPresence);
+            game.DiscordHideSongTitle = CheckboxRow("曲名を表示しない（難易度のみ表示）", game.DiscordHideSongTitle);
             NoteRow(Platform.DiscordPresence.CurrentStatus switch
             {
-                Platform.DiscordPresence.Status.Connected => "Discord とつながっています",
-                Platform.DiscordPresence.Status.Waiting => "Discord を探しています（Discord のアプリを起動してください）",
-                Platform.DiscordPresence.Status.NoId => "Application ID がまだ入っていません（Platform/DiscordPresence.cs）",
+                Platform.DiscordPresence.Status.Connected => "Discord に接続しています",
+                Platform.DiscordPresence.Status.Waiting => "Discord に接続できません。Discord のアプリを起動してください",
+                Platform.DiscordPresence.Status.NoId => "Application ID が設定されていません（Platform/DiscordPresence.cs）",
                 _ => "OFF",
             });
             }
@@ -818,32 +818,34 @@ namespace TakeTaikoSimulator.Overlays
             SubHeader("曲");
             string songText = SongList.IsScanning
                 ? (SongList.ScanTotal < 0 ? "曲ファイルを探しています…" : $"読み込み中…　{SongList.ScanDone} / {SongList.ScanTotal}")
-                : $"{SongList.SongCount}曲" + (SongList.ErrorCount > 0 ? $"（読めなかった曲 {SongList.ErrorCount}）" : "");
+                : $"{SongList.SongCount}曲" + (SongList.ErrorCount > 0 ? $"（読み込みエラー {SongList.ErrorCount}）" : "");
             FontManager.Draw(songText, LabelX, ToScreenY(cursorY) + 6, 24, SongList.IsScanning ? Gui.AccentColor : Gui.TextColor);
             cursorY += 44;
 
             float y = ToScreenY(cursorY);
             float buttonWidth = (RightEdge - LabelX - 10) / 2f;
             bool songsChosen = ConfigManager.Game.SongsFolder.Trim().Length > 0;
-            FontManager.Draw(FitText((songsChosen ? "" : "（初期）") + SongList.SongsFolder, RightEdge - LabelX, 20), LabelX, y, 20,
+            FontManager.Draw(FitText((songsChosen ? "" : "（標準）") + SongList.SongsFolder, RightEdge - LabelX, 20), LabelX, y, 20,
                 SongList.FolderMissing ? ErrorColor : Gui.SubTextColor);
             cursorY += 34;
-            if (SongList.FolderMissing) NoteRow("このフォルダが見つかりません。ドライブがつながっているか確かめるか、選び直してください");
+            if (SongList.FolderMissing) NoteRow("フォルダが見つかりません。ドライブの接続を確認するか、フォルダを選び直してください");
             y = ToScreenY(cursorY);
             float thirdWidth = (RightEdge - LabelX - 20) / 3f;
-            if (Gui.Button(new Rectangle(LabelX, y, thirdWidth, 40), "曲のフォルダを選ぶ", 22)) pickSongsRequested = true;
-            if (Gui.Button(new Rectangle(LabelX + thirdWidth + 10, y, thirdWidth, 40), "場所を開く")) OpenSongsFolder();
-            if (Gui.Button(new Rectangle(LabelX + (thirdWidth + 10) * 2, y, thirdWidth, 40), "初期に戻す") && songsChosen) SetSongsFolder("");
+            if (Gui.Button(new Rectangle(LabelX, y, thirdWidth, 40), "曲のフォルダを選択", 22)) pickSongsRequested = true;
+            if (Gui.Button(new Rectangle(LabelX + thirdWidth + 10, y, thirdWidth, 40), "フォルダを開く")) OpenSongsFolder();
+            if (Gui.Button(new Rectangle(LabelX + (thirdWidth + 10) * 2, y, thirdWidth, 40), "標準に戻す") && songsChosen) SetSongsFolder("");
             cursorY += 52;
             y = ToScreenY(cursorY);
-            if (Gui.Button(new Rectangle(LabelX, y, RightEdge - LabelX, 40), "曲の一覧を更新") && !SongList.IsScanning)
+            if (Gui.Button(new Rectangle(LabelX, y, RightEdge - LabelX, 40), "曲の一覧を再読み込み") && !SongList.IsScanning)
             {
                 SongList.StartScan();
-                ShowMessage("曲を読み込み直しています", SuccessColor);
+                ShowMessage("曲を再読み込みしています", SuccessColor);
             }
             cursorY += 52;
-            NoteRow("※ 曲を入れたり消したりしたら［曲の一覧を更新］を押してください");
-            NoteRow("※ フォルダを変えても曲は移動しません。中のフォルダの並びが同じなら、王冠やスコアも残ります");
+            if (Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), "曲を管理（重複の削除・フォルダの整理）")) OpenManage(songs: true);
+            cursorY += 52;
+            NoteRow("※ 曲を追加・削除したあとは、［曲の一覧を再読み込み］を押してください");
+            NoteRow("※ フォルダを変更しても、曲のファイルは移動しません。フォルダ内の構成が同じであれば、王冠やスコアも引き継がれます");
 
             // ----- プレイヤーデータの初期化 -----
             SubHeader("プレイヤーデータ");
@@ -858,14 +860,14 @@ namespace TakeTaikoSimulator.Overlays
             }
             cursorY += 56;
             y = ToScreenY(cursorY);
-            if (Gui.Button(new Rectangle(LabelX, y, buttonWidth, 40), "全部初期化"))
+            if (Gui.Button(new Rectangle(LabelX, y, buttonWidth, 40), "すべて初期化"))
             {
                 resetAll = true;
                 resetParts = PlayerDataParts.All;
                 resetStep = 2;
                 Gui.Reset();
             }
-            if (Gui.Button(new Rectangle(LabelX + buttonWidth + 10, y, buttonWidth, 40), "選んで初期化"))
+            if (Gui.Button(new Rectangle(LabelX + buttonWidth + 10, y, buttonWidth, 40), "項目を選んで初期化"))
             {
                 resetAll = false;
                 resetParts = PlayerDataParts.None;
@@ -873,7 +875,7 @@ namespace TakeTaikoSimulator.Overlays
                 Gui.Reset();
             }
             cursorY += 52;
-            NoteRow("上でデータを選んでから押します。消す前に確認が出ます。消したデータは元に戻せません");
+            NoteRow("初期化するデータを上で選択してください。実行前に確認画面が表示されます。削除したデータは元に戻せません");
         }
 
         // プレイヤーデータの初期化の確認（1：消す物を選ぶ、2：本当に消すか）
@@ -887,7 +889,7 @@ namespace TakeTaikoSimulator.Overlays
                 UiTheme.FillPanel(box, 20);
                 SmoothShapes.Border(box, 20, 1.5f, Gui.BorderColor);
                 FontManager.Draw($"{who} の初期化", box.X + 50, box.Y + 40, 36, Gui.TextColor);
-                FontManager.Draw("消す物にチェックを入れてください", box.X + 50, box.Y + 96, 24, Gui.SubTextColor);
+                FontManager.Draw("削除する項目を選択してください", box.X + 50, box.Y + 96, 24, Gui.SubTextColor);
                 float y = box.Y + 150;
                 foreach (var (part, label) in PlayerDataReset.Items)
                 {
@@ -897,7 +899,7 @@ namespace TakeTaikoSimulator.Overlays
                 }
                 Rectangle cancel = new Rectangle(box.X + 50, box.Y + box.Height - 100, 380, 62);
                 Rectangle next = new Rectangle(box.X + box.Width - 430, box.Y + box.Height - 100, 380, 62);
-                if (Gui.Button(cancel, "やめる")) resetStep = 0;
+                if (Gui.Button(cancel, "キャンセル")) resetStep = 0;
                 else if (resetParts != PlayerDataParts.None)
                 {
                     if (Gui.PrimaryButton(next, "次へ")) { resetStep = 2; Gui.Reset(); }
@@ -915,14 +917,14 @@ namespace TakeTaikoSimulator.Overlays
             SmoothShapes.Border(confirm, 20, 1.5f, Gui.BorderColor);
             FontManager.Draw("！ 本当に初期化しますか？", confirm.X + 50, confirm.Y + 40, 36, ErrorColor);
             FontManager.Draw(who, confirm.X + 50, confirm.Y + 108, 30, Gui.TextColor);
-            string what = resetParts == PlayerDataParts.All ? "全部（名前・着せ替え・記録・お気に入り・設定）"
+            string what = resetParts == PlayerDataParts.All ? "すべて（名前・着せ替え・記録・お気に入り・設定）"
                 : string.Join("・", PlayerDataReset.Items.Where(i => resetParts.HasFlag(i.Part)).Select(i => i.Label.Split('（')[0]));
-            float used = SettingTexts.DrawWrapped("消す物：" + what, confirm.X + 50, confirm.Y + 160, confirm.Width - 100, 26, Gui.TextColor, 36);
-            FontManager.Draw("消したデータは元に戻せません。", confirm.X + 50, confirm.Y + 172 + used, 24, ErrorColor);
-            FontManager.Draw("このデータで遊んでいる途中なら、エントリー画面に戻ります。", confirm.X + 50, confirm.Y + 208 + used, 24, Gui.SubTextColor);
+            float used = SettingTexts.DrawWrapped("削除する項目：" + what, confirm.X + 50, confirm.Y + 160, confirm.Width - 100, 26, Gui.TextColor, 36);
+            FontManager.Draw("削除したデータは元に戻せません。", confirm.X + 50, confirm.Y + 172 + used, 24, ErrorColor);
+            FontManager.Draw("このデータを使用中の場合は、エントリー画面に戻ります。", confirm.X + 50, confirm.Y + 208 + used, 24, Gui.SubTextColor);
             Rectangle back = new Rectangle(confirm.X + 50, confirm.Y + confirm.Height - 100, 380, 62);
             Rectangle run = new Rectangle(confirm.X + confirm.Width - 430, confirm.Y + confirm.Height - 100, 380, 62);
-            if (Gui.PrimaryButton(back, "やめる")) resetStep = resetAll ? 0 : 1;
+            if (Gui.PrimaryButton(back, "キャンセル")) resetStep = resetAll ? 0 : 1;
             else if (Gui.Button(run, "初期化する")) RunPlayerDataReset();
         }
 
@@ -949,12 +951,81 @@ namespace TakeTaikoSimulator.Overlays
             ShowMessage(inUse ? $"データ{slot} を初期化しました（エントリー画面に戻ります）" : $"データ{slot} を初期化しました", SuccessColor);
         }
 
+        // ===== 曲・スキンの管理画面（Overlays/ManageOverlay.cs） =====
+
+        private void OpenManage(bool songs)
+        {
+            if (InPlay) { ShowMessage(InPlayNote, ErrorColor); return; }
+            if (InRoom) { ShowMessage(InRoomNote, ErrorColor); return; }
+            manage.Open(songs);
+        }
+
+        private void UpdateManage(float dt)
+        {
+            if (applyProblems != null)   // スキンを切り替えられなかったとき
+            {
+                if (InputManager.IsBackPressed()) KeepApplyProblems();
+                return;
+            }
+            manage.Update(dt);
+            if (!manage.IsOpen) { visibleSkinNames = ActiveSkin.GetSkinList(); return; }
+            if (manage.PickFolderRequested)
+            {
+                manage.PickFolderRequested = false;
+                ChangeManagedFolder();
+            }
+            if (manage.UseSkinRequested is string name)
+            {
+                manage.UseSkinRequested = null;
+                SkinConfig skin = ActiveSkin;
+                skin.SkinsFolder = ConfigManager.Skin.SkinsFolder;
+                skin.SkinName = name;
+                ApplySkinNow(skin);
+                manage.Say(message, messageColor);
+            }
+            if (manage.ShowSongRequested is SongEntry song)
+            {
+                manage.ShowSongRequested = null;
+                if (LocalSession.Count == 0) manage.Say("選曲画面を開くには、先にプレイヤーを選択してください", ErrorColor);
+                else if (HasPendingChanges) manage.Say("設定に未適用の変更があります。適用してからお試しください", ErrorColor);
+                else if (SongSelectScene.PlaceAt(song))
+                {
+                    manage.Close();
+                    ForceClose();
+                    SceneManager.Simple(new SongSelectScene());
+                }
+            }
+        }
+
+        // 管理画面の［変更］：使用中のフォルダを選び直す
+        private void ChangeManagedFolder()
+        {
+            string? picked = Platform.FolderPicker.Pick(manage.ShowsSongs
+                ? "曲のフォルダを選択してください（ジャンルや曲のフォルダが入っている、最上位のフォルダ）"
+                : "スキンフォルダ（スキンが入っているフォルダ）を選択してください");
+            if (picked == null) return;
+            if (manage.ShowsSongs)
+            {
+                string before = SongList.SongsFolder;
+                SetSongsFolder(picked);
+                if (before == SongList.SongsFolder) { manage.Say(message, messageColor); return; }
+            }
+            else
+            {
+                if (!SkinConfig.IsSkinFolder(picked) && new SkinConfig { SkinsFolder = picked }.GetSkinList().Count == 0)
+                { manage.Say("このフォルダにスキンが見つかりませんでした", ErrorColor); return; }
+                ChangeSkinsFolder(picked);
+                ApplySkinNow(ActiveSkin);
+            }
+            manage.Rescan(message, messageColor);
+        }
+
         // 曲のフォルダを変える（"" なら初期の場所）。すぐ保存して、曲を読み直す（［適用］は要らない）
         private void SetSongsFolder(string folder)
         {
-            if (InPlay) { ShowMessage("演奏中は曲のフォルダを変えられません", ErrorColor); return; }
+            if (InPlay) { ShowMessage("演奏中は曲のフォルダを変更できません", ErrorColor); return; }
             if (InRoom) { ShowMessage(InRoomNote, ErrorColor); return; }
-            if (SongList.IsScanning) { ShowMessage("曲を読み込んでいる途中です。終わってからもう一度押してください", ErrorColor); return; }
+            if (SongList.IsScanning) { ShowMessage("曲を読み込んでいます。完了してからもう一度お試しください", ErrorColor); return; }
             if (folder.Length > 0 && string.Equals(Path.TrimEndingDirectorySeparator(folder),
                 Path.TrimEndingDirectorySeparator(DataPaths.Data("Songs")), StringComparison.OrdinalIgnoreCase)) folder = "";
             ConfigManager.Game.SongsFolder = folder;
@@ -964,8 +1035,8 @@ namespace TakeTaikoSimulator.Overlays
             ConfigManager.SaveGame();
             SongList.StartScan();
             ShowMessage(folder.Length > 0 && File.Exists(Path.Combine(folder, "box.def"))
-                ? "ジャンル1つ分のフォルダみたいです。ジャンルに分けて出すには、1つ上のフォルダを選んでください"
-                : "曲のフォルダを変えました。読み込み直しています", SuccessColor);
+                ? "1つのジャンルのフォルダが選択されているようです。ジャンル別に表示するには、1つ上のフォルダを選択してください"
+                : "曲のフォルダを変更しました。再読み込みしています", SuccessColor);
         }
 
         // 曲のフォルダをエクスプローラーで開く(初期の Songs フォルダは、無ければ作る)
@@ -992,7 +1063,7 @@ namespace TakeTaikoSimulator.Overlays
 
             // UI の色（11/26 たけらい）。押したらその場で色が変わる（全画面の設定でも、閉じて取り消せば元に戻る）
             int themeIndex = (int)UiTheme.Parse(game.UiTheme);
-            int newThemeIndex = DropdownRow("uiTheme", "UIの色", UiThemeNames, themeIndex);
+            int newThemeIndex = DropdownRow("uiTheme", "UIカラー", UiThemeNames, themeIndex);
             if (newThemeIndex >= 0 && newThemeIndex != themeIndex)
             {
                 game.UiTheme = ((UiThemeKind)newThemeIndex).ToString();
@@ -1000,22 +1071,13 @@ namespace TakeTaikoSimulator.Overlays
             }
             HelpTip(SettingTexts.UiTheme);
 
-            // スマホはいつも画面いっぱいで、速さも画面に合わせるので、下の項目は出さない
-            if (Platform.MobileHost.Active)
+            int motion = (int)BackMotion.Parse(game.BackgroundMotion), newMotion = DropdownRow("backMotion", "背景の動き", BackMotion.Names, motion);
+            if (newMotion >= 0 && newMotion != motion)
             {
-                SubHeader("画面の太鼓");
-                (int, int, int) before = (game.TouchDrumSize, game.TouchKaHeight, game.TouchDrumOpacity);
-                game.TouchDrumSize = SliderRow("touchDrumSize", "太鼓の大きさ（%）", game.TouchDrumSize, 60, 120);
-                game.TouchKaHeight = SliderRow("touchKaHeight", "カッの高さ（%）", game.TouchKaHeight, 40, 80);
-                HelpTip("演奏中に、画面の下からどこまでをカッにするかです。メニューでは、曲やボタンを押せるように、50% より上には広げません。");
-                game.TouchDrumOpacity = SliderRow("touchDrumOpacity", "太鼓の濃さ（%）", game.TouchDrumOpacity, 20, 100);
-                if (before != (game.TouchDrumSize, game.TouchKaHeight, game.TouchDrumOpacity))
-                {
-                    Platform.MobileHost.DrumPreview = game;
-                    Platform.MobileHost.DrumPreviewUntil = AppWindow.GetTime() + 2;
-                }
-                return;
+                game.BackgroundMotion = ((BackMotionKind)newMotion).ToString();
+                UiTheme.Apply(game);   // 押したらその場で変わる
             }
+            HelpTip("設定・着せ替え・管理・オンラインの画面の、背景の動きを変更します。演奏中の背景は変わりません。");
 
             // 画面解像度
             int resIndex = Array.FindIndex(GameConfig.Resolutions, r => r.Width == game.WindowWidth && r.Height == game.WindowHeight);
@@ -1063,7 +1125,7 @@ namespace TakeTaikoSimulator.Overlays
                         Gui.Reset();
                     }
                 }
-                else Gui.DrawCentered($"{GraphicsBackend.Name(GraphicsBackend.Active)} で動いています", applyBackend, 22, Gui.SubTextColor);
+                else Gui.DrawCentered($"{GraphicsBackend.Name(GraphicsBackend.Active)} で動作しています", applyBackend, 22, Gui.SubTextColor);
                 cursorY += 56;
                 HelpTip(SettingTexts.GraphicsBackend);
                 if (GraphicsBackend.FallbackReason != null) NoteRow(GraphicsBackend.FallbackReason);
@@ -1072,13 +1134,13 @@ namespace TakeTaikoSimulator.Overlays
             // 窓とキー入力（12/27。今は Mac だけ。libSDL3.dylib が無ければ出さない）。描画方式と同じで、再起動で反映
             if (AppWindow.SdlAvailable)
             {
-                int newSystem = DropdownRow("windowSystem", "窓とキー入力", WindowSystemNames, (int)game.WindowSystem);
+                int newSystem = DropdownRow("windowSystem", "ウィンドウ・入力方式", WindowSystemNames, (int)game.WindowSystem);
                 if (newSystem >= 0) game.WindowSystem = (WindowSystemType)newSystem;
 
                 Rectangle applySystem = new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 44);
                 if (game.WindowSystem != AppWindow.Active)
                 {
-                    if (Gui.PrimaryButton(applySystem, "窓とキー入力を適用"))
+                    if (Gui.PrimaryButton(applySystem, "ウィンドウ・入力方式を適用"))
                     {
                         ConfigManager.Game.WindowSystem = game.WindowSystem;
                         if (savedGame != null) savedGame.WindowSystem = game.WindowSystem;   // 全画面の［適用］で二重に聞かない
@@ -1087,7 +1149,7 @@ namespace TakeTaikoSimulator.Overlays
                         Gui.Reset();
                     }
                 }
-                else Gui.DrawCentered($"{AppWindow.Name(AppWindow.Active)} で動いています", applySystem, 22, Gui.SubTextColor);
+                else Gui.DrawCentered($"{AppWindow.Name(AppWindow.Active)} で動作しています", applySystem, 22, Gui.SubTextColor);
                 cursorY += 56;
                 HelpTip(SettingTexts.WindowSystem);
                 if (AppWindow.FallbackReason != null) NoteRow(AppWindow.FallbackReason);
@@ -1191,13 +1253,13 @@ namespace TakeTaikoSimulator.Overlays
         // 方式ごとの説明
         private static string GetOutputDescription(AudioOutputType type) => type switch
         {
-            AudioOutputType.Bass when !OperatingSystem.IsWindows() => "BASS におまかせで鳴らします。いちばん安定しています。音が聞こえるまでの遅れも、自動で引いて合わせます。",
-            AudioOutputType.Bass => "BASS におまかせで鳴らします（中では WASAPI 共有）。いちばん安定しています。Windows の音声エンジンを通る分の遅れ（ふつう約20ms）も、自動で引いて合わせます。",
-            AudioOutputType.DirectSound => "昔の方式です。ほかの方式でうまく鳴らないときに使ってください。遅延は少し増えます。Windows の音声エンジンの遅れ（ふつう約20ms）は、自動で引いて合わせます。",
-            AudioOutputType.WasapiShared => "Windows の普通の出し方です。ほかのアプリの音も一緒に鳴ります。Windows の音声エンジンの遅れ（ふつう約20ms）は、自動で引いて合わせます。※ bassmix.dll と basswasapi.dll が必要です",
-            AudioOutputType.WasapiExclusive => "TakeTaikoSimulator が音の出口を独り占めします。遅延がかなり減るかわりに、起動中はほかのアプリの音が出なくなります。※ bassmix.dll と basswasapi.dll が必要です",
-            AudioOutputType.Asio => "ASIO ドライバで出します。いちばん速いですが、対応した機器（オーディオインターフェースなど）が必要です。※ bassmix.dll と bassasio.dll が必要です",
-            AudioOutputType.TakeAudioEngine => "TakeTaiko 独自の音声エンジン（試作）です。曲・打音・効果音を1つにまとめて、" + (OperatingSystem.IsWindows() ? "Windows の WASAPI 共有" : $"音の出口（{TakeAudioOutput.ApiName}）") + "へ直接出します（BASS は音源の読み込みだけ）。演奏中の曲は、実際に鳴った位置で譜面と合わせます。使えないときは自動で" + (OperatingSystem.IsWindows() ? " WASAPI 共有（BASS）" : " BASS ") + "に戻ります。",
+            AudioOutputType.Bass when !OperatingSystem.IsWindows() => "BASS の標準出力で再生します。最も安定した方式です。音が聞こえるまでの遅延は、自動的に補正されます。",
+            AudioOutputType.Bass => "BASS の標準出力で再生します（内部では WASAPI 共有を使用）。最も安定した方式です。Windows の音声エンジンによる遅延（通常 約20ms）は、自動的に補正されます。",
+            AudioOutputType.DirectSound => "従来の方式です。ほかの方式で正常に再生できない場合に使用してください。遅延はやや大きくなります。Windows の音声エンジンによる遅延（通常 約20ms）は、自動的に補正されます。",
+            AudioOutputType.WasapiShared => "Windows の標準的な出力方式です。ほかのアプリの音も同時に再生できます。Windows の音声エンジンによる遅延（通常 約20ms）は、自動的に補正されます。※ bassmix.dll と basswasapi.dll が必要です",
+            AudioOutputType.WasapiExclusive => "出力デバイスを TakeTaiko が専有します。遅延を大きく減らせますが、起動中はほかのアプリの音が再生されません。※ bassmix.dll と basswasapi.dll が必要です",
+            AudioOutputType.Asio => "ASIO ドライバーで出力します。最も低遅延ですが、対応機器（オーディオインターフェースなど）が必要です。※ bassmix.dll と bassasio.dll が必要です",
+            AudioOutputType.TakeAudioEngine => "TakeTaiko 独自の音声エンジン（試作）です。曲・打音・効果音をまとめて、" + (OperatingSystem.IsWindows() ? "Windows の WASAPI 共有" : $"出力デバイス（{TakeAudioOutput.ApiName}）") + "へ直接出力します（BASS は音源の読み込みにのみ使用）。演奏中は、実際に再生された位置に譜面を合わせます。使用できない場合は、自動的に" + (OperatingSystem.IsWindows() ? " WASAPI 共有（BASS）" : " BASS ") + "に切り替わります。",
             _ => "",
         };
 
@@ -1207,8 +1269,8 @@ namespace TakeTaikoSimulator.Overlays
         private static bool InPlay => SceneManager.Current is PlayScene;
         // ルームにいる間は、画面が変わる・通信が長く止まる操作（フォルダを選ぶ窓など）をさせない（12/22）
         private static bool InRoom => SceneManager.Current is OnlineScene { InRoom: true } or SongSelectScene { InRoom: true };
-        private const string InRoomNote = "ルームにいる間は変えられません（ルームを出てから変えてね）";
-        private const string InPlayNote = "演奏中は変えられないよ（曲が終わってから変えてね）";
+        private const string InRoomNote = "ルームに参加している間は変更できません（退出後に変更できます）";
+        private const string InPlayNote = "演奏中は変更できません（演奏の終了後に変更できます）";
 
         private void DrawAudioOutputRows(SoundConfig sound)
         {
@@ -1216,7 +1278,7 @@ namespace TakeTaikoSimulator.Overlays
             SubHeader("音の出力");
             if (InPlay)
             {
-                NoteRow($"今の出力：{AudioManager.Status}");
+                NoteRow($"現在の出力：{AudioManager.Status}");
                 FontManager.Draw(InPlayNote, LabelX, ToScreenY(cursorY), 22, Gui.SubTextColor);
                 cursorY += 36;
                 return;
@@ -1243,27 +1305,27 @@ namespace TakeTaikoSimulator.Overlays
                 case AudioOutputType.Bass:
                 case AudioOutputType.DirectSound:
                     sound.BassBufferMs = SliderRow("bassBuffer", "バッファ[ms]", sound.BassBufferMs, AudioManager.BufferMin, AudioManager.BufferMax);
-                    HelpTip("0 で自動。小さいほど遅れが減りますが、小さすぎると音がブツブツ切れます");
+                    HelpTip("0 にすると自動で設定します。小さいほど遅延が減りますが、小さすぎると音が途切れることがあります");
                     break;
 
                 case AudioOutputType.WasapiShared when AudioManager.CurrentType == AudioOutputType.WasapiShared && AudioManager.LowLatencySharedActive:
                     // 共有の低遅延で鳴っているときは、バッファの長さは Windows が決める（設定の値は使わない）
                     //   11/28 たけらい「いみないの？ｗ」→ 動かせないことが分かるように、灰色の行にする
-                    DisabledRow("バッファ[ms]", "自動（Windows が決めます）");
-                    HelpTip("共有（低遅延）で鳴らしているので、バッファの長さは Windows とドライバーが決めます。低遅延が使えないパソコンでは、ここで変えられます");
+                    DisabledRow("バッファ[ms]", "自動（Windows が設定）");
+                    HelpTip("共有（低遅延）で再生しているため、バッファの長さは Windows とドライバーが自動的に設定します。低遅延に対応していない PC では、ここで変更できます");
                     break;
 
                 case AudioOutputType.WasapiShared:
                 case AudioOutputType.WasapiExclusive:
                     sound.WasapiBufferMs = SliderRow("wasapiBuffer", "バッファ[ms]", sound.WasapiBufferMs, AudioManager.BufferMin, AudioManager.BufferMax);
-                    HelpTip("0 で自動。小さいほど遅れが減りますが、小さすぎると音がブツブツ切れます");
+                    HelpTip("0 にすると自動で設定します。小さいほど遅延が減りますが、小さすぎると音が途切れることがあります");
                     break;
 
                 case AudioOutputType.Asio:
                     List<string> devices = AudioManager.GetAsioDeviceNames();
                     if (devices.Count == 0)
                     {
-                        FontManager.Draw("ASIO の機器が見つかりません（bassasio.dll と ASIO ドライバが必要です）", LabelX, ToScreenY(cursorY), 22, ErrorColor);
+                        FontManager.Draw("ASIO の機器が見つかりません（bassasio.dll と ASIO ドライバーが必要です）", LabelX, ToScreenY(cursorY), 22, ErrorColor);
                         cursorY += 36;
                     }
                     else
@@ -1271,18 +1333,18 @@ namespace TakeTaikoSimulator.Overlays
                         int device = Math.Clamp(sound.AsioDevice, 0, devices.Count - 1);
                         sound.AsioDevice = DropdownRow("asioDevice", "ASIO 機器", devices.ToArray(), device);
                     }
-                    HelpTip("バッファの長さは、ASIO の機器の設定画面で変えてください");
+                    HelpTip("バッファの長さは、ASIO 機器の設定画面で変更してください");
                     break;
             }
 
             // ----- 今の状態 -----
-            NoteRow($"今の出力：{AudioManager.Status}");   // 状態の表示は行の下のまま
+            NoteRow($"現在の出力：{AudioManager.Status}");   // 状態の表示は行の下のまま
 
             // ----- 適用 -----
             // 設定を変えただけでは切り替わらない。［適用］を押したときに、音を準備し直す
             bool pending = AudioOutputPending(sound);
 
-            string label = pending ? "適用（まだ反映されていません）" : "適用";
+            string label = pending ? "適用（未反映の変更があります）" : "適用";
             if (!fullScreen && Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), label))
             {
                 ApplyAudioOutput();
@@ -1314,9 +1376,9 @@ namespace TakeTaikoSimulator.Overlays
 
             bool ok = AudioManager.IsAvailable && AudioManager.CurrentType == sound.OutputType;
             if (ok && !fullScreen && savedSound != null) CopyOutput(sound, savedSound);   // 閉じるときの「適用しないで閉じる」で戻す先
-            if (ok) ShowMessage($"音の出力を {AudioManager.GetTypeName(AudioManager.CurrentType)} にしました", SuccessColor);
+            if (ok) ShowMessage($"音の出力を {AudioManager.GetTypeName(AudioManager.CurrentType)} に変更しました", SuccessColor);
             else if (AudioManager.IsAvailable && sound.OutputType == AudioOutputType.TakeAudioEngine)
-                ShowMessage("TakeAudioEngine を使えなかったので、ほかの方式で鳴らしています（今の出力を見てね）", ErrorColor);
+                ShowMessage("TakeAudioEngine を使用できないため、ほかの方式で再生しています（「現在の出力」をご確認ください）", ErrorColor);
             else ShowMessage(AudioManager.Status, ErrorColor);
         }
 
@@ -1328,7 +1390,7 @@ namespace TakeTaikoSimulator.Overlays
 
             // 音オフセット(判定ごとずらす)
             game.AudioOffsetMs = SliderRow("audioOffset", "音オフセット[ms]", game.AudioOffsetMs, GameConfig.OffsetMin, GameConfig.OffsetMax);
-            HelpTip($"判定のタイミングごとずらします（判定が合わないとき）。土台の {GameConfig.BaseAudioOffsetMs} ms からの調整分です");
+            HelpTip($"判定と音のタイミングを調整します。基準値 {GameConfig.BaseAudioOffsetMs} ms からの差を設定します");
 
             // ［タイミングを測る］：メトロノームに合わせて叩いて、音オフセットを決める(Scenes/TimingCalibrationScene.cs)
             //   演奏中は曲を止めることになるので出さない
@@ -1336,7 +1398,7 @@ namespace TakeTaikoSimulator.Overlays
             if (!InPlay && !InRoom)
             {
                 Rectangle measure = new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 44);
-                if (Gui.Button(measure, "タイミングを測る（叩いて音オフセットを決める）"))
+                if (Gui.Button(measure, "タイミングを測定（叩いて音オフセットを設定）"))
                 {
                     Close();
                     SceneManager.Simple(new TimingCalibrationScene());
@@ -1346,15 +1408,15 @@ namespace TakeTaikoSimulator.Overlays
 
             // 譜面オフセット(見た目だけずらす)
             game.ChartOffsetMs = SliderRow("chartOffset", "譜面オフセット[ms]", game.ChartOffsetMs, GameConfig.OffsetMin, GameConfig.OffsetMax);
-            HelpTip("音符の見た目だけずらします（判定は変わりません）");
+            HelpTip("音符の表示位置だけを調整します（判定は変わりません）");
 
-            HelpTip("どちらもマイナスで早く、プラスで遅くなります");
+            HelpTip("どちらも、マイナスで早く、プラスで遅くなります");
 
             // ミニ太鼓の光の重なり（演奏中に F1 で変えると、すぐ変わる）
             cursorY += 10;
             SubHeader("ミニ太鼓");
-            game.MiniTaikoKaOnTop = DropdownRow("miniTaikoOrder", "光の重なり", new[] { "ドンが上", "カッが上" }, game.MiniTaikoKaOnTop ? 1 : 0) == 1;
-            HelpTip("ドンとカッを一緒に叩いたとき、どちらの光を手前に出すか");
+            game.MiniTaikoKaOnTop = DropdownRow("miniTaikoOrder", "光の重なり順", new[] { "ドンが上", "カッが上" }, game.MiniTaikoKaOnTop ? 1 : 0) == 1;
+            HelpTip("ドンとカッを同時に叩いたときに、手前に表示する光を選択します");
 
             // ----- オート演奏の精度(前は選曲画面の演奏オプションにあった) -----
             cursorY += 10;
@@ -1362,7 +1424,7 @@ namespace TakeTaikoSimulator.Overlays
             game.AutoGoodPercent = SliderRow("autoGood", "良[%]", game.AutoGoodPercent, GameConfig.AutoPercentMin, GameConfig.AutoPercentMax);
             game.AutoOkPercent = SliderRow("autoOk", "可[%]", game.AutoOkPercent, GameConfig.AutoPercentMin, GameConfig.AutoPercentMax);
             game.AutoBadPercent = SliderRow("autoBad", "不可[%]", game.AutoBadPercent, GameConfig.AutoPercentMin, GameConfig.AutoPercentMax);
-            HelpTip("オートで叩くときの、良・可・不可の割合です。合計が100でなくても割合で使います（全部0なら全部良）");
+            HelpTip("オート演奏での良・可・不可の割合です。合計が100でない場合は、比率として扱います（すべて0の場合はすべて良になります）");
         }
 
         private void DrawKeySection()
@@ -1378,7 +1440,7 @@ namespace TakeTaikoSimulator.Overlays
             // キーが無い場所があったら赤字で注意
             if (key.GetEmptyParts().Count > 0)
             {
-                FontManager.Draw("！ キーが無い場所があります（このままだと演奏できません）", LabelX, ToScreenY(cursorY), 22, ErrorColor);
+                FontManager.Draw("！ キーが割り当てられていない項目があります（このままでは演奏できません）", LabelX, ToScreenY(cursorY), 22, ErrorColor);
                 cursorY += 36;
             }
 
@@ -1416,7 +1478,7 @@ namespace TakeTaikoSimulator.Overlays
             SkinConfig skin = ActiveSkin;
             if (InPlay)
             {
-                FontManager.Draw($"今のスキン：{skin.SkinName}", LabelX, ToScreenY(cursorY), 22, Gui.SubTextColor);
+                FontManager.Draw($"現在のスキン：{skin.SkinName}", LabelX, ToScreenY(cursorY), 22, Gui.SubTextColor);
                 cursorY += 36;
                 FontManager.Draw(InPlayNote, LabelX, ToScreenY(cursorY), 22, Gui.SubTextColor);
                 cursorY += 36;
@@ -1427,52 +1489,54 @@ namespace TakeTaikoSimulator.Overlays
             Gui.Label("スキンフォルダ", LabelX, ToScreenY(cursorY) + 4, 26);
             cursorY += 40;
 
-            string folderText = (string.IsNullOrWhiteSpace(skin.SkinsFolder) ? "（初期）" : "") + skin.GetSkinsFolderPath();
+            string folderText = (string.IsNullOrWhiteSpace(skin.SkinsFolder) ? "（標準）" : "") + skin.GetSkinsFolderPath();
             FontManager.Draw(FitText(folderText, RightEdge - LabelX, 20), LabelX, ToScreenY(cursorY), 20, Gui.SubTextColor);
             cursorY += 34;
 
             float y = ToScreenY(cursorY);
             float buttonWidth = (RightEdge - LabelX - 20) / 3f;
-            if (Gui.Button(new Rectangle(LabelX, y, buttonWidth, 40), "フォルダ選択"))
+            if (Gui.Button(new Rectangle(LabelX, y, buttonWidth, 40), "フォルダを選択"))
             {
                 pickFolderRequested = true;
             }
-            if (Gui.Button(new Rectangle(LabelX + buttonWidth + 10, y, buttonWidth, 40), "場所を開く"))
+            if (Gui.Button(new Rectangle(LabelX + buttonWidth + 10, y, buttonWidth, 40), "フォルダを開く"))
             {
                 OpenSkinsFolder();
             }
-            if (Gui.Button(new Rectangle(LabelX + (buttonWidth + 10) * 2, y, buttonWidth, 40), "初期に戻す"))
+            if (Gui.Button(new Rectangle(LabelX + (buttonWidth + 10) * 2, y, buttonWidth, 40), "標準に戻す"))
             {
                 SetSkinsFolder("", null);
             }
             cursorY += 52;
 
             // スキン一覧を更新(スキンをフォルダに入れたあとに押す)
-            if (Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), "スキン一覧を更新"))
+            if (Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), "スキン一覧を再読み込み"))
             {
                 RefreshSkins();
             }
             cursorY += 52;
-            NoteRow("※ フォルダをこのウィンドウにドラッグ＆ドロップでも変更できます");
+            if (Gui.Button(new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 40), "スキンを管理（重複の削除・フォルダの整理）")) OpenManage(songs: false);
+            cursorY += 52;
+            NoteRow("※ このウィンドウにフォルダをドラッグ＆ドロップして変更することもできます");
 
             // ----- 使うスキン -----
             List<string> names = visibleSkinNames;
             if (names.Count == 0)
             {
-                Gui.Label("使うスキン", LabelX, ToScreenY(cursorY) + 4, 26);
+                Gui.Label("使用するスキン", LabelX, ToScreenY(cursorY) + 4, 26);
                 FontManager.Draw("スキンがありません", ControlX, ToScreenY(cursorY) + 6, 24, ErrorColor);
                 cursorY += RowHeight;
-                NoteRow("スキンフォルダにスキン（A-Style など）を入れてください");
+                NoteRow("スキンフォルダにスキン（A-Style など）を追加してください");
                 return;
             }
 
             int index = names.IndexOf(skin.SkinName);
             if (index < 0) index = 0;
-            int newIndex = DropdownRow("skinName", "使うスキン", names.ToArray(), index);
+            int newIndex = DropdownRow("skinName", "使用するスキン", names.ToArray(), index);
             if (newIndex != index && newIndex >= 0)
             {
                 skin.SkinName = names[newIndex];
-                ShowMessage($"{skin.SkinName} を選びました（［スキンを適用］ですぐ切り替わります）", SuccessColor);
+                ShowMessage($"{skin.SkinName} を選択しました（［スキンを適用］を押すと切り替わります）", SuccessColor);
             }
 
             // ［スキンを適用］：押したらすぐ画像を読み直して切り替える（11/22 たけらい）
@@ -1482,7 +1546,7 @@ namespace TakeTaikoSimulator.Overlays
             {
                 if (Gui.PrimaryButton(applySkin, "スキンを適用")) ApplySkinNow(skin);
             }
-            else Gui.DrawCentered($"{names[index]} を使っています", applySkin, 22, Gui.SubTextColor);
+            else Gui.DrawCentered($"{names[index]} を使用中です", applySkin, 22, Gui.SubTextColor);
             cursorY += 56;
 
             // ----- プレビュー(選んでいるスキンの音符。まだ切り替えていないスキンも、そのスキンの画像で見せる) -----
@@ -1503,14 +1567,14 @@ namespace TakeTaikoSimulator.Overlays
             //   今使っているスキンのキャラの Config.json の位置と大きさを、おすすめの値にする／元に戻す（Graphics/CharaPositionPreset.cs）
             if (!SkinManager.SystemSkin && SkinManager.CurrentPath != null)
             {
-                Gui.Label("キャラの位置", LabelX, ToScreenY(cursorY) + 4, 26);
+                Gui.Label("キャラクターの位置", LabelX, ToScreenY(cursorY) + 4, 26);
                 cursorY += 40;
                 float half = (RightEdge - LabelX - 10) / 2f;
                 float rowY = ToScreenY(cursorY);
-                if (Gui.Button(new Rectangle(LabelX, rowY, half, 40), "おすすめの位置にする")) RunCharaPositionPreset(apply: true);
+                if (Gui.Button(new Rectangle(LabelX, rowY, half, 40), "おすすめの位置に調整")) RunCharaPositionPreset(apply: true);
                 if (Gui.Button(new Rectangle(LabelX + half + 10, rowY, half, 40), "元に戻す")) RunCharaPositionPreset(apply: false);
                 cursorY += 52;
-                NoteRow("どんちゃん・かつちゃんと、ほかのキャラで別の値になります。前の値は Config.json.bak に残ります");
+                NoteRow("どんちゃん・かつちゃんと、ほかのキャラクターでは調整値が異なります。変更前の値は Config.json.bak に保存されます");
             }
         }
 
@@ -1523,15 +1587,15 @@ namespace TakeTaikoSimulator.Overlays
                 int count = apply ? CharaPositionPreset.Apply(path) : CharaPositionPreset.Restore(path);
                 if (count == 0)
                 {
-                    ShowMessage(apply ? "キャラが見つかりませんでした" : "戻せる前の値（Config.json.bak）がありません", ErrorColor);
+                    ShowMessage(apply ? "キャラクターが見つかりませんでした" : "変更前の値（Config.json.bak）がないため、元に戻せません", ErrorColor);
                     return;
                 }
                 CharaBaker.Start(path, SkinManager.CurrentName);   // 位置と大きさを読み直して、キャラの絵を焼き直す
-                ShowMessage(apply ? $"{count} 人のキャラをおすすめの位置にしました" : $"{count} 人のキャラを元の位置に戻しました", SuccessColor);
+                ShowMessage(apply ? $"{count} 体のキャラクターをおすすめの位置に調整しました" : $"{count} 体のキャラクターを元の位置に戻しました", SuccessColor);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
             {
-                ShowMessage($"キャラの位置を変えられませんでした：{ex.Message}", ErrorColor);
+                ShowMessage($"キャラクターの位置を変更できませんでした：{ex.Message}", ErrorColor);
             }
         }
 
@@ -1842,7 +1906,7 @@ namespace TakeTaikoSimulator.Overlays
             else if (keys.Count >= KeyConfig.MaxKeysPerPart)
             {
                 // 4つ入っていたら追加ボタンの代わりに説明（11/26 たけらい）
-                FontManager.Draw($"{KeyConfig.MaxKeysPerPart} つまでです（×で外すと追加できます）", LabelX + 34, addY + 8, 22, Gui.SubTextColor);
+                FontManager.Draw($"{KeyConfig.MaxKeysPerPart} つまで設定できます（×で外すと追加できます）", LabelX + 34, addY + 8, 22, Gui.SubTextColor);
             }
             else if (Gui.Button(new Rectangle(LabelX + 34, addY + 2, 160, 36), "＋ 追加"))
             {
@@ -1919,7 +1983,7 @@ namespace TakeTaikoSimulator.Overlays
             else
             {
                 int chosen = DropdownRow("audioPreset", "音の出力のプリセット", p.AudioLabels(), p.AudioActive);
-                HelpTip("出力方式・バッファ・ASIO の機器・音オフセット・譜面オフセットを、3つまで覚えておけます。選んでいる間に変えた値は、そのプリセットに入ります（イヤホン用・スピーカー用など）");
+                HelpTip("出力方式・バッファ・ASIO 機器・音オフセット・譜面オフセットの設定を、3つまで保存できます。変更した値は、選択中のプリセットに保存されます（例：イヤホン用、スピーカー用）");
                 if (chosen != p.AudioActive) SwitchAudioPreset(chosen);
                 PresetNameButton(1, PresetConfig.Label(p.Audio[p.AudioActive].Name, p.AudioActive));
             }
@@ -1931,7 +1995,7 @@ namespace TakeTaikoSimulator.Overlays
             SubHeader("プリセット");
             PresetConfig p = ConfigManager.Presets;
             int chosen = DropdownRow("keyPreset", "キー配置のプリセット", p.KeyLabels(), p.KeyActive);
-            HelpTip("叩くキー（1P・2P）を、3つまで覚えておけます。選んでいる間に変えたキーは、そのプリセットに入ります（キーボード用・太鼓コン用など）");
+            HelpTip("叩くキー（1P・2P）の設定を、3つまで保存できます。変更したキーは、選択中のプリセットに保存されます（例：キーボード用、太鼓コントローラー用）");
             if (chosen != p.KeyActive) SwitchKeyPreset(chosen);
             PresetNameButton(0, PresetConfig.Label(p.Keys[p.KeyActive].Name, p.KeyActive));
         }
@@ -1939,11 +2003,11 @@ namespace TakeTaikoSimulator.Overlays
         private void PresetNameButton(int kind, string label)
         {
             Rectangle button = new Rectangle(LabelX, ToScreenY(cursorY), RightEdge - LabelX, 44);
-            if (Gui.Button(button, $"名前を変える（今：{label}）"))
+            if (Gui.Button(button, $"名前を変更（現在：{label}）"))
             {
                 PresetConfig p = ConfigManager.Presets;
                 string now = kind == 0 ? p.Keys[p.KeyActive].Name : p.Audio[p.AudioActive].Name;
-                presetNameInput.Open(now, "プリセットの名前", $"{PresetConfig.NameLimit}文字まで。空にして Enter で「プリセット○」に戻ります", PresetConfig.NameLimit, allowEmpty: true);
+                presetNameInput.Open(now, "プリセットの名前", $"{PresetConfig.NameLimit}文字まで。空欄のまま Enter を押すと「プリセット○」に戻ります", PresetConfig.NameLimit, allowEmpty: true);
                 presetNaming = kind;
             }
             cursorY += 56;
@@ -1957,7 +2021,7 @@ namespace TakeTaikoSimulator.Overlays
             else p.Audio[p.AudioActive].Name = name;
             presetNaming = -1;
             ConfigManager.SavePresets();
-            ShowMessage("プリセットの名前を変えました", SuccessColor);
+            ShowMessage("プリセットの名前を変更しました", SuccessColor);
         }
 
         private void SwitchAudioPreset(int index)
@@ -1977,7 +2041,7 @@ namespace TakeTaikoSimulator.Overlays
             ConfigManager.SaveAll();
             bool outputChanged = before != (live.OutputType, live.BassBufferMs, live.WasapiBufferMs, live.AsioDevice);
             if (outputChanged && !InPlay) AudioManager.Restart();
-            ShowMessage($"音の出力のプリセットを「{PresetConfig.Label(p.Audio[index].Name, index)}」にしました", SuccessColor);
+            ShowMessage($"音の出力のプリセットを「{PresetConfig.Label(p.Audio[index].Name, index)}」に変更しました", SuccessColor);
         }
 
         private void SwitchKeyPreset(int index)
@@ -1992,7 +2056,7 @@ namespace TakeTaikoSimulator.Overlays
                 p.LoadKeys(index, savedKey!);
             }
             ConfigManager.SaveAll();
-            ShowMessage($"キー配置のプリセットを「{PresetConfig.Label(p.Keys[index].Name, index)}」にしました", SuccessColor);
+            ShowMessage($"キー配置のプリセットを「{PresetConfig.Label(p.Keys[index].Name, index)}」に変更しました", SuccessColor);
         }
 
         // 裏コマンド：d・e・b・u・g を順に打ったか数える
@@ -2046,7 +2110,7 @@ namespace TakeTaikoSimulator.Overlays
             sectionPos.Clear();
             Gui.Reset();
             MenuSounds.Don();
-            ShowMessage(show ? "デバッグのカテゴリを出しました" : "デバッグのカテゴリを隠しました", SuccessColor);
+            ShowMessage(show ? "デバッグのカテゴリを表示しました" : "デバッグのカテゴリを非表示にしました", SuccessColor);
         }
 
         private void ShowMessage(string text, Color color)
@@ -2075,7 +2139,7 @@ namespace TakeTaikoSimulator.Overlays
             if (alpha <= 0f) return;
             float width = FontManager.Measure(toastText, size).X + 96f;
             float y = HeaderHeight + 14f;
-            float x = fullScreen
+            float x = fullScreen || Platform.MobileHost.Active
                 ? Screen.Width - margin - width + (1f - slide) * (width + margin + 20f)   // 右の端から
                 : margin - (1f - slide) * (width + margin + 20f);                          // 左の端から
             Rectangle box = new Rectangle(MathF.Round(x), y, MathF.Round(width), height);
@@ -2093,7 +2157,7 @@ namespace TakeTaikoSimulator.Overlays
             if (messageTimer <= 0f) return;
 
             // 操作説明の1段上に出す
-            Rectangle bar = new Rectangle(SidebarWidth, Screen.ViewHeight - HintHeight - 64, CurrentWidth - SidebarWidth, 64);
+            Rectangle bar = new Rectangle(SidebarWidth, Screen.Height - HintHeight - 64, CurrentWidth - SidebarWidth, 64);
             UiTheme.FillPanelPart(PanelArea, bar);
             FontManager.Draw(FitText(message, CurrentWidth - LabelX - 20, 26), LabelX, bar.Y + 18, 26, messageColor);
         }
@@ -2102,9 +2166,8 @@ namespace TakeTaikoSimulator.Overlays
         private void DrawHint()
         {
             string hint;
-            if (Platform.MobileHost.Active) hint = "指で上下になぞるとスクロール　？ を押すと説明";   // スマホにキーは無い
-            else if (ShowingFastHelp) hint = "Enter：OK";
-            else if (resetStep != 0) hint = "Esc：やめる";
+            if (ShowingFastHelp) hint = "Enter：OK";
+            else if (resetStep != 0) hint = "Esc：キャンセル";
             else if (confirmOpen) hint = "Esc：設定に戻る";
             else if (unsavedOpen) hint = "Esc：確認を閉じる";
             else if (restartOpen) hint = "Esc：あとで";
@@ -2113,7 +2176,7 @@ namespace TakeTaikoSimulator.Overlays
             else if (Gui.IsSliderFocused) hint = "←→：±1　Shift＋←→：±10　数字クリック：直接入力";
             else hint = fullScreen ? "Esc：戻る　スライダーは←→でも調整できます" : "Esc：閉じる　スライダーは←→でも調整できます";
 
-            Rectangle bar = new Rectangle(0, Screen.ViewHeight - HintHeight, CurrentWidth, HintHeight);
+            Rectangle bar = new Rectangle(0, Screen.Height - HintHeight, CurrentWidth, HintHeight);
             UiTheme.FillBackgroundPart(BackArea, bar);
             Raylib.DrawLine(0, (int)bar.Y, (int)CurrentWidth, (int)bar.Y, Gui.BorderColor);
             FontManager.Draw(hint, fullScreen ? LabelX : 24, bar.Y + 26, 20, Gui.SubTextColor);
@@ -2153,11 +2216,11 @@ namespace TakeTaikoSimulator.Overlays
             float y = box.Y + 96;
             for (int i = 0; i < shown; i++, y += 40)
                 FontManager.Draw(FitText("・" + lines[i], box.Width - 120, 24), box.X + 60, y, 24, Gui.SubTextColor);
-            if (lines.Count > shown) FontManager.Draw($"ほか {lines.Count - shown} こ", box.X + 60, y, 24, Gui.SubTextColor);
+            if (lines.Count > shown) FontManager.Draw($"ほか {lines.Count - shown} 件", box.X + 60, y, 24, Gui.SubTextColor);
 
             Rectangle discard = new Rectangle(box.X + 42, box.Y + height - 95, 420, 65);
             Rectangle save = new Rectangle(box.X + box.Width - 462, box.Y + height - 95, 420, 65);
-            if (Gui.Button(discard, "適用しないで閉じる")) DiscardAndClose();
+            if (Gui.Button(discard, "適用せずに閉じる")) DiscardAndClose();
             else if (Gui.PrimaryButton(save, "適用して閉じる")) ApplyAndClose();
         }
 
@@ -2186,10 +2249,10 @@ namespace TakeTaikoSimulator.Overlays
             SmoothShapes.Border(box, 20, 1.5f, Gui.BorderColor);
 
             string names = string.Join("・", confirmEmptyParts.Select(KeyConfig.GetDrumPartName));
-            FontManager.Draw("！ キーが設定されていない場所があります", box.X + 40, box.Y + 40, 34, ErrorColor);
-            FontManager.Draw($"{names} にキーがありません。", box.X + 40, box.Y + 120, 30, Gui.TextColor);
-            FontManager.Draw("このままだと演奏できません。", box.X + 40, box.Y + 165, 30, Gui.TextColor);
-            FontManager.Draw("※ 次に起動したときに、キーの設定画面が出ます", box.X + 40, box.Y + 215, 24, Gui.SubTextColor);
+            FontManager.Draw("！ キーが割り当てられていない項目があります", box.X + 40, box.Y + 40, 34, ErrorColor);
+            FontManager.Draw($"{names} にキーが割り当てられていません。", box.X + 40, box.Y + 120, 30, Gui.TextColor);
+            FontManager.Draw("このままでは演奏できません。", box.X + 40, box.Y + 165, 30, Gui.TextColor);
+            FontManager.Draw("※ 次回の起動時に、キーの設定画面が表示されます", box.X + 40, box.Y + 215, 24, Gui.SubTextColor);
 
             Rectangle backButton = new Rectangle(box.X + 40, box.Y + 300, 340, 60);
             Rectangle closeButton = new Rectangle(box.X + box.Width - 380, box.Y + 300, 340, 60);
@@ -2219,7 +2282,7 @@ namespace TakeTaikoSimulator.Overlays
         // Windowsの「フォルダの選択」画面を出す(Native AOT でも動くように Win32 を直接呼ぶ。Platform/FolderPicker.cs)
         private void PickSkinsFolder()
         {
-            string? picked = Platform.FolderPicker.Pick("スキンフォルダ（スキンが入っているフォルダ）を選んでください");
+            string? picked = Platform.FolderPicker.Pick("スキンフォルダ（スキンが入っているフォルダ）を選択してください");
             if (picked != null)
             {
                 ChangeSkinsFolder(picked);
@@ -2255,7 +2318,7 @@ namespace TakeTaikoSimulator.Overlays
             {
                 int count = visibleSkinNames.Count;
                 ShowMessage(count == 0 ? "このフォルダにスキンが見つかりませんでした"
-                    : $"スキンフォルダを選びました（{count}個、［適用］で反映）", count == 0 ? ErrorColor : SuccessColor);
+                    : $"スキンフォルダを選択しました（{count}件、［適用］で反映）", count == 0 ? ErrorColor : SuccessColor);
                 return;
             }
             if (beforeFolder == skin.SkinsFolder && beforeName == skin.SkinName) return;
@@ -2264,7 +2327,7 @@ namespace TakeTaikoSimulator.Overlays
             if (visibleSkinNames.Count == 0)
                 ShowMessage("このフォルダにスキンが見つかりませんでした", ErrorColor);
             else
-                ShowMessage($"スキンフォルダを選びました（{visibleSkinNames.Count}個、［スキンを適用］で {skin.SkinName} に切り替わります）", SuccessColor);
+                ShowMessage($"スキンフォルダを選択しました（{visibleSkinNames.Count}件、［スキンを適用］で {skin.SkinName} に切り替わります）", SuccessColor);
         }
 
         private static bool SameSkinPath(string? a, string? b) =>
@@ -2291,7 +2354,7 @@ namespace TakeTaikoSimulator.Overlays
             visibleSkinNames = ActiveSkin.GetSkinList();
             if (fullScreen)
             {
-                ShowMessage($"スキンが {visibleSkinNames.Count}個見つかりました（［適用］で切り替え）", SuccessColor);
+                ShowMessage($"スキンが {visibleSkinNames.Count}件見つかりました（［適用］で切り替え）", SuccessColor);
                 return;
             }
             // 一覧だけ読み直す。選んでいるのが今使っているスキンのときだけ、画像も読み直す(切り替わりはしない)
@@ -2303,7 +2366,7 @@ namespace TakeTaikoSimulator.Overlays
             }
             else
             {
-                ShowMessage($"スキン一覧を更新しました（{visibleSkinNames.Count}個、使用中：{SkinManager.CurrentName}）", SuccessColor);
+                ShowMessage($"スキン一覧を再読み込みしました（{visibleSkinNames.Count}件、使用中：{SkinManager.CurrentName}）", SuccessColor);
             }
         }
 
@@ -2449,6 +2512,7 @@ namespace TakeTaikoSimulator.Overlays
         private static readonly string AppVersionText = MakeVersionText();
         private static string MakeVersionText()
         {
+            if (Platform.MobileHost.Version.Length > 0) return "v" + Platform.MobileHost.Version;   // スマホ版は、アプリの版を出す
             Version? v = typeof(SettingsOverlay).Assembly.GetName().Version;
             string text = v == null ? "" : v.Revision > 0 ? $"v{v.Major}.{v.Minor}.{v.Build}.{v.Revision}" : $"v{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
 #if DEBUG
@@ -2468,7 +2532,7 @@ namespace TakeTaikoSimulator.Overlays
 
         private void DrawSidebar()
         {
-            UiTheme.FillBackgroundPart(BackArea, new Rectangle(0, HeaderHeight, SidebarWidth, Screen.ViewHeight - HeaderHeight - HintHeight));
+            UiTheme.FillBackgroundPart(BackArea, new Rectangle(0, HeaderHeight, SidebarWidth, Screen.Height - HeaderHeight - HintHeight));
             FontManager.Draw("カテゴリ", 28, HeaderHeight + 20, 19, Gui.SubTextColor);
             Category current = GetCurrentCategory();
             Category[] categories = VisibleCategories;
@@ -2525,7 +2589,7 @@ namespace TakeTaikoSimulator.Overlays
             // 終了操作は残す。装飾アイコンの代わりに文字で明示する
             if (!fullScreen)
             {
-                Rectangle quit = new Rectangle(12, Screen.ViewHeight - HintHeight - 74, SidebarWidth - 24, 52);
+                Rectangle quit = new Rectangle(12, Screen.Height - HintHeight - 74, SidebarWidth - 24, 52);
                 if (Gui.Button(quit, "終了")) Game.ShouldExit = true;
             }
         }

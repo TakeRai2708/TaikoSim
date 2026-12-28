@@ -28,7 +28,6 @@ public sealed class LocalPlayScene : Scene
     private double startTime;
     private string error = "";
     public override bool CanOpenSettings => false;
-    public override (string Text, KeyboardKey Key)[] TouchKeys => [("やり直し", Platform.MobileHost.Key(SystemAction.QuickRestart))];
 
     public LocalPlayScene(SongEntry song, CourseType first, CourseType second)
     {
@@ -141,7 +140,7 @@ public sealed class LocalPlayScene : Scene
                 Screen.EndScissorMode();
             }
         }
-        Outlined(error.Length > 0 ? error : Platform.MobileHost.Hint(finished ? "ドン・Enter・Esc：選曲へ" : Platform.MobileHost.Active ? "Esc：演奏をやめる" : "Esc：演奏をやめる　F5：2人とも最初から"), new(40, 940, 1840, 90), 30, Color.White, Color.Black);
+        Outlined(error.Length > 0 ? error : Platform.MobileHost.Hint(finished ? "ドン・Enter・Esc：選曲へ" : Platform.MobileHost.Active ? "Esc：演奏を終了" : "Esc：演奏を終了　F5：最初からやり直す"), new(40, 940, 1840, 90), 30, Color.White, Color.Black);
     }
 }
 

@@ -60,7 +60,7 @@ namespace TakeTaikoSimulator.Graphics
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
             if (FallbackReason != null) Console.WriteLine($"[Graphics] {FallbackReason}");
             if (wanted == GraphicsBackendType.OpenGL) { DeleteMarker(); Console.WriteLine("[Graphics] OpenGL で起動します"); return; }
-            if (!OperatingSystem.IsWindows()) { FallbackReason = "Windows 以外なので OpenGL で起動しました"; return; }
+            if (!OperatingSystem.IsWindows()) { FallbackReason = "Windows 以外の環境のため、OpenGL で起動しました"; return; }
 
             if (File.Exists(MarkerPath))
             {
@@ -69,14 +69,14 @@ namespace TakeTaikoSimulator.Graphics
                 // 設定も OpenGL にもどす（そのままだと、次の起動でまた落ちて、OpenGL と交互になる）
                 Configs.ConfigManager.Game.GraphicsBackend = GraphicsBackendType.OpenGL;
                 Configs.ConfigManager.SaveAll();
-                FallbackReason = $"前回 {Name(wanted)} で起動できなかったので、OpenGL にもどしました";
+                FallbackReason = $"前回 {Name(wanted)} で起動できなかったため、OpenGL に戻しました";
                 Console.WriteLine($"[Graphics] {FallbackReason}");
                 return;
             }
             string? missing = AngleFiles.FirstOrDefault(f => !File.Exists(Path.Combine(AppContext.BaseDirectory, f)));
             if (missing != null)
             {
-                FallbackReason = $"{missing} が見つからないので、OpenGL で起動しました";
+                FallbackReason = $"{missing} が見つからないため、OpenGL で起動しました";
                 Console.WriteLine($"[Graphics] {FallbackReason}");
                 return;
             }
@@ -92,7 +92,7 @@ namespace TakeTaikoSimulator.Graphics
             }
             catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException || ex is BadImageFormatException || ex is InvalidOperationException)
             {
-                FallbackReason = $"ANGLE を読めなかったので、OpenGL で起動しました（{ex.GetType().Name}）";
+                FallbackReason = $"ANGLE を読み込めなかったため、OpenGL で起動しました（{ex.GetType().Name}）";
                 Console.WriteLine($"[Graphics] {FallbackReason}: {ex.Message}");
                 Active = GraphicsBackendType.OpenGL;
             }
@@ -134,7 +134,7 @@ namespace TakeTaikoSimulator.Graphics
         public static bool FallBackAfterWindowFailure()
         {
             if (!IsAngle) return false;
-            FallBackForNextStart($"{Name(Active)} で画面を作れなかったので、OpenGL にもどしました");
+            FallBackForNextStart($"{Name(Active)} で画面を作成できなかったため、OpenGL に戻しました");
             DeleteMarker();
             return true;
         }
@@ -176,7 +176,7 @@ namespace TakeTaikoSimulator.Graphics
             double ms = System.Diagnostics.Stopwatch.GetElapsedTime(windowStartedAt).TotalMilliseconds;
             Console.WriteLine($"[起動] ウィンドウを作り始めてから最初の画面まで {ms:0} ms（{Name(Active)}）");
             if (ms > SlowFirstFrameMs)
-                FallBackForNextStart($"{Name(Active)} で最初の画面が出るまで {ms / 1000.0:0.0} 秒かかった（応答なしになる）ので、次の起動から OpenGL にします");
+                FallBackForNextStart($"{Name(Active)} で最初の画面を表示するまでに {ms / 1000.0:0.0} 秒かかったため、次回の起動から OpenGL に切り替えます");
         }
 
         /// <summary>シェーダー（#version 330 で書いたもの）を、今の描画方式で読める形にする</summary>

@@ -270,13 +270,13 @@ public static class PlayerDataReset
 {
     public static readonly (PlayerDataParts Part, string Label)[] Items =
     {
-        (PlayerDataParts.Name, "名前と名札（「新しく遊ぶ」に戻ります）"),
+        (PlayerDataParts.Name, "名前とネームプレート（「新しく遊ぶ」に戻ります）"),
         (PlayerDataParts.Appearance, "着せ替え"),
         (PlayerDataParts.SongRecords, "曲の記録（王冠・スコア・ランク）"),
         (PlayerDataParts.DanRecords, "段位の記録"),
         (PlayerDataParts.Favorites, "お気に入り"),
         (PlayerDataParts.Recent, "最近遊んだ曲"),
-        (PlayerDataParts.Settings, "このデータの設定（速さ・音色・音量など）"),
+        (PlayerDataParts.Settings, "このデータの設定（はやさ・音色・音量など）"),
     };
 
     /// <summary>選んだ物を消す。失敗したら例外（IOException・UnauthorizedAccessException・JsonException）</summary>

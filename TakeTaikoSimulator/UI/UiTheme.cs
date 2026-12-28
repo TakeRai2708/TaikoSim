@@ -107,7 +107,11 @@ namespace TakeTaikoSimulator.UI
         }
 
         // 設定ファイル（GameConfig.UiTheme）に合わせる。設定を読んだあと・変えたあとに呼ぶ
-        public static void Apply(GameConfig config) => Set(Parse(config.UiTheme));
+        public static void Apply(GameConfig config)
+        {
+            Set(Parse(config.UiTheme));
+            BackMotion.Current = BackMotion.Parse(config.BackgroundMotion);
+        }
 
         // ===== 斜めのグラデーション =====
         //   境目の線は、四角の真ん中を通って右上がり（横から AngleDeg 度）。線の左上が from、線をまたいで右下へ blur px で to になる

@@ -35,6 +35,8 @@ internal sealed class RoomMatch : IOnlineMatch
         : Interlocked.Read(ref start) is var at && at == long.MaxValue ? double.PositiveInfinity : at - Environment.TickCount64;
     public double LateMs => Interlocked.Read(ref start) is var at && at == long.MaxValue ? 0 : Environment.TickCount64 - at;
     public string Status => status;
+    public bool ShowsRank => status == rankText;
+    string? rankText;
     public IReadOnlyList<MatchRival> Rivals => rivals;
     public void Report(MatchStats value) { lock (gate) stats = value; }
     public void Report(MatchStats value, MatchDetail more) { lock (gate) (stats, detail) = (value, more); }
@@ -98,14 +100,14 @@ internal sealed class RoomMatch : IOnlineMatch
             }
             catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized)
             {
-                Abort("ルームが終わりました（演奏はそのまま続けられます）");
+                Abort("ルームが解散されました（演奏はこのまま続けられます）");
                 return;
             }
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or InvalidDataException)
             {
                 if (Environment.TickCount64 - lastOk >= RetryMs)
                 {
-                    Abort("通信が切れました（演奏はそのまま続けられます）");
+                    Abort("通信が切断されました（演奏はこのまま続けられます）");
                     return;
                 }
                 status = "通信が不安定です（再接続中）";
@@ -137,7 +139,7 @@ internal sealed class RoomMatch : IOnlineMatch
         var head = lines[0].Split(' ');
         if (head.Length != 2 || !long.TryParse(head[1], out long startIn))
         {
-            status = "サーバー応答エラー";
+            status = "サーバーから正しい応答がありません";
             return false;
         }
         string state = head[0];
@@ -168,15 +170,16 @@ internal sealed class RoomMatch : IOnlineMatch
         status = state switch
         {
             "gathering" or "loading" => "ほかの人を待っています",
-            "finished" when dan != DanMode.None => "みんなの結果がそろいました",
-            "finished" when Baton != null => $"みんなでつないだ結果　{mine.Score:N0}点",
+            "finished" when dan != DanMode.None => "全員の結果がそろいました",
+            "finished" when Baton != null => $"チームの結果　{mine.Score:N0}点",
             "finished" => $"{rank}位（{total}人中）　{mine.Score:N0}点",
             _ when !Started => $"開始まで {Math.Max(1, (startIn + 999) / 1000)} 秒",
-            _ when done => "集計中（ほかの人が終わるのを待っています）",
-            _ when dan != DanMode.None => "今 段位に挑戦中",
-            _ when Baton != null => "今 バトンタッチ演奏中",
-            _ => $"今 {rank}位（{total}人中）",
+            _ when done => "集計中（ほかの人の終了を待っています）",
+            _ when dan != DanMode.None => "段位に挑戦中",
+            _ when Baton != null => "バトンタッチ演奏中",
+            _ => $"現在 {rank}位（{total}人中）",
         };
+        if (state == "playing" && Started && !done) rankText = status;
         return state == "finished";
     }
 }

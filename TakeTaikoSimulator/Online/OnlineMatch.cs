@@ -16,6 +16,7 @@ internal interface IOnlineMatch
     double LateMs => 0;
     // 上の帯に出す文（相手を待っています・開始まで3秒・勝利 など）
     string Status { get; }
+    bool ShowsRank => false;   // Status が「現在 ○位」「段位に挑戦中」など、演奏中ずっと出る文のとき
     // 相手の様子（順位表・相手のゲージ表示に使う）
     IReadOnlyList<MatchRival> Rivals { get; }
     void Report(MatchStats stats);

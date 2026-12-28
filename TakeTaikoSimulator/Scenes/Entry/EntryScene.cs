@@ -545,7 +545,7 @@ public sealed class EntryScene : Scene
             UiTheme.FillPanel(panel, 28f, open);
             SmoothShapes.Border(panel, 28f, 1.5f, Gui.WithAlpha(Gui.BorderColor, open));
             Gui.DrawCentered("どちらの太鼓であそびますか？", new Rectangle(panel.X, panel.Y + 70, panel.Width, 70), 52, Gui.WithAlpha(Gui.TextColor, open));
-            Gui.DrawCentered("ひだり = 1P　　みぎ = 2P　　（叩くキーは、今叩いた方のまま）", new Rectangle(panel.X, panel.Y + 170, panel.Width, 40), 26, Gui.WithAlpha(Gui.SubTextColor, open));
+            Gui.DrawCentered("ひだり = 1P　　みぎ = 2P　　（叩くキーは、最初に叩いた側のものを使用します）", new Rectangle(panel.X, panel.Y + 170, panel.Width, 40), 26, Gui.WithAlpha(Gui.SubTextColor, open));
             NamePlate.Draw(profile, sideKeySet, SidePlateX, SidePlateY, SidePlateScale, open);   // 名札（12/26 たけらい「どんちゃんの下にして欲しい」。前は板の上の外側）
             Color[] colors = { new(226, 58, 58, 255), Gui.TrackColor, new(58, 120, 226, 255) };
             for (int i = 0; i < 3; i++)

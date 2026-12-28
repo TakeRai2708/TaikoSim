@@ -141,7 +141,7 @@ namespace TakeTaikoSimulator.Charts
             }
             catch (Exception ex)
             {
-                course.Error = $"dan.json を読めませんでした（{ex.GetType().Name}）";
+                course.Error = $"dan.json を読み込めませんでした（{ex.GetType().Name}）";
             }
             return course;
         }
@@ -188,14 +188,14 @@ namespace TakeTaikoSimulator.Charts
             catch (Exception ex)
             {
                 // 解決できない条件は「ロックしない」(ドキュメントの決まり)。理由だけ残す
-                return new DanRequirement { Type = DanRequirementType.All, Error = $"requirements.json を読めませんでした（{ex.GetType().Name}）" };
+                return new DanRequirement { Type = DanRequirementType.All, Error = $"requirements.json を読み込めませんでした（{ex.GetType().Name}）" };
             }
         }
 
         private static DanRequirement ReadRequirement(JsonElement e, string baseFolder, int depth = 0)
         {
             if (e.ValueKind != JsonValueKind.Object || depth > 16)
-                return new DanRequirement { Error = "解禁条件の形式が不正か、入れ子が深すぎます" };
+                return new DanRequirement { Error = "解禁条件の形式が正しくないか、階層が深すぎます" };
 
             string typeText = Str(e, "type").Trim().ToLowerInvariant();
             DanRequirement req = new();
@@ -223,23 +223,23 @@ namespace TakeTaikoSimulator.Charts
                     req.Type = DanRequirementType.DanClear;
                     SetPath(req, e, baseFolder);
                     if (DanClearTypes.ParseDan(Str(e, "clearType")) is { } dan) req.DanClear = dan;
-                    else req.Error = "danClear の clearType が読めません";
+                    else req.Error = "danClear の clearType の値が正しくありません";
                     return req;
 
                 case "songclear":
                     req.Type = DanRequirementType.SongClear;
                     SetPath(req, e, baseFolder);
                     if (ParseCourse(Str(e, "course")) is { } clearCourse) req.Course = clearCourse;
-                    else req.Error = "songClear の course が読めません";
+                    else req.Error = "songClear の course の値が正しくありません";
                     req.SongClear = DanClearTypes.ParseSong(Str(e, "clearType"));
-                    if (req.SongClear == SongClearType.None) req.Error = "songClear の clearType が読めません";
+                    if (req.SongClear == SongClearType.None) req.Error = "songClear の clearType の値が正しくありません";
                     return req;
 
                 case "songscore":
                     req.Type = DanRequirementType.SongScore;
                     SetPath(req, e, baseFolder);
                     if (ParseCourse(Str(e, "course")) is { } scoreCourse) req.Course = scoreCourse;
-                    else req.Error = "songScore の course が読めません";
+                    else req.Error = "songScore の course の値が正しくありません";
                     if (e.TryGetProperty("score", out JsonElement score) && score.ValueKind == JsonValueKind.Number && score.TryGetInt64(out long points) && points >= 0)
                         req.Score = points;
                     else req.Error = "songScore の score は0以上の整数で指定してください";
@@ -249,14 +249,14 @@ namespace TakeTaikoSimulator.Charts
                     req.Type = DanRequirementType.SongRank;
                     SetPath(req, e, baseFolder);
                     if (ParseCourse(Str(e, "course")) is { } rankCourse) req.Course = rankCourse;
-                    else req.Error = "songRank の course が読めません";
+                    else req.Error = "songRank の course の値が正しくありません";
                     if (e.TryGetProperty("rank", out JsonElement rank) && rank.ValueKind == JsonValueKind.Number && rank.TryGetInt32(out int rankValue) && rankValue is >= 1 and <= 7)
                         req.Rank = rankValue;
                     else req.Error = "songRank の rank は1〜7の整数で指定してください";
                     return req;
 
                 default:
-                    return new DanRequirement { Type = DanRequirementType.All, Error = $"知らない条件の種類「{typeText}」です" };
+                    return new DanRequirement { Type = DanRequirementType.All, Error = $"対応していない条件の種類です：「{typeText}」" };
             }
 
             static void SetPath(DanRequirement req, JsonElement e, string baseFolder)

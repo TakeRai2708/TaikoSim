@@ -39,9 +39,9 @@ internal static class StartupUpdate
         UpdateDialog.Ask("更新があります", "1.0.15 → 1.0.16", "・起動とロード明けのフェード\n・箱の開け閉めアニメ\n・曲のバーに王冠とランク", "更新する", "あとで");
         new UpdateWindow("スキンを更新しますか？", "", "はい", "いいえ", false)
         {
-            Subtitle = "TaikoSim-Simple の新しい版があります",
+            Subtitle = "TaikoSim-Simple の新しいバージョンがあります",
             Icon = UpdateWindow.IconSkin,
-            CheckBoxLabel = "上書きせず、ダウンロードフォルダーに保存する"
+            CheckBoxLabel = "上書きせず、ダウンロードフォルダに保存する"
         }.Show();
         UpdateDialog.Notice("スキンを保存しました", @"C:\Users\you\Downloads\TaikoSim-Simple-1.0.16.0");
         var progress = new Configs.DataPaths.ImportProgress();
@@ -109,7 +109,7 @@ internal static class StartupUpdate
             if (HasInterruptedUpdate(root))
             {
                 UpdateDialog.Notice("更新の復旧が必要です",
-                    "前回の更新が途中で止まりました。起動を中止します。ゲームフォルダーの temp 内にバックアップが残っている場合があります。");
+                    "前回の更新が完了していないため、起動を中止しました。ゲームフォルダの temp 内に、バックアップが残っている場合があります。");
                 applicationLock.Dispose();
                 applicationLock = null;
                 return false;
@@ -138,7 +138,7 @@ internal static class StartupUpdate
             Download(feed, release, stage, install: false);
             string workerPath = Path.Combine(stage, WorkerExe);
             File.Copy(Path.Combine(root, UpdatePackage.GameExe), workerPath);
-            bool restartAfterUpdate = UpdateDialog.Ask("ダウンロードが終わりました", $"{Short(release.Version)} に更新します",
+            bool restartAfterUpdate = UpdateDialog.Ask("ダウンロードが完了しました", $"{Short(release.Version)} に更新します",
                 "更新をダウンロードしました。更新を適用するために再起動が必要です。\n再起動しますか？", "再起動する", "閉じる", UpdateWindow.IconDone);
             using var current = Process.GetCurrentProcess();
             using var child = StartProcess(workerPath, stage, ApplyMode,
@@ -157,8 +157,8 @@ internal static class StartupUpdate
         {
             if (setup || worker || ownsStage)
                 SafeNotice(setup ? "インストールできませんでした" : "更新できませんでした",
-                    ex is RollbackFailedExceptionMarker ? "一部のファイルを元に戻せませんでした。temp 内のバックアップを保持しました。" :
-                    ex is InvalidDataException ? ex.Message + (setup ? "" : RepairHint) : "配布先への接続、空き容量、書き込み権限を確認してください。");
+                    ex is RollbackFailedExceptionMarker ? "一部のファイルを元に戻せませんでした。temp 内のバックアップは残してあります。" :
+                    ex is InvalidDataException ? ex.Message + (setup ? "" : RepairHint) : "配布先への接続、空き容量、書き込み権限をご確認ください。");
             else
                 Console.WriteLine("[更新] 更新情報を確認できませんでした。");
             return !setup && !worker;
@@ -192,9 +192,9 @@ internal static class StartupUpdate
         {
             var window = new UpdateWindow("スキンを更新しますか？", "", "はい", "いいえ", false)
             {
-                Subtitle = "TaikoSim-Simple の新しい版があります",
+                Subtitle = "TaikoSim-Simple の新しいバージョンがあります",
                 Icon = UpdateWindow.IconSkin,
-                CheckBoxLabel = "上書きせず、ダウンロードフォルダーに保存する"
+                CheckBoxLabel = "上書きせず、ダウンロードフォルダに保存する"
             };
             if (window.Show() != UpdateWindow.Accept)
             {
@@ -312,14 +312,14 @@ internal static class StartupUpdate
             desktopShortcut = selected.DesktopShortcut;
             if (!Path.IsPathFullyQualified(selected.Folder))
             {
-                SafeNotice("保存先を確認してください", "ドライブ名から始まるフォルダーの場所を指定してください。");
+                SafeNotice("保存先をご確認ください", "ドライブ名から始まるフォルダの場所を指定してください。");
                 continue;
             }
             location = Path.TrimEndingDirectorySeparator(Path.GetFullPath(selected.Folder));
             string drive = Path.GetPathRoot(location) ?? throw new IOException("インストール先を取得できません。");
             if (location.Equals(drive, StringComparison.OrdinalIgnoreCase))
             {
-                SafeNotice("保存先を選び直してください", "ドライブの直下にある空のフォルダーを選んでください。");
+                SafeNotice("保存先を選び直してください", "ドライブの直下にある空のフォルダを選んでください。");
                 continue;
             }
 
@@ -341,9 +341,9 @@ internal static class StartupUpdate
                     }
                     string current;
                     try { current = "v" + Short(UpdatePackage.ReadVersion(existingGame)); }
-                    catch (Exception ex) when (ExpectedError(ex)) { current = "（分からない）"; }
-                    if (!UpdateDialog.Ask("すでに TakeTaiko が入っています", location,
-                            $"修復を選ぶと、ゲームのプログラムだけを最新（v{Short(release.Version)}）にします。\n曲・記録・設定はそのまま残ります。\n\n今の版：{current}",
+                    catch (Exception ex) when (ExpectedError(ex)) { current = "（不明）"; }
+                    if (!UpdateDialog.Ask("TakeTaiko はすでにインストールされています", location,
+                            $"修復を選ぶと、ゲームのプログラムだけを最新（v{Short(release.Version)}）にします。\n曲・記録・設定はそのまま残ります。\n\n現在のバージョン：{current}",
                             "修復する", "別の場所を選ぶ", UpdateWindow.IconInfo))
                         continue;
                     Repair(feed, release, location, installedSettings);
@@ -351,7 +351,7 @@ internal static class StartupUpdate
                 }
                 else if (installLock is null || hasFiles)
                 {
-                    SafeNotice("保存先を選び直してください", $"この TakeTaiko フォルダーにはすでにファイルがあります。「参照…」で作成場所を選んでください。\n\n{location}");
+                    SafeNotice("保存先を選び直してください", $"この TakeTaiko フォルダにはすでにファイルがあります。「参照…」で作成場所を選んでください。\n\n{location}");
                     continue;
                 }
                 else
@@ -405,7 +405,7 @@ internal static class StartupUpdate
     //   自動更新が ZIP の中身で止まったとき（この版が知らないファイルが入っている版に飛んだときなど）、Setup の修復を案内する
     //   1.0.23 以前のゲームにはこの案内は無い（そちらはリリースノートに書く）
     private const string RepairHint =
-        "\n\nGitHub のリリースから TakeTaikoSetup.exe をダウンロードして起動し、今の TakeTaiko のフォルダーを選んで［修復する］を押してください。曲・記録・設定はそのまま残ります。";
+        "\n\nGitHub のリリースから TakeTaikoSetup.exe をダウンロードして起動し、現在の TakeTaiko のフォルダを選んで［修復する］を押してください。曲・記録・設定はそのまま残ります。";
 
     // 入っている TakeTaiko を、自動更新と同じやり方（install: false）で最新にする
     //   入れかえるのは exe・DLL・フォントなどだけ。音色（HitSounds）はさわらない
@@ -443,7 +443,7 @@ internal static class StartupUpdate
             if (!File.Exists(candidate) && !Directory.Exists(candidate))
                 return candidate;
         }
-        throw new IOException("TakeTaiko フォルダーを作成できる場所が見つかりません。");
+        throw new IOException("TakeTaiko フォルダを作成できる場所が見つかりません。");
     }
 
     private static void RunWorker(string stage, string[] args)

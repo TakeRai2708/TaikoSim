@@ -37,7 +37,7 @@ namespace TakeTaikoSimulator.Charts
         {
             if (depth > 16)
             {
-                problems.Add("解禁条件が深すぎます");
+                problems.Add("解禁条件の階層が深すぎます");
                 return true;
             }
             if (req.Error.Length > 0)
@@ -109,7 +109,7 @@ namespace TakeTaikoSimulator.Charts
                 }
 
                 default:
-                    problems.Add("知らない解禁条件です");
+                    problems.Add("対応していない解禁条件です");
                     return true;
             }
         }

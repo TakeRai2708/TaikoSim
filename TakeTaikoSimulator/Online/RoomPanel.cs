@@ -242,7 +242,7 @@ internal sealed partial class RoomPanel
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or UriFormatException or ArgumentException)
         {
-            message = "ルーム・対戦の接続先（中継サーバー、または EOS）が未設定です";
+            message = "ルーム・対戦の接続先（中継サーバー、または EOS）が設定されていません";
             connector = null;
             client = null;
         }
@@ -289,7 +289,7 @@ internal sealed partial class RoomPanel
             try { pack = SharedDan.Pack(dan); }
             catch (SharedDan.TooLargeException)
             {
-                return () => message = $"この段位は大きすぎて配れません（全曲で合計34MB・{SharedDan.MaxSongs}曲まで）";
+                return () => message = $"この段位は容量が大きいため共有できません（全曲で合計34MB・{SharedDan.MaxSongs}曲まで）";
             }
             return await Send(pack, SharedDan.Describe(pack), hash => SharedDan.Save(pack, hash), DanCourseNo);
         });
@@ -308,7 +308,7 @@ internal sealed partial class RoomPanel
         try { id = await client.StartMatch(hash = Digest(await client.Status())); }
         catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
-            return () => message = "ほかの人がまだ演奏中です。終わってから、もう一度曲を選んでください";
+            return () => message = "ほかの人が演奏中です。終了してから、もう一度曲を選んでください";
         }
         string path = place(hash);
         // 次に様子を見るのを待たずに、新しい曲の準備に切り替える
@@ -386,7 +386,7 @@ internal sealed partial class RoomPanel
             if (receiveFor == digest)
             {
                 if (done.GetAwaiter().GetResult() is string path) (songFor, songPath) = (digest, path);
-                else message = "曲を受け取れませんでした";
+                else message = "曲を受信できませんでした";
             }
         }
         if (receiving == null && Member && matchState == "gathering" && songPath == null && songFor == digest
@@ -445,7 +445,7 @@ internal sealed partial class RoomPanel
             Choosing = new RoomSong(song, category, matchId);
             Open = false;
         }
-        else message = "この曲の譜面を読めませんでした";
+        else message = "この曲の譜面を読み込めませんでした";
     }
 
     static (SongEntry Song, SongCategory Category)? FindSong(string path)
@@ -549,14 +549,14 @@ internal sealed partial class RoomPanel
                 }
                 message = (int?)e.StatusCode switch
                 {
-                    403 => "今の選曲担当ではないので、曲を決められませんでした",
-                    401 => "合言葉・招待コードまたは参加資格を確認してください",
+                    403 => "選曲担当ではないため、曲を決定できませんでした",
+                    401 => "合言葉または招待コードが正しいかご確認ください",
                     404 => "ルームが見つかりません",
-                    409 => "満室またはサーバーが混雑しています",
+                    409 => "ルームが満員か、サーバーが混み合っています",
                     _ => "サーバーに接続できませんでした"
                 };
             }
-            catch (Exception) { message = "処理に失敗しました。譜面・音源・保存先を確認してください"; }
+            catch (Exception) { message = "処理を完了できませんでした。譜面・音源・保存先をご確認ください"; }
         }
         UpdateReceive();
         UpdateMatchInput(keys && !leaving);
@@ -627,12 +627,12 @@ internal sealed partial class RoomPanel
     {
         CommitIme();
         string name = input.Text.Trim(), pass = password.Text;
-        if (name.Length == 0 || create && name.Length > 24) { message = "入力内容を確認してください"; return; }
+        if (name.Length == 0 || create && name.Length > 24) { message = "入力内容をご確認ください"; return; }
         if (create && mode == 1 && string.IsNullOrWhiteSpace(pass)) { message = "合言葉を入力してください"; return; }
         RoomClient entering;
         string code = name;
         try { entering = create ? connector!.ForCreate() : connector!.ForJoin(name, out code); }
-        catch (InvalidDataException) { message = "ルームID・招待コードを確認してください"; return; }
+        catch (InvalidDataException) { message = "ルーム ID または招待コードをご確認ください"; return; }
         NamePlateConfig me = MyPlate();
         int size = createMax;
         Run(async () =>
@@ -646,7 +646,7 @@ internal sealed partial class RoomPanel
                 client = entering;
                 Form(Page.Inside);
                 count = ""; digest = ""; next = 0; ResetRoom();
-                message = create ? "ルーム作成完了" : "ルームに参加しました";
+                message = create ? "ルームを作成しました" : "ルームに参加しました";
             };
         });
     }

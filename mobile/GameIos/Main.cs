@@ -14,10 +14,13 @@ internal static class IosMain
         // 本体は「exe の横」にデータを置く作りなので、その場所をアプリの「書類」にする（「ファイル」アプリや PC から見える）
         AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", TakeActivity.Documents + "/");
         TakeActivity.FindLibraries(typeof(IosMain).Assembly, typeof(Raylib_cs.Raylib).Assembly, typeof(Bass).Assembly, typeof(BassMix).Assembly);
-        TakeActivity.First = () => new StartScreen();
+        TakeActivity.First = () => new StartController();
         TakeActivity.LogText = LogText;
         TakeActivity.RunGame = () =>
         {
+            MobileHost.Version = "iOS " + Foundation.NSBundle.MainBundle.InfoDictionary["CFBundleShortVersionString"];
+            MobileHost.SaveLog = TakeActivity.ShareLog;
+            MobileHost.CanVibrate = TakeActivity.IsPhone;
             MobileHost.ConfigLoaded = TouchDrum.FixConfig;
             MobileHost.BeforeUpdate = TouchDrum.Update;
             MobileHost.AfterCompose = TouchDrum.Draw;

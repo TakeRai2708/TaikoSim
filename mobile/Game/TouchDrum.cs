@@ -15,11 +15,13 @@ namespace TakeTaiko.Mobile;
 // 画面の太鼓とボタン。触れたら、本体の「太鼓のキー」を押したことにする
 //   どの画面でも、下にうすい太鼓を出す（12/25 たけらい「こういう下の太鼓を薄く表示してそれで操作でいいんじゃない？」）
 //   面がドン、面の外の下のほうは全部カッ。まん中で左右に分ける。太鼓より上は、そのままタップで押せる
-//   設定と文字の入力では、下のほうもタップするので太鼓を出さない
-//   位置と大きさは、もらったスクショ（2340×1080）を測った：ふちの上が 628、半径 569、面の半径 547
+//   設定・着せ替え・文字の入力・演奏や特訓を止めている間は、下のほうもタップするので太鼓を出さない
+//   キーボードのファンクションキーの代わりは、左右の黒い所のボタン（12/25 たけらいが見本を見て OK）
+//   演奏中の「もどる」「やり直し」は 0.5秒の長押し（まちがってさわっても止まらないように）
+//   太鼓の大きさ・濃さ・高さは設定の「太鼓」。形と絵は Platform/TouchDrumView.cs
 internal static unsafe class TouchDrum
 {
-    private enum Pad { LeftKa, LeftDon, RightDon, RightKa, Back, Settings, Log, Text, Enter, Erase, Extra0, Extra1 }
+    private enum Pad { LeftKa, LeftDon, RightDon, RightKa, Back, Settings, Text, Enter, Erase, Search, Favorite, Option, Retry, Pause, Apply, Extra0, Extra1 }
 
     public static volatile bool Started;
     private static bool visible, hooked;
@@ -30,7 +32,11 @@ internal static unsafe class TouchDrum
     private static volatile bool asking;
     private static bool wantedText;
     private static int enterIn;   // このコマ数のあとで Enter を押す（文字を入れたのと同じコマだと、決定にならない）
-    private static readonly List<(Rectangle Box, Pad Pad, string Text)> pads = [];
+    private static readonly List<(Rectangle Box, Pad Pad, string Text, float Hold)> pads = [];   // Hold：長押しの秒（0 ならさわったらすぐ）
+    private const float PlayHold = 0.5f, TrainingHold = 0.8f;   // 特訓の「もどる」は、本体の長押し（0.8秒）と同じ
+    private static Pad? holding; private static int holdFinger; private static float holdTime;
+    private static bool stopped, wasStopped;   // 演奏・特訓を止めているか
+    private static bool favorite, applyReady;   // 絵の色（お気に入りに入っている・着せ替えで変えたものがある）
     private static readonly Dictionary<int, KeyboardKey> held = [];       // 指 → 押しているキー
     private static readonly List<KeyboardKey> pressedNow = [], releaseNext = [];
     private static readonly float[] light = new float[4];
@@ -56,14 +62,10 @@ internal static unsafe class TouchDrum
     }
 
     private static float Scale => Math.Min(width / 1920f, height / 1080f);
-    private const float Rim = 569, Face = 547;
-    private static bool Previewing => Game.IsSettingsOpen && MobileHost.DrumPreview != null && Raylib.GetTime() < MobileHost.DrumPreviewUntil;
-    private static GameConfig Set => Previewing ? MobileHost.DrumPreview! : ConfigManager.Game;
-    private static float DrumScale => Scale * Set.TouchDrumSize / 100f;   // 太鼓は、設定の大きさで伸び縮みする
-    private static Vector2 DrumCenter => new(width / 2, height + 117 * DrumScale);
-    private static float DonRadius => Face * DrumScale;
-    // カッのいちばん上。演奏中は設定の高さ（はじめは 540 の 20% 増し。12/26 たけらい）、メニューでは曲やボタンを押せるように 540 まで
-    private static float DrumTop => height - (playing || Previewing ? Set.TouchKaHeight * 10.8f : Math.Min(540, Set.TouchKaHeight * 10.8f)) * Scale;
+    private static Vector2 DrumCenter => TouchDrumView.Center(new(width / 2, height), Scale, ConfigManager.Game);
+    private static float DonRadius => TouchDrumView.FaceRadius(Scale, ConfigManager.Game);
+    // カッのいちばん上。演奏中は設定の高さ（はじめは 60%＝前の 50% の 20% 増し。12/26 たけらい）、メニューでは曲やボタンを押せるように 50% まで
+    private static float DrumTop => height - (playing ? ConfigManager.Game.TouchKaHeight * 10.8f : Math.Min(540, ConfigManager.Game.TouchKaHeight * 10.8f)) * Scale;
 
     // ===== 毎フレーム =====
     public static void Update()
@@ -101,6 +103,7 @@ internal static unsafe class TouchDrum
         Layout();
         Touch touch;
         while (Native.TakeNextTouch(&touch) != 0) OnTouch(touch);
+        UpdateHold(dt);
         SendMouse(dt);
         LogSpeed(dt);
     }
@@ -147,48 +150,69 @@ internal static unsafe class TouchDrum
     private static void Layout()
     {
         width = Raylib.GetScreenWidth(); height = Raylib.GetScreenHeight();
-        playing = SceneManager.Current is PlayScene or LocalPlayScene && !Game.IsSettingsOpen;
-        drum = !Game.IsSettingsOpen && !wantedText && SceneManager.Current is not (null or LoadingScene or FeedbackScene or PlayScene { TouchPanelOpen: true });
+        Scene? now = SceneManager.Current;
+        bool settings = Game.IsSettingsOpen, training = now is TrainingScene;
+        playing = now is PlayScene or LocalPlayScene && !settings;
+        stopped = now is PlayScene && now.CanOpenSettings;   // 設定を開けるのは、止めているときだけ
+        if (stopped != wasStopped) { wasStopped = stopped; Note(stopped ? $"[{Os}] 止まっている" : $"[{Os}] 動いている"); }
+        drum = !settings && !wantedText && !stopped && now is not (null or LoadingScene or FeedbackScene or DressingScene);
+        if (drum) BakeDrum();
+
+        // ボタンの置き場所は3通り。Android：左右の黒い所の上から
+        //   iPhone：画面の角の丸みと、横のまん中のカメラ（Dynamic Island）をよける。iPad：左右に黒い所が無いので、上の黒い帯に横に並べる
         float side = Math.Max((width - 1920 * Scale) / 2, width * 0.075f), gap = side * 0.06f, w = side - gap * 2, h = height;
-        float top = h * 0.03f, tall = h * 0.13f, band = (height - 1080 * Scale) / 2, edge = Edge();
-        if (edge > 0) top = h * 0.095f;   // iPhone は画面の角が丸いので、欠けない所まで下げる
-        else if (band >= h * 0.06f)       // iPad は上の黒い帯の中に収めて、ゲームの絵にかぶせない
-        {
-            w = Math.Max(w, width * 0.1f); side = w + gap * 2;
-            top = band * 0.08f; tall = Math.Min(tall, band * 0.84f);
-        }
+        float edge = Edge(), band = (h - 1080 * Scale) / 2;
+        bool phoneEdge = edge > 0, beside = !phoneEdge && band >= h * 0.06f;
+        if (beside) { w = Math.Max(w, width * 0.1f); side = w + gap * 2; }
+        float right = width - side + gap, y = phoneEdge ? h * 0.095f : beside ? band * 0.08f : h * 0.03f;
         pads.Clear();
-        pads.Add((new(gap, top, w, tall), Pad.Back, "もどる"));
-        if (!playing && wantedText)
+        bool playingNow = playing && !stopped && !settings;
+        float backHold = training && !settings && !((PlayScene)now!).TrainingPanelOpen ? TrainingHold : playingNow && !training ? PlayHold : 0;
+        pads.Add((new(gap, y, w, Tall(backHold > 0 ? 0.178f : 0.156f)), Pad.Back, "戻る", backHold));
+        if (settings) return;
+        if (wantedText)
         {
-            // iPhone は右にカメラの黒い所（Dynamic Island）が来ることがあるので、その内側に置く
-            float x = width - side + gap;
-            if (edge > 0) { w = Math.Max(w * 0.8f, width * 0.07f); x = width - edge - w; }
-            pads.Add((new(x, h * 0.03f, w, h * 0.28f), Pad.Text, "文字"));
-            pads.Add((new(x, h * 0.35f, w, h * 0.28f), Pad.Enter, "決定"));
-            pads.Add((new(x, h * 0.67f, w, h * 0.28f), Pad.Erase, "けす"));
+            float x = right, wide = w;
+            if (phoneEdge) { wide = Math.Max(w * 0.8f, width * 0.07f); x = width - edge - wide; }   // カメラの内側に置く
+            pads.Add((new(x, h * 0.03f, wide, h * 0.28f), Pad.Text, "文字", 0));
+            pads.Add((new(x, h * 0.35f, wide, h * 0.28f), Pad.Enter, "決定", 0));
+            pads.Add((new(x, h * 0.67f, wide, h * 0.28f), Pad.Erase, "削除", 0));
+            return;
         }
-        else if (Game.IsSettingsOpen) pads.Add((new(width - side + gap, top, w, tall), Pad.Log, "ログ"));
-        else if (SceneManager.Current is { } now)
+        if (training)
         {
-            if (now.CanOpenSettings) pads.Add((new(width - side + gap, top, w, tall), Pad.Settings, "設定"));
-            // 検索・お気に入り・やり直しなど、今の画面で使えるキー（右、左の順）。iPad は上の黒い帯に横に並べる
-            extras = now.TouchKeys;
-            bool beside = edge <= 0 && band >= h * 0.06f;
-            float small = edge > 0 ? h * 0.11f : tall;   // iPhone は、横のまん中にカメラの黒い所があるので、その手前まで
-            for (int i = 0; i < Math.Min(2, extras.Length); i++)
-            {
-                Rectangle box = beside ? new(width - side + gap - (i + 1) * (w + gap * 2), top, w, tall)
-                    : new(i == 0 ? width - side + gap : gap, top + tall + h * 0.012f, w, small);
-                pads.Add((box, Pad.Extra0 + i, extras[i].Text));
-            }
+            if (((PlayScene)now!).TrainingPanelOpen) return;   // メニューなどは、直接さわって決める
+            Add(Pad.Pause, stopped ? "再開" : "一時停止", 0.222f);
+            if (stopped) Add(Pad.Settings, "設定");
+            return;
         }
-        BakeDrum();
+        if (playingNow) { Add(Pad.Retry, "やり直し", 0.178f, PlayHold); return; }
+        if (now is DressingScene { TouchApply: bool changed }) { applyReady = changed; Add(Pad.Apply, "適用", 0.222f); return; }
+        if (now is null) return;
+        if (now.CanOpenSettings) Add(Pad.Settings, "設定");
+        if (now is SongSelectScene songs && now.CanOpenSettings)
+        {
+            if (songs.CanTouchSearch) Add(Pad.Search, "検索");
+            if (songs.TouchFavorite is bool on) { favorite = on; Add(Pad.Favorite, "お気に入り"); }
+            if (songs.CanTouchOption) Add(Pad.Option, "オプション");
+        }
+        // 画面ごとの、ほかのキー（段位の読み直し・データ選択・裏譜面など）
+        extras = now.TouchKeys;
+        for (int i = 0; i < Math.Min(2, extras.Length); i++) Add(Pad.Extra0 + i, extras[i].Text);
+
+        float Tall(float part) => beside ? Math.Min(h * 0.13f, band * 0.84f) : h * (phoneEdge ? part > 0.16f ? 0.125f : 0.11f : part);
+        void Add(Pad pad, string text, float part = 0.156f, float hold = 0)
+        {
+            float tall = Tall(part);
+            if (phoneEdge && y < h * 0.67f && y + tall > h * 0.335f) y = h * 0.67f;   // カメラの所は飛ばす
+            pads.Add((new(right, y, w, tall), pad, text, hold));
+            if (beside) right -= w + gap * 2; else y += tall + h * 0.0185f;
+        }
     }
 
     private static (string Text, KeyboardKey Key)[] extras = [];
 
-    // 画面の左右の、角の丸みやカメラで欠ける幅（iPhone だけ。iPad・Android は 0＝今までの位置）
+    // 画面の左右の、角の丸みやカメラで欠ける幅（iPhone だけ。iPad・Android は 0）
     private static float Edge()
     {
 #if ANDROID
@@ -198,32 +222,28 @@ internal static unsafe class TouchDrum
 #endif
     }
 
-    // 太鼓の絵は、大きさが変わったときに1枚に描いておく（毎回描くと、丸・ふち・びょうで GPU へ23回送っていた。12/26）
+    // 太鼓の絵は、大きさや濃さが変わったときに1枚に描いておく（毎回描くと、丸・ふち・びょうで GPU へ23回送っていた。12/26 iOS 版で測った）
     private static RenderTexture2D baked;
-    private static (float Width, float Height, int Size) bakedFor;
-    private static Rectangle BakedAt => new(MathF.Floor(DrumCenter.X - baked.Texture.Width / 2f), height - baked.Texture.Height, baked.Texture.Width, baked.Texture.Height);
-
+    private static (float, float, int, int, int) bakedFor;
+    private static Vector2 bakedAt;
     private static void BakeDrum()
     {
-        if (!drum && !Previewing || bakedFor == (width, height, Set.TouchDrumSize) || width <= 0) return;
-        bakedFor = (width, height, Set.TouchDrumSize);
+        GameConfig set = ConfigManager.Game;
+        var now = (width, height, set.TouchDrumSize, set.TouchDrumAlpha, set.TouchDrumUp);
+        if (bakedFor == now || width <= 0 || height <= 0) return;
+        bakedFor = now;
         if (baked.Id != 0) Raylib.UnloadRenderTexture(baked);
-        float s = DrumScale, face = DonRadius, rim = Rim * s;
-        baked = Screen.LoadTarget((int)MathF.Ceiling(rim * 2) + 4, (int)MathF.Ceiling(height - DrumCenter.Y + rim) + 3);
-        Vector2 c = DrumCenter - new Vector2(BakedAt.X, BakedAt.Y);
+        float rim = TouchDrumView.RimRadius(Scale, set);
+        Vector2 c = DrumCenter;
+        float top = Math.Max(0, MathF.Floor(c.Y - rim) - 2), left = MathF.Floor(c.X - rim) - 2;
+        baked = Screen.LoadTarget((int)MathF.Ceiling(rim * 2) + 4, Math.Max(1, (int)(height - top)));
+        bakedAt = new(left, top);
         Raylib.BeginTextureMode(baked);
         Raylib.ClearBackground(Color.Blank);
         // 透明な所へ描くので、色は濃さを掛けた形でためて、出すときもその形で重ねる
         Rlgl.SetBlendFactorsSeparate(Rlgl.SRC_ALPHA, Rlgl.ONE_MINUS_SRC_ALPHA, Rlgl.ONE, Rlgl.ONE_MINUS_SRC_ALPHA, Rlgl.FUNC_ADD, Rlgl.FUNC_ADD);
         Raylib.BeginBlendMode(BlendMode.CustomSeparate);
-        SmoothShapes.Circle(c, face, new Color(255, 240, 214, 105));
-        SmoothShapes.Ring(c, face, rim, new Color(40, 26, 20, 150));
-        for (int i = -9; i <= 9; i++)   // ふちのびょう
-        {
-            float angle = i * 6.4f * MathF.PI / 180;
-            SmoothShapes.Circle(c + new Vector2(MathF.Sin(angle), -MathF.Cos(angle)) * (face + rim) / 2, 7 * s, new Color(255, 226, 160, 150));
-        }
-        Raylib.DrawRectangleRec(new Rectangle(c.X - 1.5f * s, c.Y - face, 3 * s, face), new Color(60, 40, 30, 60));
+        TouchDrumView.Draw(new Vector2(width / 2, height) - bakedAt, Scale, set, default);
         Raylib.EndBlendMode();
         Raylib.EndTextureMode();
     }
@@ -267,7 +287,7 @@ internal static unsafe class TouchDrum
     {
         scrolled += pixels;
         float canvas = pixels / Scale;
-        if (Game.IsSettingsOpen && !TakeTaikoSimulator.UI.Gui.IsPopupOpen) { wheel += canvas / TakeTaikoSimulator.Overlays.SettingsOverlay.TouchZoom / 100; return; }   // 設定は 1 で 100px 動く
+        if (Game.IsSettingsOpen || SceneManager.Current is DressingScene) { wheel += canvas / 100; return; }   // 設定は 1 で 100px 動く
         step += canvas;                                    // ほかは、1つずつ動く
         if (MathF.Abs(step) >= 90) { wheel += MathF.Sign(step); step = 0; }
     }
@@ -299,27 +319,29 @@ internal static unsafe class TouchDrum
         if (t.Action != 1)
         {
             if (t.Action == 0 && held.Remove(t.Id, out KeyboardKey up)) Release(up);
+            if (t.Action == 0 && holding != null && t.Id == holdFinger) holding = null;
             Pointer(t, p);
             return;
         }
         if (Find(p) is not Pad pad) { Pointer(t, p); return; }
-        switch (pad)
+        if (pad > Pad.RightKa)
         {
-            case Pad.Back:   // 押している間は押したまま（特訓は長押しで終わる）
-                if (held.Remove(t.Id, out KeyboardKey last)) Release(last);
-                held[t.Id] = KeyConfig.BackKey;
-                Press(KeyConfig.BackKey, t.EventNs, hold: true);
+            float hold = pads.Find(x => x.Pad == pad).Hold;
+            if (hold > 0)
+            {
+                if (holding != null) return;
+                (holding, holdFinger, holdTime) = (pad, t.Id, 0);
+                // 特訓は、キーを押したままにする。さわったら止まり、0.8秒押し続けたら終わる（PC の Esc と同じ）
+                if (SceneManager.Current is TrainingScene) { held[t.Id] = KeyConfig.BackKey; Press(KeyConfig.BackKey, t.EventNs, hold: true); }
                 return;
-            case Pad.Settings: if (ConfigManager.Key.SystemKeys.TryGetValue(SystemAction.Settings, out KeyboardKey open)) Press(open, t.EventNs); return;
-            case Pad.Extra0 or Pad.Extra1: Press(extras[pad - Pad.Extra0].Key, t.EventNs); return;
-            case Pad.Text: Ask(); return;
-            case Pad.Enter: Press(KeyboardKey.Enter, t.EventNs); return;
-            case Pad.Erase: Press(KeyboardKey.Backspace, t.EventNs); return;
-            case Pad.Log: Note(TakeActivity.ShareLog() ? $"[{Os}] ログを保存した" : $"[{Os}] ログを保存できなかった"); return;
+            }
+            Push(pad, t.EventNs);
+            return;
         }
         // 読み込みなどで固まっている間に叩いた分は、あとからまとめて入れない（実機で最大 3.2 秒おくれて入っていた）
         if (Native.TakeNowNs() - t.EventNs > 400_000_000) return;
         light[(int)pad] = 1;
+        if (ConfigManager.Game.TouchVibration) TakeActivity.Buzz();
         if (ConfigManager.Key.DrumKeys.GetValueOrDefault((DrumPart)(int)PartOf(pad)) is not { Count: > 0 } keys) return;
         if (held.Remove(t.Id, out KeyboardKey old)) Release(old);
         held[t.Id] = keys[0];
@@ -334,12 +356,49 @@ internal static unsafe class TouchDrum
         Pad.LeftKa => DrumPart.LeftKa, Pad.LeftDon => DrumPart.LeftDon, Pad.RightDon => DrumPart.RightDon, _ => DrumPart.RightKa,
     };
 
+    // ボタンの仕事。本体のキーを押したことにする
+    private static void Push(Pad pad, long eventNs)
+    {
+        Note($"[{Os}] ボタン {pad}");
+        SystemAction action;
+        switch (pad)
+        {
+            case Pad.Back: Press(KeyConfig.BackKey, eventNs); return;
+            case Pad.Apply: (SceneManager.Current as DressingScene)?.TouchSave(); return;
+            case Pad.Extra0 or Pad.Extra1: if (pad - Pad.Extra0 < extras.Length) Press(extras[pad - Pad.Extra0].Key, eventNs); return;
+            case Pad.Text: Ask(); return;
+            case Pad.Enter: Press(KeyboardKey.Enter, eventNs); return;
+            case Pad.Erase: Press(KeyboardKey.Backspace, eventNs); return;
+            case Pad.Settings: action = SystemAction.Settings; break;
+            case Pad.Search: action = SystemAction.Search; break;
+            case Pad.Favorite: action = SystemAction.Favorite; break;
+            case Pad.Option: action = SystemAction.QuickOption; break;
+            case Pad.Retry: action = SystemAction.QuickRestart; break;
+            case Pad.Pause: action = SystemAction.TrainingPause; break;
+            default: return;
+        }
+        if (ConfigManager.Key.SystemKeys.TryGetValue(action, out KeyboardKey key) && key != KeyboardKey.Null) Press(key, eventNs);
+        else Note($"[{Os}] {action} のキーが空なので使えない");
+    }
+
+    // 長押し：決めた時間がたったら動く。途中で離すか、ボタンが無くなったらやめる
+    private static void UpdateHold(float dt)
+    {
+        if (holding is not Pad pad) return;
+        int at = pads.FindIndex(x => x.Pad == pad && x.Hold > 0);
+        if (at < 0) { holding = null; return; }
+        holdTime += dt;
+        if (holdTime < pads[at].Hold) return;
+        holding = null;
+        if (SceneManager.Current is not TrainingScene) Push(pad, 0);   // 特訓は、押したままのキーを本体が見ている
+    }
+
     private static Pad? Find(Vector2 p)
     {
         foreach (var pad in pads) if (Raylib.CheckCollisionPointRec(p, pad.Box)) return pad.Pad;
         if (!drum) return null;
         bool don = Vector2.Distance(p, DrumCenter) <= DonRadius, left = p.X < DrumCenter.X;
-        if (!don && p.Y < DrumTop) return null;
+        if (p.Y < DrumTop && !(don && playing)) return null;   // 太鼓を大きく・高くしたとき、演奏中はレーンにかかった所も叩ける
         return don ? (left ? Pad.LeftDon : Pad.RightDon) : (left ? Pad.LeftKa : Pad.RightKa);
     }
 
@@ -365,35 +424,74 @@ internal static unsafe class TouchDrum
     public static void Draw()
     {
         float s = Scale;
-        var red = new Color(226, 58, 91, 255); var blue = new Color(84, 180, 205, 255);
-        bool preview = Previewing;
-        if (preview)   // 設定で動かしている間は、カッになる範囲も見せる
-            Raylib.DrawRectangleRec(new Rectangle(0, DrumTop, width, height - DrumTop), Raylib.ColorAlpha(blue, 0.25f));
-        if (drum || preview)
+        if (drum && baked.Id != 0)
         {
-            // 後ろの絵（踊り子など）が見えるように、うすく出す
-            Vector2 c = DrumCenter; float face = DonRadius, rim = Rim * DrumScale;
-            // メニューでは、下の文字や絵が読めるように、もっとうすくする
-            byte strength = (byte)((playing || preview ? 255 : 150) * Set.TouchDrumOpacity / 100);
             Raylib.BeginBlendMode(BlendMode.AlphaPremultiply);
-            Raylib.DrawTexturePro(baked.Texture, new Rectangle(0, 0, baked.Texture.Width, -baked.Texture.Height), BakedAt, Vector2.Zero, 0, new Color(strength, strength, strength, strength));
+            Raylib.DrawTextureRec(baked.Texture, new Rectangle(0, 0, baked.Texture.Width, -baked.Texture.Height), bakedAt, Color.White);
             Raylib.EndBlendMode();
-            Half(c, 0, face, true, red, light[1]); Half(c, 0, face, false, red, light[2]);
-            Half(c, face, rim + 46 * s, true, blue, light[0]); Half(c, face, rim + 46 * s, false, blue, light[3]);
+            TouchDrumView.DrawLight(new(width / 2, height), s, ConfigManager.Game, light);
         }
         foreach (var p in pads)
         {
-            SmoothShapes.Rectangle(p.Box, 18 * s, new Color(70, 70, 84, 120));
-            float size = Math.Min(Math.Min(42 * s, p.Box.Width * 0.28f), p.Box.Height * 0.5f);
-            Vector2 t = FontManager.Measure(p.Text, size);
-            if (t.X > p.Box.Width * 0.9f) { size *= p.Box.Width * 0.9f / t.X; t = FontManager.Measure(p.Text, size); }   // 長い字は縮める
-            FontManager.Draw(p.Text, p.Box.X + (p.Box.Width - t.X) / 2, p.Box.Y + (p.Box.Height - t.Y) / 2, size, Color.White);
+            Rectangle box = p.Box;
+            bool main = p.Pad == Pad.Pause || p.Pad == Pad.Apply && applyReady, icon = p.Pad is not (Pad.Text or Pad.Enter or Pad.Erase);
+            float radius = 24 * s;
+            SmoothShapes.Rectangle(box, radius, main ? new Color(196, 42, 80, 255) : new Color(35, 38, 45, 255));
+            if (holding == p.Pad && p.Hold > 0)   // 押している間、下からたまる
+            {
+                float up = box.Height * Math.Min(1, holdTime / p.Hold);
+                Raylib.BeginScissorMode((int)box.X, (int)(box.Y + box.Height - up), (int)MathF.Ceiling(box.Width), (int)MathF.Ceiling(up));
+                SmoothShapes.Rectangle(box, radius, new Color(179, 34, 74, 255));
+                Raylib.EndScissorMode();
+            }
+            float x = box.X + box.Width / 2, size = 31 * s, wide = FontManager.Measure(p.Text, size).X;
+            if (wide > box.Width - 12 * s) size *= (box.Width - 12 * s) / wide;
+            float small = p.Hold > 0 ? 24 * s : 0, iconSize = icon ? (p.Pad is Pad.Pause or Pad.Apply ? 60 : 48) * s : 0, between = icon ? 10 * s : 0;
+            float all = iconSize + between + size + (small > 0 ? small + 6 * s : 0), fit = Math.Min(1, box.Height * 0.92f / all);   // 低いボタン（iPhone・iPad）では縮める
+            size *= fit; small *= fit; iconSize *= fit; between *= fit;
+            float top = box.Y + (box.Height - all * fit) / 2;
+            if (icon) Icon(p.Pad, new(x, top + iconSize / 2), iconSize / 24);
+            Centered(p.Text, x, top + iconSize + between, size);
+            if (small > 0) Centered("長押し", x, top + iconSize + between + size + 6 * s, small);
         }
+
+        static void Centered(string text, float x, float y, float size) => FontManager.Draw(text, x - FontManager.Measure(text, size).X / 2, y, size, Color.White);
     }
 
-    private static void Half(Vector2 c, float inner, float outer, bool left, Color color, float alpha)
+    // ボタンの絵。24×24 の中に描く（u は 1 目盛りの px）
+    private static void Icon(Pad pad, Vector2 c, float u)
     {
-        if (alpha > 0) SmoothShapes.Ring(c, inner, outer, left ? 90 : -90, left ? 270 : 90, 64, Raylib.ColorAlpha(color, alpha * 0.6f));
+        Vector2 P(float x, float y) => c + new Vector2(x - 12, y - 12) * u;
+        void Line(float x1, float y1, float x2, float y2) => SmoothShapes.Line(P(x1, y1), P(x2, y2), 2 * u, Color.White);
+        void Ring(float x, float y, float r, float from = 0, float to = 360) => SmoothShapes.Ring(P(x, y), (r - 1) * u, (r + 1) * u, from, to, 40, Color.White);
+        if (pad is Pad.Extra0 or Pad.Extra1)
+        {
+            KeyboardKey key = pad - Pad.Extra0 < extras.Length ? extras[pad - Pad.Extra0].Key : KeyboardKey.Null;
+            if (key == MobileHost.Key(SystemAction.QuickOption)) pad = Pad.Option;
+            else if (key == KeyboardKey.F2) pad = Pad.Retry;                                                            // 読み直し
+            else if (key == KeyboardKey.F5) { Ring(12, 8, 4); Ring(12, 21, 7, 180, 360); return; }                       // データ選択（人）
+            else { Line(5, 8, 19, 8); Line(19, 8, 15, 4); Line(19, 16, 5, 16); Line(5, 16, 9, 20); return; }           // 入れかえ
+        }
+        switch (pad)
+        {
+            case Pad.Back: Line(15, 5, 8, 12); Line(8, 12, 15, 19); break;
+            case Pad.Settings: Line(4, 7, 13, 7); Line(19, 7, 20, 7); Ring(16, 7, 3); Line(4, 17, 5, 17); Line(11, 17, 20, 17); Ring(8, 17, 3); break;
+            case Pad.Apply: Line(5, 13, 10, 18); Line(10, 18, 19, 7); break;
+            case Pad.Search: Ring(11, 11, 6); Line(15.5f, 15.5f, 20, 20); break;
+            case Pad.Option: SmoothShapes.Border(new(P(4, 4).X, P(4, 4).Y, 16 * u, 16 * u), 3 * u, 2 * u, Color.White); Line(8, 9, 16, 9); Line(8, 12.5f, 16, 12.5f); Line(8, 16, 13, 16); break;
+            case Pad.Retry: Ring(12, 12, 7, -30, 260); Line(18.5f, 3.5f, 18.5f, 8.5f); Line(18.5f, 8.5f, 13.5f, 8.5f); break;
+            case Pad.Pause when stopped: SmoothShapes.Triangle(P(7, 4), P(7, 20), P(20, 12), Color.White); break;
+            case Pad.Pause: SmoothShapes.Rectangle(new(P(6, 4).X, P(6, 4).Y, 4 * u, 16 * u), u, Color.White); SmoothShapes.Rectangle(new(P(14, 4).X, P(14, 4).Y, 4 * u, 16 * u), u, Color.White); break;
+            case Pad.Favorite:
+                var gold = new Color(255, 210, 63, 255);
+                Vector2 Star(int i) => c + new Vector2(MathF.Sin(i * MathF.PI / 5), -MathF.Cos(i * MathF.PI / 5)) * (i % 2 == 0 ? 10 : 4.4f) * u;
+                for (int i = 0; i < 10; i++)
+                {
+                    if (favorite) SmoothShapes.Triangle(c, Star(i + 1), Star(i), gold);
+                    SmoothShapes.Line(Star(i), Star(i + 1), 1.8f * u, favorite ? gold : Color.White);
+                }
+                break;
+        }
     }
 
     public static string Summary() => $"音 {AudioManager.Status} / {TakeActivity.Volume()} / 曲の遅れの見積もり {AudioManager.MeasuredLatencyMs:0}ms / タッチ {touches}回 受け取りまで 平均 {(touches == 0 ? 0 : delaySum / touches):0.0}ms 最大 {delayMax:0.0}ms / 取りこぼし {Native.TakeDroppedTouches()} / FPS {Raylib.GetFPS()}";

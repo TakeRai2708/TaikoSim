@@ -67,7 +67,7 @@ internal sealed class OnlineDuel : IOnlineMatch
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Abort("譜面を読めませんでした・対戦中止");
+            Abort("譜面を読み込めなかったため、対戦を中止しました");
             return;
         }
         string match = "-";
@@ -97,7 +97,7 @@ internal sealed class OnlineDuel : IOnlineMatch
                 bool badRequest = e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.BadRequest };
                 if (badRequest || Environment.TickCount64 - lastOk >= RetryMs)
                 {
-                    Abort("通信が切れました・対戦中止");
+                    Abort("通信が切断されたため、対戦を中止しました");
                     return;
                 }
                 status = "通信が不安定です（再接続中）";
@@ -118,16 +118,16 @@ internal sealed class OnlineDuel : IOnlineMatch
         {
             Abort(reply switch
             {
-                "different" => "譜面または難易度が違います",
-                "full" => "満室です",
-                "gone" => "対戦中止（切断・時間切れ）",
-                _ => "サーバー応答エラー"
+                "different" => "譜面または難易度が相手と異なります",
+                "full" => "ルームが満員です",
+                "gone" => "切断または時間切れのため、対戦を中止しました",
+                _ => "サーバーから正しい応答がありません"
             });
             return false;
         }
         if (!Guid.TryParseExact(parts[0], "N", out _))
         {
-            Abort("サーバー応答エラー");
+            Abort("サーバーから正しい応答がありません");
             return false;
         }
         match = parts[0];
@@ -139,7 +139,7 @@ internal sealed class OnlineDuel : IOnlineMatch
         if (parts.Length != 9 || !long.TryParse(parts[1], out long delay)
             || !MatchStats.TryParse(parts, 3, out MatchStats rival))
         {
-            Abort("サーバー応答エラー");
+            Abort("サーバーから正しい応答がありません");
             return false;
         }
         bool rivalDone = parts[2] == "1";

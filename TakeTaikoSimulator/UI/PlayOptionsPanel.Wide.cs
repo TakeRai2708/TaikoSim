@@ -52,7 +52,7 @@ namespace TakeTaikoSimulator.UI
             Outlined("演奏オプション", panel.X + 114f, panel.Y + 59f, 34f, Color.White, Ink, centerX: false);
 
             Rectangle reset = Offset(WideResetButton, panel), close = Offset(WideCloseButton, panel);
-            WideButton(reset, undoReset != null ? "元の値に戻す" : "最初に戻す", chosen: false, Over(reset));
+            WideButton(reset, undoReset != null ? "元の値に戻す" : "初期値に戻す", chosen: false, Over(reset));
             WideButton(close, "閉じる", chosen: true, Over(close));
 
             // 入力中に、値の箱の外を押したら決定する。そのまま、押した所の操作もする

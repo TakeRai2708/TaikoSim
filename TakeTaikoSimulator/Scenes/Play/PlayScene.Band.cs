@@ -330,7 +330,7 @@ public partial class PlayScene
         for (int i = 0; i < (total == 4 ? 1 : 3); i++)
         {
             if (DrawBandTile(GapColors[i], 0, i == 0 ? 0 : 72 + 336 * i, 1920, i == 0 ? 156 : 84)) continue;
-            RoomPanel.DrawBackground(new Rectangle(0, 0, 1920, 1080));
+            RoomPanel.DrawBackground(new Rectangle(0, 0, 1920, 1080), playing: true);
             return;
         }
     }

@@ -22,7 +22,7 @@ iPhone のシミュレーターで、曲選び → 演奏 → 結果まで動い
 ## しくみ
 
 - `Main.cs`：入り口。本体の `MobileHost` につなぐ
-- `StartScreen.cs`：最初の画面。素材（`bundle.zip`）と、置かれた曲・スキンを取り出す
+- `StartController.cs`：最初の画面。素材（`bundle.zip`）と、置かれた曲・スキンを取り出す（絵は `../Game/StartScreen.cs`。Android と共通）
 - `../SharedIos/`：お試しアプリと共通の部分（画面・音・文字入力・ログ・`build.sh`）
 - `../Game/TouchDrum.cs`：太鼓とボタン（Android と共通）
 - `../native/take_ios.m`：raylib の土台（画面・タッチ）

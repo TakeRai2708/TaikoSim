@@ -56,7 +56,7 @@ namespace TakeTaikoSimulator.Audio
             double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             DebugLog.Event("曲の読み込み", song != null
                 ? $"{Path.GetFileName(path)}（{song.LengthMs / 1000.0:F1}秒）"
-                : $"{Path.GetFileName(path)} を読めなかった：{error}", ms);
+                : $"{Path.GetFileName(path)} を読み込めませんでした：{error}", ms);
             return song;
         }
 
@@ -76,7 +76,7 @@ namespace TakeTaikoSimulator.Audio
         {
             if (!AudioManager.IsAvailable)
             {
-                error = $"音が使えません：{AudioManager.Status}";
+                error = $"音声を使用できません：{AudioManager.Status}";
                 return null;
             }
             if (!File.Exists(path))
@@ -114,7 +114,7 @@ namespace TakeTaikoSimulator.Audio
             // MixerChanNoRampin = 鳴り始めをフェードしない(頭がちゃんと聞こえるように)
             if (!BassMix.MixerAddChannel(mixer, stream, BassFlags.MixerChanPause | BassFlags.MixerChanNoRampin))
             {
-                error = $"曲をミキサーに入れられませんでした（{Bass.LastError}）";
+                error = $"曲をミキサーに追加できませんでした（{Bass.LastError}）";
                 Bass.StreamFree(stream);
                 return null;
             }
@@ -205,7 +205,7 @@ namespace TakeTaikoSimulator.Audio
             if (takeAudio != null) return takeAudio.TryPlay(startMs, out error);
             if (handle == 0)
             {
-                error = "曲を読み込んでいません";
+                error = "曲が読み込まれていません";
                 return false;
             }
             long bytes = Bass.ChannelSeconds2Bytes(handle, Math.Max(0, startMs) / 1000.0);

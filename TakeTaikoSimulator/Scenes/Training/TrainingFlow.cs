@@ -23,7 +23,7 @@ public partial class PlayScene
     private int FlowColumns => FlowPerRow[trainingFlowZoom];
     private float FlowRowHeight => FlowRowHeights[trainingFlowZoom];
     private float FlowVisibleRows => (FlowBottom - FlowTop) / FlowRowHeight;
-    private static readonly string[] FlowButtons = { "縮小 Z", "拡大 X", "再生", "とじる Esc" };
+    private static readonly string[] FlowButtons = { "縮小 Z", "拡大 X", "再生", "閉じる Esc" };
     private static string FlowButtonText(int i) => Platform.MobileHost.Active ? FlowButtons[i].Split(' ')[0] : FlowButtons[i];
     private static Rectangle FlowButton(int i) => new(1130 + i * 178, 40, 166, 56);
     // 選ぶモードに切り替えるボタン（12/24 たけらい「ジャンプポイントもクリックして指定したい」）
@@ -224,8 +224,8 @@ public partial class PlayScene
                 if (changed && Math.Abs(item.TimeMs - line[m]) < 0.01)
                     FontManager.Draw($"BPM {bpm:0.##}", cell.X + 74, cell.Y + 7, 21, Gui.SakuraColor);
             }
-            string mark = m == trainingSection.Start && m == trainingSection.End ? "開始・終わり"
-                : m == trainingSection.Start ? "開始" : m == trainingSection.End ? "終わり" : "";
+            string mark = m == trainingSection.Start && m == trainingSection.End ? "開始・終了"
+                : m == trainingSection.Start ? "開始" : m == trainingSection.End ? "終了" : "";
             if (mark.Length > 0)
             {
                 float width = FontManager.Measure(mark, 21).X + 24;
@@ -260,14 +260,14 @@ public partial class PlayScene
         string title = trainingFlowPick ? "ジャンプポイントの設定" : $"譜面の流れ（1行{FlowColumns}小節）";
         FontManager.Draw(title, FlowLeft, 26, 42, Gui.TextColor);
         string sub = trainingFlowPick
-            ? trainingSection.PickingEnd ? $"開始：{trainingSection.Start + 1} 小節　→　終わりの小節を選んでね" : "開始の小節を選んでね"
+            ? trainingSection.PickingEnd ? $"開始：{trainingSection.Start + 1} 小節　→　終了の小節を選んでください" : "開始の小節を選んでください"
             : trainingSection.Ready ? $"ジャンプポイント：{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節" : "ジャンプポイント：なし";
         if (course.HasBranch) sub += $"　　分岐：{TrainingBranchName(trainingBranch)}{(trainingBranch == null ? "（達人譜面を表示）" : "")}";
         float subWidth = FontManager.Measure(sub, 26).X, subRoom = FlowPickButton.X - FlowLeft - 16;
         FontManager.Draw(sub, FlowLeft, 84, subWidth > subRoom ? 26 * subRoom / subWidth : 26, Gui.SakuraColor);
         SmoothShapes.Rectangle(FlowPickButton, 14, trainingFlowPick ? Gui.SakuraColor : Gui.IsMouseOver(FlowPickButton) ? Gui.BoxHoverColor : Gui.BoxColor);
         SmoothShapes.Border(FlowPickButton, 14, 2, trainingFlowPick ? Gui.AccentColor : Gui.BorderColor);
-        Gui.DrawCentered(trainingFlowPick ? "選ぶのをやめる" : "ジャンプポイント", FlowPickButton, 26, trainingFlowPick ? Gui.BackgroundColor : Gui.TextColor);
+        Gui.DrawCentered(trainingFlowPick ? "選択をキャンセル" : "ジャンプポイント", FlowPickButton, 26, trainingFlowPick ? Gui.BackgroundColor : Gui.TextColor);
         for (int i = 0; i < FlowButtons.Length; i++)
         {
             Rectangle area = FlowButton(i);
@@ -277,8 +277,8 @@ public partial class PlayScene
             Gui.DrawCentered(i != 2 ? FlowButtonText(i) : trainingFlowPlaying ? "停止" : "再生", area, 26, i == 2 ? Gui.OnAccentColor : Gui.TextColor);
         }
         Raylib.DrawRectangleRec(new Rectangle(FlowLeft, FlowBottom + 8, FlowWidth, 2), Gui.BorderColor);
-        string help = Platform.MobileHost.Active ? $"小節を押す：選ぶ　{(trainingFlowPick ? "開始と終わりを、順番に押してね" : "同じ小節をもう一度押す：この小節へ")}　なぞる：上下に動く"
-            : $"← → ↑ ↓：小節を選ぶ　Enter：{(trainingFlowPick ? "決める" : "この小節へ")}　{TrainingKey(SystemAction.TrainingPause)}：再生／停止　右クリック：ジャンプポイントを決める　Delete：消す"
+        string help = Platform.MobileHost.Active ? $"小節を押す：選択　{(trainingFlowPick ? "開始と終了の小節を順番に押してください" : "もう一度押す：この小節へ移動")}　なぞる：スクロール"
+            : $"← → ↑ ↓：小節を選択　Enter：{(trainingFlowPick ? "決定" : "この小節へ移動")}　{TrainingKey(SystemAction.TrainingPause)}：再生／停止　右クリック：ジャンプポイントを設定　Delete：削除"
             + (course.HasBranch ? $"　{TrainingKey(SystemAction.TrainingBranch)}：分岐" : "");
         Gui.DrawCentered(help, new Rectangle(FlowLeft, FlowBottom + 18, FlowWidth, 60), 26, Gui.SubTextColor);
     }

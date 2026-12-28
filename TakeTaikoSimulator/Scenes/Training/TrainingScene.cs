@@ -54,16 +54,6 @@ public partial class PlayScene
         KeyboardKey key => key.ToString(),
     };
 
-    // 携帯：キーの案内を指で押せる
-    private static bool TrainingTap(SystemAction action) => InputManager.IsSystemPressed(action)
-        || Platform.MobileHost.Active && Array.FindIndex(TrainingKeys, k => k.Action == action) is >= 0 and var i && Gui.Clicked(TrainingKeyRow(i));
-
-    // 案内の文に書く、始めるボタンの名前
-    private static string TrainingStartName => Platform.MobileHost.Active ? "［演奏する］" : TrainingKey(SystemAction.TrainingPause);
-
-    /// <summary>携帯：特訓の板やボタンを押す画面が出ているか（出ている間は、上に重なる太鼓を隠す）</summary>
-    public bool TouchPanelOpen => isTraining && !trainingOptions.IsOpen && (trainingPaused || trainingMenuOpen || trainingFlowOpen);
-
     private void EnterTraining(Course loaded)
     {
         trainingTimeline = new TrainingTimeline(loaded);
@@ -126,15 +116,17 @@ public partial class PlayScene
         if (trainingMenuOpen) { UpdateTrainingMenu(); ClearTrainingInput(); return true; }
         if (InputManager.IsSystemPressed(SystemAction.TrainingMenu) || Gui.Clicked(TrainingButton(1))) { OpenTrainingMenu(); return true; }
 
+        TouchButton touch = TrainingTouched();   // スマホの大きいボタン
+        if (touch == TouchButton.Menu) { OpenTrainingMenu(); return true; }
         bool space = InputManager.IsSystemPressed(SystemAction.TrainingPause) || Gui.Clicked(TrainingButton(0))
             || trainingPaused && (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter));
         int direction = (TrainingHeld(SystemAction.TrainingNextBar) ? 1 : 0)
             - (TrainingHeld(SystemAction.TrainingPreviousBar) ? 1 : 0);
         int move = trainingPaused ? trainingScroll.Repeat(direction, dt) : 0;
-        if (Platform.MobileHost.Active && trainingPaused && move == 0)
-            move = (TrainingTap(SystemAction.TrainingNextBar) ? 1 : 0) - (TrainingTap(SystemAction.TrainingPreviousBar) ? 1 : 0);
-        int speed = (TrainingTap(SystemAction.TrainingFaster) ? 1 : 0)
-            - (TrainingTap(SystemAction.TrainingSlower) ? 1 : 0);
+        if (touch == TouchButton.NextBar) move = 1;
+        else if (touch == TouchButton.PreviousBar) move = -1;
+        int speed = (InputManager.IsSystemPressed(SystemAction.TrainingFaster) || touch == TouchButton.Faster ? 1 : 0)
+            - (InputManager.IsSystemPressed(SystemAction.TrainingSlower) || touch == TouchButton.Slower ? 1 : 0);
 
         if (speed != 0)
         {
@@ -149,7 +141,7 @@ public partial class PlayScene
                     trainingTimeline.SetSpeed(wanted);
                     trainingNotice = "";
                 }
-                else trainingNotice = "音声の速度を変更できませんでした。元の速度を保ちます。";
+                else trainingNotice = "曲の速さを変更できませんでした。元の速さのまま再生します。";
                 ClearTrainingInput();
                 return true;
             }
@@ -165,12 +157,12 @@ public partial class PlayScene
         if (trainingPaused)
         {
             if (move != 0) MoveTraining(TrainingMeasure + move);
-            else if (TrainingTap(SystemAction.TrainingPreviousSection))
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingPreviousSection) || touch == TouchButton.PreviousSection)
                 MoveTraining(TrainingSection.MoveDivision(TrainingMeasure, trainingTimeline.Count, -1));
-            else if (TrainingTap(SystemAction.TrainingNextSection))
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingNextSection) || touch == TouchButton.NextSection)
                 MoveTraining(TrainingSection.MoveDivision(TrainingMeasure, trainingTimeline.Count, +1));
-            else if (TrainingTap(SystemAction.TrainingAuto)) ToggleTrainingAuto();
-            else if (TrainingTap(SystemAction.TrainingBranch)) CycleTrainingBranch();
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingAuto) || touch == TouchButton.Auto) ToggleTrainingAuto();
+            else if (InputManager.IsSystemPressed(SystemAction.TrainingBranch) || touch == TouchButton.Branch) CycleTrainingBranch();
             ClearTrainingInput();
             return true;
         }
@@ -211,7 +203,7 @@ public partial class PlayScene
         trainingScroll.Reset(nowMs);
         trainingPaused = false;
         trainingNotice = trainingSection.Enabled ? $"区間演奏：{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節"
-            : measure == 0 ? "曲の頭から再生しています"
+            : measure == 0 ? "曲の最初から再生しています"
             : $"{Math.Min(2, measure)}小節前から再生しています（選択小節より前の音符は流れません）";
         ClearTrainingInput();
     }
@@ -313,7 +305,7 @@ public partial class PlayScene
         PrepareJudge();
         SeekTraining(trainingTimeline[measure], keepReview: false);
         trainingScroll.Reset(nowMs);
-        trainingNotice = "演奏オプションを変えました";
+        trainingNotice = "演奏オプションを変更しました";
         ClearTrainingInput();
         return true;
     }
@@ -366,7 +358,7 @@ public partial class PlayScene
                 if (at < note.EndTimeMs) autoHits.Enqueue((i, tick), at);
             }
         }
-        trainingNotice = "一時停止中は判定履歴を確認できます。再開時に集計をリセットします";
+        trainingNotice = "一時停止中は判定の履歴を確認できます。再開すると集計がリセットされます";
         ClearTrainingInput();
     }
 
@@ -389,7 +381,7 @@ public partial class PlayScene
         else
         {
             if (preview) SeekTraining(trainingTimeline[trainingTimeline.Count - 1], keepReview: false);   // オートの成績は残さない
-            trainingNotice = "曲の終わりです。もどって練習を続けられます";
+            trainingNotice = "曲の終わりです。前の小節に戻って練習を続けられます";
         }
         if (preview) trainingFlowCursor = TrainingMeasure;   // 譜面の流れの枠も、止まった小節へ
     }

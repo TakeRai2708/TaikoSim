@@ -67,6 +67,9 @@ namespace TakeTaikoSimulator.Configs
         // UI の色（"Dark" ダーク／"Pink" ピンク）。11/26 たけらい：初回セットアップで選ぶ。選ぶまではダーク
         public string UiTheme { get; set; } = "Dark";
 
+        // 設定・着せ替え・管理・オンラインの後ろで動くもの（UI/BackMotion.cs の BackMotionKind。12/28）
+        public string BackgroundMotion { get; set; } = "Lines";
+
         // ウィンドウの大きさ(Resolutions のどれか)
         public int WindowWidth { get; set; } = 1280;
         public int WindowHeight { get; set; } = 720;
@@ -137,6 +140,14 @@ namespace TakeTaikoSimulator.Configs
         public bool MiniTaikoKaOnTop { get; set; } = true;
         public bool MiniTaikoOrderMigrated { get; set; } = false;
 
+        // ===== スマホの太鼓（設定の「太鼓」。PC では使わない。12/25 たけらい） =====
+        public int TouchDrumSize { get; set; } = 100;    // 大きさ[%]
+        public int TouchDrumAlpha { get; set; } = 40;    // 濃さ[%]
+        public int TouchDrumUp { get; set; } = 0;        // 上へずらす量（1920×1080 の px。マイナスで下）
+        public int TouchKaHeight { get; set; } = 60;     // 演奏中に、画面の下からどこまでをカッにするか[%]（12/26 たけらい：前の 50% の 20% 増し）
+        public bool TouchVibration { get; set; } = false;   // 叩いたら振動
+        public const int TouchSizeMin = 60, TouchSizeMax = 120, TouchUpMin = -80, TouchUpMax = 120, TouchKaMin = 40, TouchKaMax = 80;
+
         // ===== 演奏オプション（11/12 たけらい。UI/PlayOptionsPanel.cs） =====
         // ドロン：音符の絵を消す（下の文字「ドン・カッ・連打・ふうせん」だけ流れる）
         public bool Doron { get; set; } = false;
@@ -198,19 +209,11 @@ namespace TakeTaikoSimulator.Configs
         // Discord に曲名を出さないか(ON なら難易度だけ出す)
         public bool DiscordHideSongTitle { get; set; } = false;
 
-        // スマホの画面の太鼓（12/26 たけらい）：大きさ(%)・演奏中のカッの高さ(画面の下から%)・濃さ(%)
-        public int TouchDrumSize { get; set; } = 100;
-        public int TouchKaHeight { get; set; } = 60;
-        public int TouchDrumOpacity { get; set; } = 100;
-
         // おかしな値を直す
         public void Fix()
         {
             Fast ??= new();
             Fast.Fix();
-            TouchDrumSize = Math.Clamp(TouchDrumSize, 60, 120);
-            TouchKaHeight = Math.Clamp(TouchKaHeight, 40, 80);
-            TouchDrumOpacity = Math.Clamp(TouchDrumOpacity, 20, 100);
             SongsFolder ??= "";
             if (!Enum.IsDefined(RecordGroup)) RecordGroup = RecordGroup.OniAndUra;
             if (!Enum.IsDefined(WindowSystem)) WindowSystem = WindowSystemType.Raylib;
@@ -224,6 +227,11 @@ namespace TakeTaikoSimulator.Configs
             AutoGoodPercent = Math.Clamp(AutoGoodPercent, AutoPercentMin, AutoPercentMax);
             AutoOkPercent = Math.Clamp(AutoOkPercent, AutoPercentMin, AutoPercentMax);
             AutoBadPercent = Math.Clamp(AutoBadPercent, AutoPercentMin, AutoPercentMax);
+
+            TouchDrumSize = Math.Clamp(TouchDrumSize, TouchSizeMin, TouchSizeMax);
+            TouchDrumAlpha = Math.Clamp(TouchDrumAlpha, 0, 100);
+            TouchKaHeight = Math.Clamp(TouchKaHeight, TouchKaMin, TouchKaMax);
+            TouchDrumUp = Math.Clamp(TouchDrumUp, TouchUpMin, TouchUpMax);
 
             // オフセットは -150〜150ms
             AudioOffsetMs = Math.Clamp(AudioOffsetMs, OffsetMin, OffsetMax);

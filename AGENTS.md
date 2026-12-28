@@ -199,7 +199,7 @@ gh release edit $tag -R $repo --draft=false --latest
   - `events.csv`: events. Scene changes (and their prep time), heavy frames (> 20 ms, top 3 sections),
     texture and font-page loads, song loads, skin, GC, display settings, and **every log line shown on the black console**
   - `input.csv`: input during play (same columns as the old "input diagnostics CSV")
-- "重さの内訳を画面に出す" shows "average / worst frame" per second at the top right (for recording a video to share)
+- "処理負荷の内訳を表示" shows "average / worst frame" per second at the top right (for recording a video to share)
 - Times are CPU-side. Real GPU cost shows up lumped into "canvas submit" and "present/wait"
 - To add a measured section: add it to `PerfSection` in `Diagnostics/DebugLog.cs` and wrap with `DebugLog.Begin()` → `DebugLog.End(section, t)`
 

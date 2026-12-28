@@ -63,6 +63,7 @@ internal static class TakeActivity
     {
         window = to;
         UIDevice device = UIDevice.CurrentDevice;
+        IsPhone = device.UserInterfaceIdiom == UIUserInterfaceIdiom.Phone;
         Device = $"{Model()} / {device.SystemName} {device.SystemVersion}";
         DisplayModes = $"最大 {scene.Screen.MaximumFramesPerSecond}";
         UIApplication.SharedApplication.IdleTimerDisabled = true;   // 遊んでいる間は画面を消さない
@@ -91,6 +92,15 @@ internal static class TakeActivity
         try { RunGame(); }
         catch (Exception ex) { Console.WriteLine("止まった: " + ex); Save(LogText() + "\n止まった: " + ex); }
         Environment.Exit(0);   // C# と raylib の状態が残ったまま開き直さないように、アプリごと終わる
+    }
+
+    internal static bool IsPhone { get; private set; }   // iPhone か（iPad は振動しない）
+
+    // 叩いたときの短い振動
+    private static UIImpactFeedbackGenerator? buzz;
+    internal static void Buzz()
+    {
+        if (IsPhone) UIApplication.SharedApplication.BeginInvokeOnMainThread(() => (buzz ??= new UIImpactFeedbackGenerator(UIImpactFeedbackStyle.Medium)).ImpactOccurred());
     }
 
     internal static void SetHighRefresh(bool high) => TakeSetHighRefresh(high ? 1 : 0);
@@ -168,7 +178,7 @@ internal static class TakeActivity
         UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
         {
             if (screen == null || screen.PresentedViewController != null) { done(null); return; }
-            UIAlertController box = UIAlertController.Create("文字を入れる", null, UIAlertControllerStyle.Alert);
+            UIAlertController box = UIAlertController.Create("文字を入力", null, UIAlertControllerStyle.Alert);
             box.AddTextField(field => field.ReturnKeyType = UIReturnKeyType.Done);
             void Send(string? text)
             {
@@ -176,7 +186,7 @@ internal static class TakeActivity
                 screen.View?.BecomeFirstResponder();   // 外付けキーボードを、またゲームで受け取る
             }
             UIAlertAction enter = UIAlertAction.Create("決定", UIAlertActionStyle.Default, _ => Send(box.TextFields?[0].Text ?? ""));
-            box.AddAction(UIAlertAction.Create("やめる", UIAlertActionStyle.Cancel, _ => Send(null)));
+            box.AddAction(UIAlertAction.Create("キャンセル", UIAlertActionStyle.Cancel, _ => Send(null)));
             box.AddAction(enter);
             box.PreferredAction = enter;   // キーボードの「完了」でも決定になる
             screen.PresentViewController(box, true, null);

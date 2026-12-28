@@ -33,14 +33,14 @@ namespace TakeTaikoSimulator
         {
             if (wanted == WindowSystemType.Sdl3)
             {
-                if (!SdlAvailable) FallbackReason = "SDL3 が見つからないので、raylib で起動しました";
-                else if (marker != null && File.Exists(marker)) FallbackReason = "前回 SDL3 で起動できなかったので、raylib で起動しました（次の起動で、もう一度試します）";
+                if (!SdlAvailable) FallbackReason = "SDL3 が見つからないため、raylib で起動しました";
+                else if (marker != null && File.Exists(marker)) FallbackReason = "前回 SDL3 で起動できなかったため、raylib で起動しました（次回の起動時に再度お試しします）";
                 else
                 {
                     WriteMarker(marker);
                     string? error = SdlWindow.Open(width, height, title);
                     if (error == null) { IsSdl = true; Console.WriteLine("[窓] SDL3 で動かします"); return; }
-                    FallbackReason = $"SDL3 の窓を作れなかったので、raylib で起動しました（{error}）";
+                    FallbackReason = $"SDL3 のウィンドウを作成できなかったため、raylib で起動しました（{error}）";
                 }
                 Console.WriteLine($"[窓] {FallbackReason}");
                 DeleteMarker(marker);

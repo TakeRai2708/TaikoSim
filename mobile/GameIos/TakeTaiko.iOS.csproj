@@ -14,8 +14,8 @@
 		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 		<ApplicationId>io.github.takerai2708.taketaiko</ApplicationId>
 		<ApplicationTitle>TakeTaiko</ApplicationTitle>
-		<ApplicationVersion>1</ApplicationVersion>
-		<ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+		<ApplicationVersion>3</ApplicationVersion>
+		<ApplicationDisplayVersion>0.2.3</ApplicationDisplayVersion>
 		<AppIcon>AppIcon</AppIcon>
 		<!-- 全部を先に機械語にする。機械語にできない残りだけ、止まらずに動くように読みながら動かす -->
 		<MtouchInterpreter Condition="$(RuntimeIdentifier.StartsWith('ios-'))">-all</MtouchInterpreter>
@@ -31,7 +31,7 @@
 		<Using Remove="CoreGraphics" />
 		<Using Remove="Foundation" />
 		<Compile Include="$(SrcDir)**/*.cs" Exclude="$(SrcDir)obj/**;$(SrcDir)bin/**" LinkBase="Core" />
-		<Compile Include="../Shared/Native.cs;../Shared/Unpacker.cs;../SharedIos/*.cs;../Game/TouchDrum.cs" LinkBase="Shared" />
+		<Compile Include="../Shared/Native.cs;../Shared/Unpacker.cs;../SharedIos/*.cs;../Game/TouchDrum.cs;../Game/StartScreen.cs" LinkBase="Shared" />
 		<ProjectReference Include="../../tools/takeaudio/Engine/TakeAudio.Engine.csproj" />
 		<PackageReference Include="Raylib-cs" Version="8.1.0" ExcludeAssets="native" />
 		<PackageReference Include="ManagedBass" Version="3.1.1" />

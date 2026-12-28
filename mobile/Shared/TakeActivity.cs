@@ -115,11 +115,37 @@ public abstract class TakeActivity : NativeActivity
                 var send = new Intent(Intent.ActionSend).SetType("text/plain");
                 if (uri == null) send.PutExtra(Intent.ExtraText, text);
                 else { send.PutExtra(Intent.ExtraStream, uri); send.AddFlags(ActivityFlags.GrantReadUriPermission); }
-                me.StartActivity(Intent.CreateChooser(send, "ログを送る"));
+                me.StartActivity(Intent.CreateChooser(send, "ログを共有"));
             }
             catch (Exception ex) { Log.Error(Tag, "共有画面を開けない: " + ex); }
         });
         return uri != null;
+    }
+
+    // 叩いたときの短い振動。頼むのに時間がかかっても演奏が遅れないように、専用のスレッドでやる
+    private static readonly AutoResetEvent buzz = new(false);
+    private static Thread? buzzer;
+    internal static void Buzz()
+    {
+        if (buzzer == null)
+        {
+            buzzer = new Thread(BuzzLoop) { IsBackground = true, Name = "TakeBuzz" };
+            buzzer.Start();
+        }
+        buzz.Set();
+    }
+    private static void BuzzLoop()
+    {
+        try
+        {
+#pragma warning disable CA1422, CS0618
+            if (current?.GetSystemService(VibratorService) is not Vibrator vibrator || !vibrator.HasVibrator) { Log.Info(Tag, "[Android] 振動が無い端末"); return; }
+#pragma warning restore CA1422, CS0618
+            using VibrationEffect effect = VibrationEffect.CreatePredefined(VibrationEffect.EffectClick)!;
+            Log.Info(Tag, "[Android] 振動を使う");
+            while (true) { buzz.WaitOne(); vibrator.Vibrate(effect); }
+        }
+        catch (Exception ex) { Log.Error(Tag, "振動を使えない: " + ex); }
     }
 
     // メディアの音量（ログ用。0 なら音は出ない）
@@ -139,9 +165,9 @@ public abstract class TakeActivity : NativeActivity
             bool sent = false;
             void Send(string? text) { if (sent) return; sent = true; done(text); }
             AlertDialog? dialog = new AlertDialog.Builder(me)
-                .SetTitle("文字を入れる")!.SetView(box)!
+                .SetTitle("文字を入力")!.SetView(box)!
                 .SetPositiveButton("決定", (_, _) => Send(box.Text ?? ""))!
-                .SetNegativeButton("やめる", (_, _) => Send(null))!.Create();
+                .SetNegativeButton("キャンセル", (_, _) => Send(null))!.Create();
             if (dialog == null) { Send(null); return; }
             dialog.DismissEvent += (_, _) => { Send(null); me.HideBars(); };
             box.EditorAction += (_, e) => { Send(box.Text ?? ""); e.Handled = true; dialog.Dismiss(); };

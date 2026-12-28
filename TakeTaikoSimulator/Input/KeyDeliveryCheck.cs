@@ -132,8 +132,8 @@ namespace TakeTaikoSimulator.Input
                 $"（描画方式 {backend}・届いた {totalHits}回・届かなかった {totalMisses}回）");
             if (GraphicsBackend.IsAngle)
             {
-                GraphicsBackend.FallBackForNextStart($"{backend} でキーが効かなかったので、次の起動から OpenGL にします");
-                pendingMessage = $"{backend} だとキーが届いていません。再起動すると OpenGL に切り替わります";
+                GraphicsBackend.FallBackForNextStart($"{backend} でキー入力が反応しなかったため、次回の起動から OpenGL に切り替えます");
+                pendingMessage = $"{backend} ではキー入力が反応していません。再起動すると OpenGL に切り替わります";
             }
         }
 

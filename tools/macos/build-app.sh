@@ -7,7 +7,6 @@
 #     AOT=1 ./tools/macos/build-app.sh      … Native AOT（逆コンパイル対策）でビルドする（Xcode のコマンドラインツールが必要）
 #   できあがり：work/macos/TakeTaiko.app
 set -euo pipefail
-# Mac の bash（3.2）は、変数のすぐ後ろに日本語があると変数名の続きと読んでしまう。文の中では ${名前} と書く
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PROJECT="$ROOT/TakeTaikoSimulator/TakeTaikoSimulator.csproj"

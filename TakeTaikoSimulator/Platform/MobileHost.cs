@@ -5,6 +5,11 @@ public static class MobileHost
 {
     public static bool Active { get; internal set; } = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
+    // アプリの版（"0.2.0" など）。PC 版では空
+    public static string Version = "";
+    // ログを保存して、送る画面を開く（設定の「データ」）
+    public static Func<bool>? SaveLog;
+
     // 設定を読んだあと（スマホ用の初期値を入れる）
     public static Action? ConfigLoaded;
     // 毎フレーム、画面の処理の前（タッチを、太鼓のキーに直す）
@@ -15,10 +20,8 @@ public static class MobileHost
     public static Action<string>? Open;
     // TakeAudio で鳴らす前に、OS の音の設定をする（iPhone・iPad）。返す値は、出口に渡したあと聞こえるまでの遅れ(ms)
     public static Func<double>? PrepareAudio;
-
-    // 設定で太鼓の大きさなどを動かしている間、その値で太鼓を見せる（設定の下書きと、見せ終わる時刻）
-    public static Configs.GameConfig? DrumPreview;
-    public static double DrumPreviewUntil;
+    // 振動できる機械か（iPad はできない）
+    public static bool CanVibrate = true;
 
     // 画面のボタンで押す、設定の「システムキー」
     public static Raylib_cs.KeyboardKey Key(Configs.SystemAction action) => Configs.ConfigManager.Key.SystemKeys.GetValueOrDefault(action);
@@ -26,6 +29,6 @@ public static class MobileHost
     // 操作の説明。スマホにキーは無いので、画面のボタンの名前に変える。PC 版ではそのまま返す
     public static string Hint(string text) => !Active ? text : text
         .Replace("Shift+Enter：改行　", "").Replace("・Enter", "").Replace("Enter：", "決定：")
-        .Replace("Esc：もどる", "もどる：前の画面へ").Replace("Esc", "もどる")
-        .Replace("設定（F1）の「一般設定」", "右上の［設定］の「一般」");
+        .Replace("Esc：戻る", "戻る：前の画面へ").Replace("Esc", "戻る")
+        .Replace("設定（F1）の「一般」", "右上の［設定］の「曲」");
 }

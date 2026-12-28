@@ -63,7 +63,7 @@ namespace TakeTaikoSimulator.Audio
             int rate = TakeAudioOutput.SampleRate;
             if (!TakeAudioOutput.IsRunning || rate <= 0)
             {
-                error = "TakeAudioEngine が動いていません";
+                error = "TakeAudioEngine が起動していません";
                 return null;
             }
             int source = Bass.CreateStream(path, 0, 0, BassFlags.Decode | BassFlags.Float | BassFlags.Prescan);
@@ -76,7 +76,7 @@ namespace TakeTaikoSimulator.Audio
             int resampler = BassMix.CreateMixerStream(rate, 2, BassFlags.Decode | BassFlags.Float);
             if (resampler == 0 || !BassMix.MixerAddChannel(resampler, source, BassFlags.MixerChanNoRampin))
             {
-                error = $"曲を変換用のミキサーに入れられませんでした（{Bass.LastError}）";
+                error = $"曲を変換用のミキサーに追加できませんでした（{Bass.LastError}）";
                 if (resampler != 0) Bass.StreamFree(resampler);
                 Bass.StreamFree(source);
                 return null;
@@ -112,7 +112,7 @@ namespace TakeTaikoSimulator.Audio
             // MixerReset：変換用ミキサーの中に残っている前の位置の音も捨てる
             if (bytes < 0 || !BassMix.ChannelSetPosition(source, bytes, PositionFlags.Bytes | PositionFlags.MixerReset))
             {
-                error = $"曲の位置を {startMs / 1000.0:0.00} 秒に動かせませんでした（{Bass.LastError}）";
+                error = $"曲の位置を {startMs / 1000.0:0.00} 秒に移動できませんでした（{Bass.LastError}）";
                 return false;
             }
 

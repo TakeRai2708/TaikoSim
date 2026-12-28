@@ -104,30 +104,30 @@ internal sealed partial class RoomPanel
     {
         FontManager.Draw("オンライン", 64, 42, 58, Gui.TextColor);
         DrawMessage(66, 122, 1200);
-        Tabs(new(1332, 46, 524, 60), "オンライン", "LAN（準備中）", "LAN で遊ぶ機能は、まだ作っている途中です");
+        Tabs(new(1332, 46, 524, 60), "オンライン", "LAN（準備中）", "LAN で遊ぶ機能は現在開発中です");
 
         Rectangle create = new(64, 170, 636, 350), join = new(64, 550, 636, 350), list = new(740, 170, 1116, 830);
         Panel(create, 36);
         FontManager.Draw("ルームを作る", 104, 206, 44, Gui.TextColor);
-        FontManager.Draw("友だちを呼んで、同じ曲を叩こう（8人まで）", 104, 270, 24, Gui.SubTextColor);
+        FontManager.Draw("友だちを招待して、一緒に演奏できます（最大8人）", 104, 270, 24, Gui.SubTextColor);
         Panel(join, 36);
         FontManager.Draw("ID で参加", 104, 586, 44, Gui.TextColor);
-        FontManager.Draw("もらったルーム ID か招待コードを入れる", 104, 650, 24, Gui.SubTextColor);
+        FontManager.Draw("ルーム ID または招待コードを入力します", 104, 650, 24, Gui.SubTextColor);
         Panel(list, 36);
         FontManager.Draw("公開ルーム", 780, 204, 36, Gui.TextColor);
         FontManager.Draw("※ オンラインでは記録されません", 984, 216, 22, Gui.SubTextColor);   // 12/23 たけらい「ルーム一覧のどっかに。文字だけでいい」
 
         FitText($"表示名：{PlayerName()}", 64, 1034, 340, 22, Gui.MutedTextColor);
         if (EosLogin.Status.Length > 0) FitText(EosLogin.Status, 420, 1034, 760, 22, Gui.MutedTextColor);
-        FontManager.Draw("Esc：もどる", 1700, 1034, 22, Gui.MutedTextColor);
+        FontManager.Draw("Esc：戻る", 1700, 1034, 22, Gui.MutedTextColor);
         if (Gui.Button(new(1220, 1016, 150, 50), "設定", 22)) Game.OpenSettingsPanel();
         if (EosLogin.CanRetry && Gui.Button(new(1400, 1016, 270, 50), "オンラインに再接続", 22)) EosLogin.Start();
 
         if (connector == null)
         {
-            Gui.DrawCentered(waitingEos ? "オンラインにつないでいます…" : "ルームの接続先が、まだ設定されていません",
+            Gui.DrawCentered(waitingEos ? "オンラインに接続しています…" : "ルームの接続先が設定されていません",
                 new(list.X, 520, list.Width, 60), 30, Gui.SubTextColor);
-            Gui.DrawCentered(waitingEos ? "つながると、ルームを作ったり入ったりできます" : "中継サーバー、または EOS の設定が必要です",
+            Gui.DrawCentered(waitingEos ? "接続が完了すると、ルームの作成と参加ができます" : "中継サーバー、または EOS の設定が必要です",
                 new(list.X, 580, list.Width, 40), 22, Gui.MutedTextColor);
             return;
         }
@@ -152,13 +152,13 @@ internal sealed partial class RoomPanel
 
         if (!connector.CanList)
         {
-            Gui.DrawCentered("公開ルームの一覧は、まだ作っている途中です", new(list.X, 520, list.Width, 60), 30, Gui.SubTextColor);
-            Gui.DrawCentered("ルームを作った人から ID をもらって、「ID で参加」に入れてね", new(list.X, 580, list.Width, 40), 22, Gui.MutedTextColor);
+            Gui.DrawCentered("公開ルームの一覧は現在開発中です", new(list.X, 520, list.Width, 60), 30, Gui.SubTextColor);
+            Gui.DrawCentered("ホストからルーム ID を教えてもらい、「ID で参加」に入力してください", new(list.X, 580, list.Width, 40), 22, Gui.MutedTextColor);
             return;
         }
         if (Gui.Button(new(1696, 196, 120, 50), "更新", 24)) { Refresh(); return; }
         if (rooms.Length == 0)
-            Gui.DrawCentered("今は公開ルームがありません。見つからないときは、ID で参加してね", new(list.X, 540, list.Width, 40), 24, Gui.MutedTextColor);
+            Gui.DrawCentered("現在、公開ルームはありません。ID を知っている場合は「ID で参加」をご利用ください", new(list.X, 540, list.Width, 40), 24, Gui.MutedTextColor);
         const int perPage = 4;
         for (int i = 0; i < perPage && offset + i < rooms.Length; i++)
             if (DrawRoomRow(rooms[offset + i], new(780, 270 + i * 150, 1036, 130))) return;
@@ -208,16 +208,16 @@ internal sealed partial class RoomPanel
         if (mode == 1)
         {
             FontManager.Draw("合言葉", 490, 725, 26, Gui.SubTextColor);
-            Field(true, "入る人に教える言葉");
+            Field(true, "参加する人に伝える合言葉");
         }
         else
         {
             secret = false;
-            FontManager.Draw(mode == 2 ? "ルームの中で出す「招待コード」を渡した人だけ入れます（1人に1つ）"
-                : connector?.CanList == true ? "公開ルームの一覧に出て、だれでも入れます" : "ルーム ID を知っている人なら、だれでも入れます", 490, 725, 24, Gui.MutedTextColor);
+            FontManager.Draw(mode == 2 ? "ルーム内で発行する「招待コード」を受け取った人だけが参加できます（1人につき1つ）"
+                : connector?.CanList == true ? "公開ルームの一覧に表示され、だれでも参加できます" : "ルーム ID を知っている人なら、だれでも参加できます", 490, 725, 24, Gui.MutedTextColor);
         }
 
-        if (Gui.Button(new(860, 787, 260, 60), "やめる（Esc）", 24)) { Back(); return; }
+        if (Gui.Button(new(860, 787, 260, 60), "キャンセル（Esc）", 24)) { Back(); return; }
         if (Gui.PrimaryButton(new(1140, 787, 310, 60), "作る", 30)) Submit(true);
     }
 
@@ -232,7 +232,7 @@ internal sealed partial class RoomPanel
         FontManager.Draw("合言葉（必要なとき）", 470, 524, 24, Gui.SubTextColor);
         Field(true);
         DrawMessage(490, 648, 940);
-        if (Gui.Button(new(860, 724, 260, 60), "やめる（Esc）", 24)) { Back(); return; }
+        if (Gui.Button(new(860, 724, 260, 60), "キャンセル（Esc）", 24)) { Back(); return; }
         if (Gui.PrimaryButton(new(1140, 724, 310, 60), "参加する", 28)) Submit(false);
     }
 
@@ -242,15 +242,15 @@ internal sealed partial class RoomPanel
     {
         Panel(SmallDialog, 40);
         FontManager.Draw("1対1対戦", 470, 288, 46, Gui.TextColor);
-        FontManager.Draw("対戦する相手と同じ合言葉を入れてください（8文字以上）", 470, 524, 24, Gui.SubTextColor);
+        FontManager.Draw("対戦相手と同じ合言葉を入力してください（8文字以上）", 470, 524, 24, Gui.SubTextColor);
         Field(true);
         DrawMessage(490, 648, 940);
-        if (Gui.Button(new(860, 724, 260, 60), "やめる（Esc）", 24)) { Back(); return; }
+        if (Gui.Button(new(860, 724, 260, 60), "キャンセル（Esc）", 24)) { Back(); return; }
         if (!Gui.PrimaryButton(new(1140, 724, 310, 60), "曲を選ぶ", 28)) return;
         CommitIme();
-        if (connector?.DuelServer is not Uri server) { message = "この接続では1対1対戦は使えません"; return; }
+        if (connector?.DuelServer is not Uri server) { message = "この接続方法では、1対1対戦を利用できません"; return; }
         Duel = DuelRoom.FromPassphrase(server, password.Text);
-        if (Duel == null) message = "合言葉は8文字以上必要です";
+        if (Duel == null) message = "合言葉は8文字以上で入力してください";
         else { password.Reset(""); Open = false; }
     }
 }

@@ -67,7 +67,7 @@ internal sealed class EosRoomBoard : IRoomBoard
     {
         busy = false;
         nextWrite = Environment.TickCount64 + (result == Result.Success ? UpdateGapMs : RetryMs);
-        Problem = result == Result.Success ? "" : $"公開ルームの一覧に{what}（{result}）";
+        Problem = result == Result.Success ? "" : $"公開ルームの一覧：{what}（{result}）";
     }
 
     void Create()
@@ -80,7 +80,7 @@ internal sealed class EosRoomBoard : IRoomBoard
         };
         lobby.CreateLobby(ref options, null!, (ref CreateLobbyCallbackInfo info) =>
         {
-            Done(info.ResultCode, "載せられませんでした");
+            Done(info.ResultCode, "ルームを掲載できませんでした");
             if (info.ResultCode != Result.Success) return;
             (lobbyId, written) = (info.LobbyId, "");
             nextWrite = 0;   // すぐに中身を書く。待っている間に解散していたら、次の Tick で消す
@@ -107,13 +107,13 @@ internal sealed class EosRoomBoard : IRoomBoard
             {
                 // 変わっていない（NoChange）は、載っているのと同じ
                 bool ok = info.ResultCode is Result.Success or Result.NoChange;
-                Done(ok ? Result.Success : info.ResultCode, "載せられませんでした");
+                Done(ok ? Result.Success : info.ResultCode, "ルームを掲載できませんでした");
                 if (ok) written = line;
                 else if (info.ResultCode == Result.NotFound) lobbyId = null;   // 消えていた：作り直す
             });
         }
         finally { change.Release(); }
-        void Failed(Result why) { Done(why, "載せられませんでした"); if (why == Result.NotFound) lobbyId = null; }
+        void Failed(Result why) { Done(why, "ルームを掲載できませんでした"); if (why == Result.NotFound) lobbyId = null; }
     }
 
     void Destroy()
@@ -123,7 +123,7 @@ internal sealed class EosRoomBoard : IRoomBoard
         lobby.DestroyLobby(ref options, null!, (ref DestroyLobbyCallbackInfo info) =>
         {
             bool gone = info.ResultCode is Result.Success or Result.NotFound;
-            Done(gone ? Result.Success : info.ResultCode, "残っています");
+            Done(gone ? Result.Success : info.ResultCode, "ルームの掲載が残っています");
             if (gone) (lobbyId, written, nextWrite) = (null, "", 0);
         });
     }

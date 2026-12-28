@@ -255,7 +255,7 @@ foreach (var (label, Client) in transports)
         orphan.Loaded(0);
         await Until(() => orphan.Started, "third start");
         await host.Leave();
-        await Until(() => orphan.Status.Contains("ルームが終わりました"), "host left");
+        await Until(() => orphan.Status.Contains("ルームが解散されました"), "host left");
     }
     finally { root.Delete(true); }
     Console.WriteLine($"PASS: {label} match: gathering, admission, countdown, live rivals, ranking, drop, host leave");

@@ -18,13 +18,13 @@ public sealed class PlayerNameInput
     private int confirmGuard;
     // 称号でも使う（11/26）：見出し・説明・文字数・空でも決められるか
     private string heading = "プレイヤー名を入力";
-    private string note = "24文字まで。あとで着せ替えの「名前・段位」から変えられます";
+    private string note = "24文字まで。着せ替えの「名前・段位」から、あとで変更できます";
     private int limit = 24;
     private bool allowEmpty;
     public void Open(string? initialValue = null, string? title = null, string? help = null, int maxLength = 24, bool allowEmpty = false)
     {
         heading = title ?? "プレイヤー名を入力";
-        note = help ?? "24文字まで。あとで着せ替えの「名前・段位」から変えられます";
+        note = help ?? "24文字まで。着せ替えの「名前・段位」から、あとで変更できます";
         limit = maxLength;
         this.allowEmpty = allowEmpty;
         editing = initialValue != null;

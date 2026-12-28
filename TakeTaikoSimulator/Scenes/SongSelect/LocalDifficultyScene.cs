@@ -148,7 +148,7 @@ public sealed class LocalDifficultyScene(SongEntry song) : Scene
             Outlined($"速さ ×{cfg.HiSpeed:0.0}　オート {(cfg.AutoPlay ? "ON" : "OFF")}", new(x, 820, 530, 50), 28, Color.White, Color.Black);
             Outlined(ready[p] ? "準備完了" : "難易度を選んでドン", new(x, 885, 530, 60), 38, ready[p] ? Color.Lime : Color.White, Color.Black);
         }
-        Outlined(Platform.MobileHost.Active ? "カッ：選択　ドン：決定　もどる：解除・戻る" : $"カッ：選択　ドン：決定　Esc：解除・戻る　Tab：キーボード操作側（{focus + 1}P）　F2：オプション", new(40, 1000, 1840, 50), 27, Color.White, Color.Black);
+        Outlined(Platform.MobileHost.Active ? "カッ：選択　ドン：決定　戻る：解除・前の画面へ" : $"カッ：選択　ドン：決定　Esc：解除・戻る　Tab：キーボード操作側（{focus + 1}P）　F2：オプション", new(40, 1000, 1840, 50), 27, Color.White, Color.Black);
         if (optionPlayer >= 0)
         {
             Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(0, 0, 0, 130));

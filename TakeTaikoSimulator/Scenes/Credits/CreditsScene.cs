@@ -31,29 +31,29 @@ namespace TakeTaikoSimulator.Scenes
         private static readonly (string Text, float Size, int Kind)[] Lines =
         {
             ("TakeTaikoSimulator", 40, 0),
-            ("作った人：たけらい", 28, 1),
-            ("太鼓の達人ふうの音楽ゲームを、自分で遊ぶために作ったものです。非公開・非売品です。", 24, 2),
+            ("制作：たけらい", 28, 1),
+            ("「太鼓の達人」風の音楽ゲームとして個人で制作しているソフトです。非売品です。", 24, 2),
             ("", 20, 2),
-            ("参考にしたソフト（動き・決まり・計算のしかた）", 32, 0),
+            ("参考にしたソフト（動作・仕様・計算方法）", 32, 0),
             ("OpenTaiko — Copyright (c) 2021 0auBSQ — MIT ライセンス", 26, 1),
             ("TJAPlayer3 — Copyright (c) 2017 J.MIR — MIT ライセンス", 26, 1),
-            ("TaikøNauts（見た目・時間を動画で測って合わせた）", 26, 1),
+            ("TaikøNauts（表示・タイミングを動画から計測）", 26, 1),
             ("", 20, 2),
-            ("使っているライブラリ", 32, 0),
+            ("使用しているライブラリ", 32, 0),
             ("raylib — zlib/libpng ライセンス", 26, 1),
-            ("Raylib-cs（raylib を C# から使う）— zlib/libpng ライセンス", 26, 1),
-            ("BASS・BASSmix・BASSWASAPI・BASSASIO — un4seen developments（お金をもうけない使い方なら無料）", 26, 1),
-            ("ManagedBass（BASS を C# から使う）— MIT ライセンス", 26, 1),
+            ("Raylib-cs（raylib の C# 用ライブラリ）— zlib/libpng ライセンス", 26, 1),
+            ("BASS・BASSmix・BASSWASAPI・BASSASIO — un4seen developments（非営利での使用は無料）", 26, 1),
+            ("ManagedBass（BASS の C# 用ライブラリ）— MIT ライセンス", 26, 1),
             ("", 20, 2),
             ("フォント", 32, 0),
             ("Noto Sans JP — SIL Open Font License 1.1", 26, 1),
-            ("TaikoSim-Simple スキンの文字の画像は Noto Sans CJK（SIL Open Font License 1.1）で描きました", 24, 2),
+            ("TaikoSim-Simple スキンの文字の画像は Noto Sans CJK（SIL Open Font License 1.1）で作成しました", 24, 2),
             ("", 20, 2),
             ("TaikoSim-Simple スキン", 32, 0),
-            ("画像・効果音・BGMは、すべて TakeTaikoSimulator 用にプログラムで作ったものです", 24, 1),
+            ("画像・効果音・BGMは、すべて TakeTaikoSimulator 用にプログラムで生成したものです", 24, 1),
             ("", 20, 2),
-            ("ライセンスの全文は、exe と同じフォルダの THIRD-PARTY-NOTICES.txt を見てください。", 24, 2),
-            ("「太鼓の達人」はバンダイナムコエンターテインメントの商標です。TakeTaikoSimulator は公式のものではありません。", 24, 2),
+            ("ライセンスの全文は、実行ファイルと同じフォルダの THIRD-PARTY-NOTICES.txt をご覧ください。", 24, 2),
+            ("「太鼓の達人」はバンダイナムコエンターテインメントの商標です。TakeTaikoSimulator は公式の製品ではありません。", 24, 2),
         };
 
         public override void Update(float dt)
@@ -100,8 +100,8 @@ namespace TakeTaikoSimulator.Scenes
                 SmoothShapes.Rounded(new Rectangle(trackX, barY, 8, barH), 1f, 4, new Color(255, 255, 255, 140));
             }
 
-            FontManager.Draw(Platform.MobileHost.Active ? "なぞる：動かす　ドン：もどる" : "↑↓・ホイール・PageUp/Down：動かす　Esc・Enter・ドン：もどる", Left, Screen.Height - 70, 24, Color.SkyBlue);
-            if (Gui.Button(new Rectangle(Screen.Width - 270, Screen.Height - 90, 190, 56), "もどる")) OnBack();
+            FontManager.Draw(Platform.MobileHost.Active ? "なぞる：スクロール　ドン：戻る" : "↑↓・ホイール・PageUp/Down：スクロール　Esc・Enter・ドン：戻る", Left, Screen.Height - 70, 24, Color.SkyBlue);
+            if (Gui.Button(new Rectangle(Screen.Width - 270, Screen.Height - 90, 190, 56), "戻る")) OnBack();
         }
     }
 }

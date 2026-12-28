@@ -14,17 +14,8 @@ public partial class PlayScene
 {
     private const float TrainingTop = LaneY + LaneHeight, TrainingBarX = LaneX + 14, TrainingBarWidth = 1920 - TrainingBarX - 24;
     private static readonly Color TrainingGold = new(255, 197, 78, 255);
-    private static Rectangle TrainingButton(int i) => new(1490, 704 + i * 104, 406, 84);
-
-    // 操作の案内（携帯では、押すボタンにもなる）
-    private static readonly (SystemAction Action, string Text, bool PausedOnly)[] TrainingKeys =
-    {
-        (SystemAction.TrainingPreviousSection, "1区間もどる", true), (SystemAction.TrainingNextSection, "1区間すすむ", true),
-        (SystemAction.TrainingPreviousBar, "1小節もどる", true), (SystemAction.TrainingNextBar, "1小節すすむ", true),
-        (SystemAction.TrainingFaster, "曲をはやく", false), (SystemAction.TrainingSlower, "曲をおそく", false),
-        (SystemAction.TrainingAuto, "オートを切り替える", true), (SystemAction.TrainingBranch, "譜面分岐を切り替える", true),
-    };
-    private static Rectangle TrainingKeyRow(int i) => new(TrainingBarX + 28 + i % 2 * 462, 728 + i / 2 * 70, 445, 62);
+    // スマホは、横の黒い所と下の大きいボタンを使う（TrainingTouch.cs）ので、PC のボタンは画面の外へ
+    private static Rectangle TrainingButton(int i) => Platform.MobileHost.Active ? new(-9999, 0, 1, 1) : new(1490, 704 + i * 104, 406, 84);
 
     private void DrawTraining()
     {
@@ -37,7 +28,7 @@ public partial class PlayScene
         Raylib.DrawRectangle(0, (int)TrainingTop, 1920, 540, Gui.BackgroundColor);
         DrawTrainingStats();
         DrawTrainingProgress();
-        DrawTrainingGuide();
+        if (Platform.MobileHost.Active) DrawTrainingTouch(); else DrawTrainingGuide();
         DrawTrainingMenu();
         DrawTrainingFlow();
         if (trainingOptions.IsOpen) trainingOptions.Draw(active: !Game.IsSettingsOpen);
@@ -141,7 +132,7 @@ public partial class PlayScene
         SmoothShapes.Border(bubble, 14, 2, Gui.SakuraColor);
         string start = TrainingKey(SystemAction.TrainingPause);
         string text = trainingNotice.Length > 0 ? trainingNotice
-            : trainingPaused ? $"小節を選んで、{TrainingStartName} でスタート" : "練習中（成績は保存されません）";
+            : trainingPaused ? $"小節を選んで、{start} でスタート" : "練習中（成績は保存されません）";
         TrainingText(text, bubble.X + 24, bubble.Y + 13, 27, Gui.TextColor, 900);
         string state = (trainingSection.Ready ? $"区間演奏 {(trainingSection.Enabled ? "オン" : "オフ")}（{trainingSection.Start + 1}〜{trainingSection.End + 1}）" : "")
             + (course!.HasBranch ? $"　分岐 {TrainingBranchName(trainingBranch)}" : "") + (autoPlay ? "　オート" : "");
@@ -151,27 +142,33 @@ public partial class PlayScene
         Rectangle panel = new(TrainingBarX, 704, 960, 356);
         SmoothShapes.Rectangle(panel, 20, Gui.PanelColor);
         SmoothShapes.Border(panel, 20, 2, Gui.BorderColor);
-        var keys = TrainingKeys;
+        (SystemAction Action, string Text, bool PausedOnly)[] keys =
+        {
+            (SystemAction.TrainingPreviousSection, "1区間戻る", true), (SystemAction.TrainingNextSection, "1区間進む", true),
+            (SystemAction.TrainingPreviousBar, "1小節戻る", true), (SystemAction.TrainingNextBar, "1小節進む", true),
+            (SystemAction.TrainingFaster, "曲を速くする", false), (SystemAction.TrainingSlower, "曲を遅くする", false),
+            (SystemAction.TrainingAuto, "オートを切り替える", true), (SystemAction.TrainingBranch, "譜面分岐を切り替える", true),
+        };
         for (int i = 0; i < keys.Length; i++)
         {
-            float x = TrainingKeyRow(i).X, y = TrainingKeyRow(i).Y;
+            float x = panel.X + 28 + i % 2 * 462, y = panel.Y + 24 + i / 2 * 70;
             bool usable = (trainingPaused || !keys[i].PausedOnly) && (keys[i].Action != SystemAction.TrainingBranch || course.HasBranch);
             bool held = usable && !trainingMenuOpen && !trainingFlowOpen && TrainingHeld(keys[i].Action);
             Rectangle cap = new(x, y, 92, 54);
             SmoothShapes.Rectangle(cap, 10, held ? Gui.AccentColor : Gui.BoxColor);
             SmoothShapes.Border(cap, 10, 2, held ? Gui.SakuraColor : Gui.BorderColor);
             Color color = usable ? Gui.TextColor : Gui.MutedTextColor;
-            string key = Platform.MobileHost.Active ? "押す" : TrainingKey(keys[i].Action);
+            string key = TrainingKey(keys[i].Action);
             Gui.DrawCentered(key, cap, key.Length > 3 ? 20 : 30, held ? Gui.OnAccentColor : color);
             TrainingText(keys[i].Text, x + 110, y + 11, 28, held ? Gui.SakuraColor : color, 330);
         }
         bool warn = audioMessage.Length > 0;   // 曲が読めなかったときの注意
-        TrainingText(warn ? audioMessage : "区間・小節・オート・分岐は、止めているときに変えられます。おそくすると音も低くなります。",
+        TrainingText(warn ? audioMessage : "区間・小節・オート・分岐は、一時停止中に変更できます。曲を遅くすると、音も低くなります。",
             panel.X + 28, panel.Y + 312, 22, warn ? Color.Orange : Gui.SubTextColor, 900);
 
         (string Key, string Text)[] buttons =
         {
-            (Platform.MobileHost.Active ? trainingPaused ? "▶" : "もどる" : start, trainingPaused ? "演奏する" : "止める"), (Platform.MobileHost.Active ? "≡" : TrainingKey(SystemAction.TrainingMenu), "メニュー"), (Platform.MobileHost.Active ? "もどる" : "Esc", "長押しでおわる"),
+            (start, trainingPaused ? "演奏する" : "止める"), (TrainingKey(SystemAction.TrainingMenu), "メニュー"), ("Esc", "長押しで終了"),
         };
         for (int i = 0; i < buttons.Length; i++)
         {

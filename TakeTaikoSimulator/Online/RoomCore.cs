@@ -72,7 +72,7 @@ internal sealed class RoomCore
         public int AddAuto(int level, string name)
         {
             Autos.Add((--lastAuto, level, name));
-            Say("", "", name + " を入れました");
+            Say("", "", name + " を追加しました");
             return lastAuto;
         }
 
@@ -281,7 +281,7 @@ internal sealed class RoomCore
                 room.Invite = "";
             }
             if (room.Mode == "password" && !Same(room.Password, value)) return Reply.Unauthorized;
-            if (full) room.DropAuto(room.Autos.Count - 1, " が席をゆずりました");
+            if (full) room.DropAuto(room.Autos.Count - 1, " が退出し、参加者と交代しました");
             string token = Token();
             room.Enter(token, now);
             return Reply.Text(room.Session(token));
@@ -302,7 +302,7 @@ internal sealed class RoomCore
                 var parts = value.Split('\t');
                 if (parts.Length != 6 || parts.Any(p => p.Length > 64 || p.Any(char.IsControl)) || parts[0].Trim().Length == 0
                     || parts[3] is not ("0" or "1") || parts[5] is not ("0" or "1" or "2")) return Reply.BadRequest;
-                if (!room.Plates.ContainsKey(key)) room.Say("", "", parts[0] + " が入りました");
+                if (!room.Plates.ContainsKey(key)) room.Say("", "", parts[0] + " が参加しました");
                 room.Plates[key] = value;
                 return Reply.Ok;
             }
@@ -363,7 +363,7 @@ internal sealed class RoomCore
                 if (room.Match is { State: "gathering" } preparing && preparing.Id == value)
                 {
                     room.Match = null;
-                    room.Say("", "", "準備をやめました");
+                    room.Say("", "", "準備を取り消しました");
                 }
                 return Reply.Ok;
             case "ready":

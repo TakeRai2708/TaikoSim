@@ -1,0 +1,33 @@
+# Windows 版の確認（12/28）：本体が Windows でビルドできるか・曲とスキンの管理画面が、本物のごみ箱で動くか
+name: Windows
+on:
+  push:
+    branches: ['claude/win-**']
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: Windows 版
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: 本体のビルド
+        run: dotnet build TakeTaikoSimulator -c Release -o work/win-out
+      - name: 管理画面の試験（本物のごみ箱）
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          dotnet run --project tools/manage-check -p:TakeTaikoDll="$PWD/work/win-out/TakeTaiko.dll" -- --real-bin
+          exit $LASTEXITCODE
+      - name: 配る形（Native AOT）で作れるか
+        run: dotnet publish TakeTaikoSimulator/TakeTaikoSimulator.csproj -c Release -r win-x64 -o work/win-aot
+      - name: 大きさ
+        shell: pwsh
+        run: Get-Item work/win-aot/TakeTaiko.exe | Format-List Name, Length

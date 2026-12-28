@@ -73,7 +73,7 @@ namespace TakeTaikoSimulator.Charts
                 // 壊れていたら、前に起動したときの控えから戻す。壊れたほうは .bak に残す（12/22）
                 File.Copy(path, SafeFile.BrokenPath(path), overwrite: true);
                 SafeFile.Write(path, good.Text, flush: true);
-                SafeFile.Tell($"データ{slot} の記録が壊れていたので、前に起動したときの控えから戻しました");
+                SafeFile.Tell($"データ{slot} の記録ファイルが破損していたため、前回起動時のバックアップから復元しました");
                 return good.File;
             }
             // 控えは、1回の起動で1つ。記録が空のときは作らない（前の控えを空で消さないように）
@@ -397,7 +397,7 @@ namespace TakeTaikoSimulator.Charts
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
             {
                 loadFailed = true;
-                SafeFile.Tell($"記録を読めませんでした（この間の記録は保存しません）：{ex.Message}");
+                SafeFile.Tell($"記録を読み込めませんでした（この状態で演奏した記録は保存されません）：{ex.Message}");
                 return new SongHistoryFile();
             }
         }

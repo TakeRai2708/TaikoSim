@@ -232,9 +232,6 @@ namespace TakeTaikoSimulator.UI
             if (!AppWindow.IsMouseButtonDown(MouseButton.Left)) draggingId = null;
         }
 
-        // 途中で倍率を変えたとき（Screen.BeginZoom）に、マウスの位置を読み直す
-        public static void RefreshMouse() => mouse = Screen.GetMousePosition();
-
         // クリックできる範囲を決める(スクロールする場所で使う)
         public static void SetClip(Rectangle area) => clip = area;
         public static void ResetClip() => clip = FullScreen();
@@ -597,7 +594,7 @@ namespace TakeTaikoSimulator.UI
             Rectangle list = new Rectangle(popupAnchor.X, popupAnchor.Y + popupAnchor.Height, popupAnchor.Width, itemHeight * popupRows);
 
             // 下にはみ出すなら上に出す
-            if (list.Y + list.Height > Screen.ViewHeight)
+            if (list.Y + list.Height > Screen.Height)
             {
                 list.Y = popupAnchor.Y - list.Height;
             }
@@ -605,7 +602,7 @@ namespace TakeTaikoSimulator.UI
             // 一覧の箱(角を丸く、なめらかに。前はカクカクの四角だった)
             list.Y += list.Y >= popupAnchor.Y ? 6 : -6;
             SmoothShapes.Rectangle(new Rectangle(list.X, list.Y + 4, list.Width, list.Height), ControlRadius, new Color(0, 0, 0, 90));   // 影
-            SmoothShapes.Rectangle(list, ControlRadius, new Color(33, 20, 26, 255));
+            SmoothShapes.Rectangle(list, ControlRadius, UiTheme.P.Card);   // 12/28 さくらでも黒いままで、字が読みにくかった
             SmoothShapes.Border(list, ControlRadius, 1.5f, BorderColor);
 
             if (Raylib.CheckCollisionPointRec(mouse, list))

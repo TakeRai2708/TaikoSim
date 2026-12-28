@@ -5,9 +5,6 @@ namespace TakeTaiko.Mobile;
 // 素材や、置いてある曲・スキンの zip を取り出す（Android 版と iPhone・iPad 版で共通）
 internal static class Unpacker
 {
-    public static volatile string Status = "準備しています";
-    public static volatile int Percent;
-
     // S25 Ultra で、1回目だけ「もうある」と断られて、開き直したら通った。少し待って、残りを消してからやり直す
     private static bool Retry(string path)
     {
@@ -17,7 +14,8 @@ internal static class Unpacker
     }
 
     // single：zip の中がフォルダに入っていないとき（いきなり SkinConfig.json があるなど）、この名前のフォルダを作って入れる
-    public static void Extract(Stream from, string to, string label, string? single = null)
+    //   part：進み具合（0〜1）
+    public static void Extract(Stream from, string to, Action<float> part, string? single = null)
     {
         using var zip = new ZipArchive(from, ZipArchiveMode.Read);
         if (single != null && zip.Entries.Any(e => e.Name.Length > 0 && e.Name != ".DS_Store" && !e.FullName.Contains('/') && !e.FullName.Contains('\\'))) to = Path.Combine(to, single);
@@ -33,8 +31,7 @@ internal static class Unpacker
             try { entry.ExtractToFile(path, overwrite: true); }
             catch (IOException) when (Retry(path)) { entry.ExtractToFile(path, overwrite: true); }
             done += entry.Length;
-            Percent = (int)(done * 100 / total);
-            Status = $"{label} を取り出しています　{Percent}%";
+            part((float)((double)done / total));
         }
     }
 }

@@ -4,7 +4,7 @@ name: Android
 on:
   workflow_dispatch:
   push:
-    branches: ['claude/android-**']
+    branches: ['claude/android-**', 'claude/mobile-**']
     paths: ['mobile/**', 'tools/phone/**', 'TakeTaikoSimulator/**', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -30,6 +30,7 @@ jobs:
       - name: Android 用の部品を入れる
         run: dotnet workload install android
       # 毎回ちがう鍵で署名すると、スマホで上書きインストールできないので、お試し用の鍵を取っておく（本番の署名鍵とは別もの）
+      #   注意：この保存はブランチごとに別。スマホに入れる APK は、いつも claude/android-probe で作ったものを使う（ほかのブランチだと鍵が変わる。12/25）
       - uses: actions/cache@v4
         with:
           path: ~/.local/share/Xamarin/Mono for Android/debug.keystore
@@ -78,6 +79,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: 音を軽くする道具（ffmpeg）を入れる
+        run: choco install ffmpeg -y --no-progress
       - name: まねのフォルダで動かす
         shell: powershell
         run: |

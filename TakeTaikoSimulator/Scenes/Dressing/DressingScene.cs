@@ -12,7 +12,7 @@ using TakeTaikoSimulator.UI;
 namespace TakeTaikoSimulator.Scenes;
 
 // 選んでいる間はプレビューだけ。段位は合格して獲得した状態から選ぶ。
-public sealed class DressingScene : Scene
+public sealed partial class DressingScene : Scene
 {
     private sealed class Draft
     {
@@ -75,7 +75,7 @@ public sealed class DressingScene : Scene
             SyncCursor();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        { error = "設定が読めません：" + ex.Message; readFailed = true; }
+        { error = "設定を読み込めませんでした：" + ex.Message; readFailed = true; }
     }
     // 「名前・段位」の上の2行：名前を変更・称号を変更（11/26 たけらい「ネームプレートのタイトル書けるようにしたい」）。段位はその下
     private const int NameRows = 2;
@@ -83,7 +83,7 @@ public sealed class DressingScene : Scene
     private int Count => category == 0 ? characters.Length : category == 1 ? puchi.Length + 1 : category == 2 ? plates.Length + 1 : rankChoices[Slot].Length + NameRows;
     private string Label(int i) => category == 0 ? characters[i] : category == 1 ? i == 0 ? "なし" : Path.GetFileName(puchi[i - 1])
         : category == 2 ? i == 0 ? $"おまかせ（1P は {NamePlate.Default1P}・2P は {NamePlate.Default2P}）" : plates[i - 1]
-        : i == 0 ? "名前を変更" : i == 1 ? (Current.Plate.Title.Length == 0 ? "称号を書く（今はなし）" : $"称号を変更（{Current.Plate.Title}）")
+        : i == 0 ? "名前を変更" : i == 1 ? (Current.Plate.Title.Length == 0 ? "称号を設定（現在：なし）" : $"称号を変更（{Current.Plate.Title}）")
         : rankChoices[Slot][i - NameRows].Label;
     private void SyncCursor()
     {
@@ -130,6 +130,7 @@ public sealed class DressingScene : Scene
             }
             return;
         }
+        if (Platform.MobileHost.Active) return;   // スマホは、さわって選ぶ（DressingPhone.cs）
         if (KeyPresses.IsPressed(KeyboardKey.Tab) && LocalSession.Count > 1)
         { side = 1 - side; SyncCursor(); }
         int tab = (KeyPresses.IsPressed(KeyboardKey.Right) ? 1 : 0) - (KeyPresses.IsPressed(KeyboardKey.Left) ? 1 : 0);
@@ -168,8 +169,8 @@ public sealed class DressingScene : Scene
     private void BeginNameEdit(bool title = false)
     {
         namingTitle = title;
-        if (title) nameInput.Open(Current.Plate.Title, "称号を入力", $"{NamePlateConfig.TitleLimit}文字まで。空にして Enter で、称号を消します", NamePlateConfig.TitleLimit, allowEmpty: true);
-        else nameInput.Open(Current.Plate.Name);
+        if (title) nameInput.Open(Platform.MobileHost.Active ? "" : Current.Plate.Title, "称号を入力", $"{NamePlateConfig.TitleLimit}文字まで。空欄のまま Enter を押すと、称号を削除します", NamePlateConfig.TitleLimit, allowEmpty: true);
+        else nameInput.Open(Platform.MobileHost.Active ? "" : Current.Plate.Name);   // スマホの文字の窓は後ろに足すので、空から書く
         naming = true; appliedAge = -1;
     }
     private bool Apply()
@@ -203,7 +204,7 @@ public sealed class DressingScene : Scene
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        { appliedAge = -1; error = "保存できませんでした（一部が保存済みの場合は、もう一度適用してください）：" + ex.Message; return false; }
+        { appliedAge = -1; error = "保存できませんでした。もう一度適用してください：" + ex.Message; return false; }
         finally
         {
             if (changeChara) CharaBaker.Start(SkinManager.SystemSkin ? null : SkinManager.CurrentPath, SkinManager.CurrentName);
@@ -220,10 +221,12 @@ public sealed class DressingScene : Scene
     }
     public override void Draw()
     {
+        if (Platform.MobileHost.Active) { DrawPhone(); return; }
         Gui.BeginFrame();
         Gui.ResetClip(); // 前の画面のクリック範囲を引き継がない
         Raylib.ClearBackground(Gui.BackgroundColor);
         UiTheme.FillBackground(new Rectangle(0, 0, Screen.Width, Screen.Height));   // 11/26 背景も斜めのグラデーション   // 11/12：設定と同じ色にそろえた
+        BackMotion.Draw();
         FontManager.Draw("着せ替え", 80, 55, 48, Gui.TextColor);
         for (int player = 0; player < 2; player++)
         {
@@ -293,17 +296,17 @@ public sealed class DressingScene : Scene
             if (category == 1)
             {
                 PuchiChara.DrawAppearance(Current.Appearance, side, "preview", preview: puchiPlace);
-                FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選べます" : Platform.MobileHost.Hint("上下で試着　ドン・Enterで適用"), 890, 570, 28, Gui.SubTextColor);
+                FontManager.Draw(puchi.Length == 0 ? "ぷちキャラの素材を追加すると選択できます" : Platform.MobileHost.Hint("上下で試着　ドン・Enterで適用"), 890, 570, 28, Gui.SubTextColor);
             }
             if (category == 3)
             {
-                FontManager.Draw("段位は、このデータで合格したものから選べます", 890, 570, 28, Gui.SubTextColor);
-                FontManager.Draw("金合格・色も、獲得済みの範囲で変更できます", 890, 620, 28, Gui.SubTextColor);
-                if (rankChoices[Slot].Length == 1) FontManager.Draw("まだ合格した段位がありません", 890, 690, 28, Gui.SakuraColor);
+                FontManager.Draw("このデータで合格した段位から選択できます", 890, 570, 28, Gui.SubTextColor);
+                FontManager.Draw("金合格や色も、獲得済みのものから変更できます", 890, 620, 28, Gui.SubTextColor);
+                if (rankChoices[Slot].Length == 1) FontManager.Draw("合格した段位がありません", 890, 690, 28, Gui.SakuraColor);
             }
         }
         if (error.Length > 0) FontManager.Draw(error, 80, 885, 26, Color.Orange);
-        FontManager.Draw(Platform.MobileHost.Active ? "カッ：選択　ドン：適用　もどる：前の画面へ" : "←→：種類　↑↓・カッ：選択　Tab：プレイヤー　ドン・Enter：適用", 80, 970, 26, Gui.SubTextColor);
+        FontManager.Draw(Platform.MobileHost.Active ? "カッ：選択　ドン：適用　戻る：前の画面へ" : "←→：種類　↑↓・カッ：選択　Tab：プレイヤー　ドン・Enter：適用", 80, 970, 26, Gui.SubTextColor);
         if (Gui.Button(new(1280, 900, 240, 65), "戻る") && !asking && !naming) OnBack();
         if (Gui.PrimaryButton(new(1560, 900, 240, 65), "適用") && !asking && !readFailed && !naming) Apply();
         if (appliedAge >= 0 && !asking && !naming)
@@ -316,6 +319,11 @@ public sealed class DressingScene : Scene
             SmoothShapes.Border(toast, 12, 1.5f, Raylib.ColorAlpha(Gui.AccentColor, alpha));
             Gui.DrawCentered("適用しました", toast, 28, Raylib.ColorAlpha(Gui.TextColor, alpha));
         }
+        DrawPopup();
+    }
+    // 名前の入力と「保存していない設定があります」（スマホと共通）
+    private void DrawPopup()
+    {
         if (naming) { nameInput.Draw(); return; }
         if (!asking) return;
         Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(0, 0, 0, 190));
@@ -323,7 +331,7 @@ public sealed class DressingScene : Scene
         SmoothShapes.Border(new(450, 350, 1020, 350), 20, 1.5f, Gui.BorderColor);
         if (Gui.Button(new(470, 365, 60, 50), "×")) asking = false;
         FontManager.Draw("保存していない設定があります", 580, 440, 40, Gui.TextColor);
-        if (Gui.Button(new(530, 570, 370, 70), "保存しないで戻る")) SceneManager.Simple(new ModeSelectScene());
+        if (Gui.Button(new(530, 570, 370, 70), "保存せずに戻る")) SceneManager.Simple(new ModeSelectScene());
         if (Gui.PrimaryButton(new(1020, 570, 370, 70), "保存して戻る") && Apply()) SceneManager.Simple(new ModeSelectScene());
     }
 }

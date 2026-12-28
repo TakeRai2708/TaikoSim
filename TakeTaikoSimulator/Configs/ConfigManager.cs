@@ -204,7 +204,7 @@ namespace TakeTaikoSimulator.Configs
                 // ほかのソフトが使っているなどで読めない → 控え（無ければ初期値）で動かす。
                 //   中身は無事かもしれないので、今回の起動では上書きしない
                 unreadable.Add(fileName);
-                SafeFile.Tell($"{fileName} を読めませんでした（この設定は、今回は保存しません）：{ex.Message}");
+                SafeFile.Tell($"{fileName} を読み込めませんでした（今回の起動中は、この設定を保存しません）：{ex.Message}");
                 return LoadGood(path, info) ?? new T();
             }
             catch (Exception ex) when (ex is JsonException || ex is NotSupportedException)
@@ -215,7 +215,7 @@ namespace TakeTaikoSimulator.Configs
                 { Console.WriteLine($"[Config] {fileName} を退避できませんでした: {copy.Message}"); }
                 Console.WriteLine($"[Config] {fileName} が壊れていました。理由: {ex.Message}");
                 T? good = LoadGood(path, info);
-                SafeFile.Tell($"{fileName} が壊れていたので、{(good != null ? "前に起動したときの控えから戻しました" : "初期値にしました")}");
+                SafeFile.Tell($"{fileName} が破損していたため、{(good != null ? "前回起動時のバックアップから復元しました" : "初期設定に戻しました")}");
                 return good ?? new T();
             }
         }

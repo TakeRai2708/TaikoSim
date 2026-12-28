@@ -193,20 +193,8 @@ namespace TakeTaikoSimulator.Scenes
         internal DuelRoom? Duel { get; init; }
         public override bool IsWaitingKey => searchFocused || join.Naming || options.IsTyping;
         public override bool CanOpenSettings => !join.Naming && !join.Busy;
-        public override (string Text, KeyboardKey Key)[] TouchKeys
-        {
-            get
-            {
-                if (searchFocused || join.Active || options.IsOpen || returnTime >= 0f) return [];
-                if (diffOpen)
-                {
-                    (string, KeyboardKey) option = ("オプション", Platform.MobileHost.Key(SystemAction.QuickOption));
-                    return diffCursor == 5 && HasCourse(CourseType.Oni) && HasCourse(CourseType.Edit) ? [option, (ura ? "おにへ" : "裏へ", KeyboardKey.Tab)] : [option];
-                }
-                (string, KeyboardKey) search = ("検索", Platform.MobileHost.Key(SystemAction.Search));
-                return inSongs && CurrentItem is { Kind: Kind.Song } ? [search, ("お気に入り", Platform.MobileHost.Key(SystemAction.Favorite))] : [search];
-            }
-        }
+        public override (string Text, KeyboardKey Key)[] TouchKeys => CanTouchOption && diffCursor == 5 && HasCourse(CourseType.Oni) && HasCourse(CourseType.Edit)
+            ? [(ura ? "おにへ" : "裏へ", KeyboardKey.Tab)] : [];
         public override bool IsOnline => Sharing != null || RoomSong != null || Duel != null;
         public bool InRoom => Sharing != null;
         // 設定を開いている間も、ルームの通信は続ける(曲が変わった・始まったときは、ルームの画面に戻る)
@@ -669,6 +657,21 @@ namespace TakeTaikoSimulator.Scenes
             songPos = index;
         }
 
+        // 次に選曲画面を開いたとき、この曲にカーソルを置く（管理画面の［選曲画面で表示］）。一覧に無ければ false
+        public static bool PlaceAt(SongEntry song)
+        {
+            int category = SongList.Categories.FindIndex(c => c.Songs.Contains(song));
+            if (category < 0) return false;
+            builtFor = SongList.Categories;
+            openSpecial = Special.None;
+            openCat = category;
+            inSongs = true;
+            startAtFirstCategory = false;
+            lastSongKey = song.Key;
+            searchText = "";
+            return true;
+        }
+
         private static int Mod(int value, int count) => count == 0 ? 0 : ((value % count) + count) % count;
 
         private List<Item> CurrentList => inSongs ? songs : genres;
@@ -1000,7 +1003,7 @@ namespace TakeTaikoSimulator.Scenes
                     if (item.SongCount == 0)
                     {
                         MenuSounds.Ka();
-                        ShowToast(item.Special == Special.Favorites ? Platform.MobileHost.Active ? "お気に入りはまだありません" : "お気に入りはまだありません（曲をえらんで F4 で入れられます）" : "曲がありません");
+                        ShowToast(item.Special == Special.Favorites ? Platform.MobileHost.Active ? "お気に入りの曲がありません" : "お気に入りの曲がありません（曲を選んで F4 を押すと追加できます）" : "曲がありません");
                         return;
                     }
                     if (item.Special == Special.DanSongs && !danPick)
@@ -1173,7 +1176,7 @@ namespace TakeTaikoSimulator.Scenes
         private void ToggleFavorite(SongEntry song)
         {
             bool added = SongHistory.ToggleFavorite(song.Key);
-            ShowToast(added ? $"お気に入りに入れました：{song.Title}" : $"お気に入りから外しました：{song.Title}");
+            ShowToast(added ? $"お気に入りに追加しました：{song.Title}" : $"お気に入りから外しました：{song.Title}");
             MenuSounds.Don();
             if (openSpecial == Special.Favorites && !added)
             {
@@ -1302,6 +1305,12 @@ namespace TakeTaikoSimulator.Scenes
             if (SceneManager.SkipTransitions) list.OpenNow();
             else list.CollapseAfterDifficulty();
         }
+
+        // スマホの横のボタン用：今どれが使えるか（mobile/Game/TouchDrum.cs）
+        internal bool CanTouchSearch => !diffOpen && !searchFocused && !options.IsOpen && !join.Active && !danPick && roll == null && !SongList.IsScanning;
+        internal bool CanTouchOption => options.IsOpen ? !options.IsTyping : diffOpen;
+        // 選んでいる曲がお気に入りか（曲を選んでいないときは null）
+        internal bool? TouchFavorite => CanTouchSearch && inSongs && CurrentItem is { Kind: Kind.Song } now ? SongHistory.IsFavorite(now.Song!.Key) : null;
 
         private void UpdateDifficulty()
         {
@@ -2703,7 +2712,7 @@ namespace TakeTaikoSimulator.Scenes
             searchGenre = genre == 0 ? null : searchGenres[genre];
             int count = SearchResults().Count;
             FontManager.Draw($"一致する曲：{count}曲", 410, 600, 28, count == 0 ? Gui.SubTextColor : Gui.TextColor);
-            FontManager.Draw("指定しない項目は「すべて」のままで検索できます", 410, 650, 24, Gui.SubTextColor);
+            FontManager.Draw("条件を指定しない項目は「すべて」のままにしてください", 410, 650, 24, Gui.SubTextColor);
             if (Gui.Button(new(410, 725, 200, 56), "条件をクリア"))
             { searchText = ""; searchInput.Reset(""); searchScrollX = caretTimer = 0f; searchCourse = null; searchStars = null; searchGenre = null; }
             if (Gui.Button(new(1060, 725, 200, 56), "戻る")) OnBack();
@@ -2735,12 +2744,12 @@ namespace TakeTaikoSimulator.Scenes
         private static void DrawEmpty()
         {
             Text("曲がありません", 160, 360, 40, ErrorColor);
-            Text(OperatingSystem.IsIOS() ? "「ファイル」アプリの TakeTaiko の中に、曲の zip かフォルダを入れて、TakeTaiko を開き直してください。"
-                : "下のフォルダに、曲のフォルダ（.tja と .ogg が入ったもの）を入れてください。", 160, 430, 28, Color.White);
+            Text(OperatingSystem.IsIOS() ? "「ファイル」アプリの TakeTaiko に曲の zip またはフォルダを追加して、TakeTaiko を再起動してください。"
+                : "次のフォルダに、曲のフォルダ（.tja と .ogg が入ったもの）を追加してください。", 160, 430, 28, Color.White);
             // フォルダのパスは薄い灰色だと読めないので、うすい黄色にする
             Text(SongList.SongsFolder, 160, 480, 24, new Color(255, 236, 160, 255));
-            Text("カテゴリ分けしたいときは、box.def の入ったフォルダの中に入れてください。", 160, 530, 28, Color.White);
-            Text(Platform.MobileHost.Hint("入れたら、設定（F1）の「一般設定」→［曲の一覧を更新］を押してください。"), 160, 580, 28, Color.White);
+            Text("ジャンル別に表示する場合は、box.def が入ったフォルダの中に追加してください。", 160, 530, 28, Color.White);
+            Text(Platform.MobileHost.Hint("追加したら、設定（F1）の「一般」→［曲の一覧を再読み込み］を押してください。"), 160, 580, 28, Color.White);
         }
     }
 }

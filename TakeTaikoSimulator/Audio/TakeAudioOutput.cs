@@ -62,7 +62,7 @@ namespace TakeTaikoSimulator.Audio
             failureLogged = false;
             if (!Supported)
             {
-                error = "この OS では使えません（Windows は 10 以降）";
+                error = "この OS では使用できません（Windows 10 以降が必要です）";
                 return false;
             }
 
@@ -98,7 +98,7 @@ namespace TakeTaikoSimulator.Audio
                 worker.Start();
                 if (!output.Ready.Wait(ReadyTimeoutMs))
                 {
-                    error = "出力の準備が3秒以内に終わりませんでした";
+                    error = "出力の準備が3秒以内に完了しませんでした";
                     cancel.Cancel();
                     worker.Join(1000);
                     cancel.Dispose();
