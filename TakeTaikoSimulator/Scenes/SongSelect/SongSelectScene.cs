@@ -2279,13 +2279,12 @@ namespace TakeTaikoSimulator.Scenes
             if (MenuSkin.Part(Tn + "Difficulty_Panel.png", new Rectangle(3 + 182 * (int)type, 2, 176, 86), chip, MenuSkin.White(alpha)))
             {
                 float k = chip.Height / 86f;
-                // 2けた(★10 など)は、そのままだと ★ と札の右はしにはみ出すので、少し小さく・つめて ★ の右の箱に収める
+                // 2けた(★10 など)は、そのままだと ★ と札の右はしにはみ出すので、横だけ細く・つめて ★ の右の箱に収める
                 //   11/26 たけらい「シンプルスキンとa-styleの難易度の数字の座標ずれてる」(★ の右は 133、箱の右は 166)
                 string digits = level.ToString();
                 bool two = digits.Length >= 2;
-                float nk = two ? k * ChipTwoDigitScale : k;
                 float nx = two ? ChipTwoDigitX : ChipNumberX;
-                if (!MenuSkin.Digits(Tn + "Difficulty_Level_Number.png", digits, chip.X + nx * k, chip.Y + ChipNumberY * k, two ? ChipTwoDigitAdvance : ChipNumberAdvance, nk, MenuSkin.White(alpha)))
+                if (!MenuSkin.Digits(Tn + "Difficulty_Level_Number.png", digits, chip.X + nx * k, chip.Y + ChipNumberY * k, two ? ChipTwoDigitAdvance : ChipNumberAdvance, k, MenuSkin.White(alpha), two ? ChipTwoDigitNarrow : 1f))
                     Outlined(level.ToString(), new Rectangle(chip.X + 128, chip.Y + 20, 44, 46), 36, Fade(Color.White, alpha), Fade(InkColor, alpha));
                 return;
             }
@@ -2567,13 +2566,15 @@ namespace TakeTaikoSimulator.Scenes
         //   11/11：録画(2026-11-11 23-44-20.mp4 の 10秒)に A-Style の札と数字を 0.5px ずつずらして重ねて、いちばん合う所にした
         //   (前は 146, 43。右へ 1.5px・下へ 0.5px ずれていた)
         private const float ChipNumberX = 147.5f, ChipNumberY = 43.5f, ChipNumberAdvance = 24;
-        // 2けたのとき：大きさ 0.8 倍・字の間 19(0.8 倍する前)・2文字のまんなか 150。推測なんだけど、TaikøNauts も ★ に重ならないように収めている
-        private const float ChipTwoDigitScale = 0.8f, ChipTwoDigitAdvance = 19f, ChipTwoDigitX = 150f;
+        // 2けたのとき：高さはそのままで横だけ 0.7 倍・字の間 14・2文字のまんなか 147
+        //   12/29 たけらいが見つけた本家の画面（★10）に A-Style の札と数字を重ねて、いちばん合う所にした（前は推測で、高さも 0.8 倍に縮めていた）
+        private const float ChipTwoDigitNarrow = 0.7f, ChipTwoDigitAdvance = 14f, ChipTwoDigitX = 147f;
         // 難易度のカード(196×354)：★の右に数字、下の点々の列に★
         //   ★は 64〜91・250〜277(真ん中 77.5,263.5)、点々は 30,45,…,165 の10個・高さ 293(画像を測った)
         //   11/11：録画(同じ動画の 80秒)にカード・数字・★を 0.5px ずつずらして重ねて、いちばん合う所にした
         //   (前は 数字 108, 264・★ 30, 293。数字は右へ 3.5px・上へ 1px、★は右へ 1px・上へ 1px ずれていた)
-        private const float CardNumberX = 111.5f, CardNumberY = 263, CardNumberAdvance = 19;
+        //   12/29：たけらいが見つけた本家の画面（★5・7・8・10）に重ねて測り直した。1けたは右へ 3px・下へ 1px、2けたは字の間を 19 → 16
+        private const float CardNumberX = 114.5f, CardTwoDigitX = 113f, CardNumberY = 264, CardNumberAdvance = 16;
         private const float CardDotX = 31, CardDotStep = 15, CardDotY = 292;
         // 無い難易度のカード：絵も数字も半分の明るさ。数字は「0」(同じ録画。前は少し青い灰色で「なし」と書いていた)
         private static readonly Color MissingCardTint = new Color(128, 128, 128, 255);
@@ -2585,7 +2586,7 @@ namespace TakeTaikoSimulator.Scenes
             float k = box.Width / 196f, ky = box.Height / 354f;
             string level = LevelOf(type).ToString();
             Color ink = Fade(Raylib.ColorBrightness(CourseColor(type), -0.7f), alpha);
-            if (!MenuSkin.Digits(Tn + "Difficulty_Select/Difficulty_Level_Number.png", level, box.X + CardNumberX * k, box.Y + CardNumberY * ky, CardNumberAdvance, k, MenuSkin.White(alpha)))
+            if (!MenuSkin.Digits(Tn + "Difficulty_Select/Difficulty_Level_Number.png", level, box.X + (level.Length >= 2 ? CardTwoDigitX : CardNumberX) * k, box.Y + CardNumberY * ky, CardNumberAdvance, k, MenuSkin.White(alpha)))
                 Outlined(level, new Rectangle(box.X + (CardNumberX - 18) * k, box.Y + (CardNumberY - 20) * ky, 36 * k, 40 * k), 32 * k, Fade(Color.White, alpha), ink);
 
             int stars = StarsOf(type);

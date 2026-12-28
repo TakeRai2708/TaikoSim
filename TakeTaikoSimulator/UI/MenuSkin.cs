@@ -64,7 +64,7 @@ namespace TakeTaikoSimulator.UI
 
         // 数字の画像(0〜9 が横に10個並んだもの)で数字を書く。(centerX, centerY) が全体の真ん中
         //   advance：1文字ずつ右へ進める量(画像の1文字の幅より少し詰める)。scale：大きさ
-        public static bool Digits(string path, string digits, float centerX, float centerY, float advance, float scale, Color tint)
+        public static bool Digits(string path, string digits, float centerX, float centerY, float advance, float scale, Color tint, float narrow = 1f)
         {
             if (digits.Length == 0 || SkinManager.GetTexture(path) is not Texture2D texture) return false;
             float w = texture.Width / 10f, h = texture.Height;
@@ -74,7 +74,7 @@ namespace TakeTaikoSimulator.UI
             {
                 if (ch < '0' || ch > '9') continue;
                 Rectangle source = new Rectangle((ch - '0') * w, 0, w, h);
-                Rectangle dest = new Rectangle(x - w * scale / 2f, centerY - h * scale / 2f, w * scale, h * scale);
+                Rectangle dest = new Rectangle(x - w * scale * narrow / 2f, centerY - h * scale / 2f, w * scale * narrow, h * scale);   // narrow … 横だけ細くする
                 Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, tint);
                 x += advance * scale;
             }
