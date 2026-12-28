@@ -17,7 +17,9 @@ public static class LayoutAdjustments
         public const float Menu1PX = 60, Menu2PX = 1522, MenuY = 920;
         // ↑モード・難易度選択の位置。選曲は呼び出し側でY=900を指定しています。
         // ↓内部の位置なので、プレート全体の位置を変えても一緒に動きます。
-        public static readonly Vector2 TitleArtOffset = new(0, 0); // 金色などのタイトル背景。スキンのadjustX/Yに加算
+        public static readonly Vector2 TitleArtOffset = new(4, 0); // 金色などのタイトル背景で、上にはみ出す絵が無いもの（00〜03 など。adjustY が 0 以上）。スキンのadjustX/Yに加算
+        //   この絵は、右はしに自分の黒いふちが描いてある。0 だと本物のふちの内側にもう1本見える（12/28 たけらい「ネームプレートずれてる。右端のほう」）
+        public static readonly Vector2 TitlePopArtOffset = new(0, 0); // キャラの頭などが上に出る絵（adjustY がマイナス）
         //   11/14 に「右はしに 4px すき間がある」で 4 にしていた。そのあと黒いふちを上から描き直すようにしたので、もう要らない。
         //   キャラの頭などが上に出る絵は、ふちの上に描くので、4px ずれた分だけ右の黒いふちが隠れていた（12/28 たけらい「枠が上に表示されてちょっとはみ出る」。A-Style の10枚を重ねて確かめた：0 でぴったり）
         public static readonly Rectangle TitleText = new(75, 6, 248, 28); // 上段の称号文字

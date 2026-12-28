@@ -84,7 +84,8 @@ public static class NamePlate
             { Console.WriteLine($"[NamePlate] {id}：{ex.Message}"); }
         }
         string? image = SkinManager.GetTexture(rel + "Base.png") != null ? rel + "Base.png" : null;
-        x += Layout.TitleArtOffset.X; y += Layout.TitleArtOffset.Y;
+        Vector2 shift = y < 0 ? Layout.TitlePopArtOffset : Layout.TitleArtOffset;
+        x += shift.X; y += shift.Y;
         float right = Layout.TitleText.X + Layout.TitleText.Width;
         float? figure = anime != null ? anime.FigureLeft(new(x, y), 169, 0, 12)
             : image != null && folder != null ? FigureLeft(Path.Combine(folder, "Base.png"), x, y) : null;

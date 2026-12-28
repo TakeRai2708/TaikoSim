@@ -339,7 +339,12 @@ namespace TakeTaikoSimulator.Graphics
         {
             if (textures.TryGetValue(name, out Texture2D tex)) return tex.Id == 0 ? null : tex;
             string path = Path.Combine(folder, name);
-            tex = File.Exists(path) ? Raylib.LoadTexture(path) : default;
+            if (File.Exists(path) && ImagePrefetch.NeedsBleed(path) && ImagePrefetch.Decode(path) is Image image)   // 名札の絵は、ふちが黒くにじまないように
+            {
+                tex = Raylib.LoadTextureFromImage(image);
+                Raylib.UnloadImage(image);
+            }
+            else tex = File.Exists(path) ? Raylib.LoadTexture(path) : default;
             if (tex.Id != 0) Raylib.SetTextureFilter(tex, TextureFilter.Bilinear);
             textures[name] = tex;
             return tex.Id == 0 ? null : tex;
