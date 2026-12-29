@@ -440,12 +440,45 @@ namespace TakeTaikoSimulator.Graphics
             private readonly Command[][] frames;
             private readonly float fps;
             private readonly int loopStart;
+            private readonly Command[][] arrival;   // 登場が終わって、くり返しに入る所（1周目だけ。SmoothArrival）
 
             private Aup2Clip(Command[][] frames, float fps, int loopStart)
             {
                 this.frames = frames;
                 this.fps = fps;
                 this.loopStart = Math.Clamp(loopStart, 0, frames.Length - 1);
+                arrival = SmoothArrival(frames, this.loopStart);
+            }
+
+            // 登場の最後と、くり返しの始めで、絵の場所が大きく違う素材がある（A-Style のクリアの背景1は、こまが37px 上に飛ぶ）。
+            //   12/29：ずれを 18 コマ（0.3秒）かけて無くす
+            private const int ArrivalFrames = 18;
+            private static Command[][] SmoothArrival(Command[][] frames, int start)
+            {
+                if (start < 2 || start + ArrivalFrames >= frames.Length) return Array.Empty<Command[]>();
+                Command[][] result = Enumerable.Range(start, ArrivalFrames).Select(i => (Command[])frames[i].Clone()).ToArray();
+                bool changed = false;
+                foreach (Command before in frames[start - 2])
+                {
+                    if (before.Next < 0 || frames[start - 1][before.Next] is not { Next: >= 0 } last) continue;
+                    int index = last.Next;
+                    Rectangle from = last.Destination, to = frames[start][index].Destination;
+                    // ここまでの動きをそのまま続けた場所と比べる。ほぼ同じなら、もともとつながっている
+                    Vector2 step = new(from.X - before.Destination.X, from.Y - before.Destination.Y), gap = new(from.X - to.X, from.Y - to.Y);
+                    if ((gap + step).Length() < 8f) continue;
+                    changed = true;
+                    for (int f = 0; f < ArrivalFrames && index >= 0; f++)
+                    {
+                        float t = (float)f / ArrivalFrames, rest = 1f - t * t * (3f - 2f * t);
+                        Command command = result[f][index];
+                        Rectangle place = command.Destination;
+                        place.X += gap.X * rest;
+                        place.Y += gap.Y * rest;
+                        result[f][index] = command with { Destination = place };
+                        index = command.Next;
+                    }
+                }
+                return changed ? result : Array.Empty<Command[]>();
             }
 
             public void Draw(double seconds, float y) => Draw(seconds, y, 1f);
@@ -459,21 +492,26 @@ namespace TakeTaikoSimulator.Graphics
             // frame の小数 … 次のコマとの間。12/28 たけらい「背景のアニメーションがカクつく」：
             //   素材は毎秒60コマで、前はコマ番号を切り捨てていたので、音符がなめらかでも背景だけ60コマのままだった。
             //   同じ部品が次のコマにも続いているときだけ間を作る。部品が入れかわる所（絵の切り替え・くり返しの先頭）は混ぜない
-            public void DrawFrame(double frame, float x, float y, float alpha)
+            public void DrawFrame(double frame, float x, float y, float alpha) => DrawFrame(frame, x, y, alpha, false);
+
+            private void DrawFrame(double frame, float x, float y, float alpha, bool firstTime)
             {
                 if (alpha <= 0f || frames.Length == 0) return;
                 int index = (int)Math.Clamp(frame, 0, frames.Length - 1);
                 float part = (float)Math.Clamp(frame - index, 0, 1);
-                Command[]? following = part > 0f && index + 1 < frames.Length ? frames[index + 1] : null;
-                foreach (Command now in frames[index])
+                Command[]? following = part > 0f && index + 1 < frames.Length ? At(index + 1) : null;
+                foreach (Command now in At(index))
                 {
                     Command command = following != null && now.Next >= 0 ? Between(now, following[now.Next], part) : now;
+                    if (command.Color.A == 0) continue;
                     Rectangle destination = command.Destination;
                     destination.X += x;
                     destination.Y += y;
                     Color color = alpha >= 1f ? command.Color : Raylib.ColorAlpha(command.Color, command.Color.A / 255f * alpha);
                     Raylib.DrawTexturePro(command.Texture, command.Source, destination, command.Origin, command.Rotation, color);
                 }
+
+                Command[] At(int i) => firstTime && i >= loopStart && i - loopStart < arrival.Length ? arrival[i - loopStart] : frames[i];
             }
 
             // 2つのコマの間（t = 0〜1）
@@ -489,7 +527,8 @@ namespace TakeTaikoSimulator.Graphics
             }
 
             // alpha … 全体の濃さ(0〜1)。背景を切り替えるときにだんだん出す用
-            public void Draw(double seconds, float y, float alpha) => DrawFrame(FrameAt(seconds), 0f, y, alpha);
+            public void Draw(double seconds, float y, float alpha) =>
+                DrawFrame(FrameAt(seconds), 0f, y, alpha, seconds * fps < frames.Length);
 
             // 秒 → コマ番号（小数つき）。最後まで行ったら loopStart からくり返す
             private double FrameAt(double seconds)
@@ -539,12 +578,14 @@ namespace TakeTaikoSimulator.Graphics
                 objects.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : a.Id.CompareTo(b.Id));
                 // 部品ごとに、出ているコマだけを見る（objects の順に足すので、重なる順は変わらない）
                 List<Command>?[] building = new List<Command>?[length];
+                Dictionary<(int Frame, int Layer, uint Texture), int> starts = new(), finishes = new();   // 部品の始まりと終わり → そのコマの中の番号
                 TimelineObject[] groups = objects.Where(item => item.IsGroup).ToArray();
                 foreach (TimelineObject item in objects)
                 {
                     if (item.Texture is not Texture2D texture) continue;
                     int lastFrame = -2, lastIndex = 0;   // この部品を最後に足したコマと、その中の何番目か
                     ulong lastGroups = 0;
+                    bool fades = !item.Transparency.IsSteady;
                     for (int frame = item.First; frame <= item.Last; frame++)
                     {
                         Matrix3x2 transform = item.Transform(frame);
@@ -561,7 +602,7 @@ namespace TakeTaikoSimulator.Graphics
                             }
                         }
                         float opacity = Math.Clamp(1f - item.Transparency.At(item.Progress(frame)) / 100f, 0f, 1f);
-                        if (opacity <= 0) continue;
+                        if (opacity <= 0 && !fades) continue;   // だんだん出る・消える絵は、透明なコマも残す（次のコマとの間を作るため）
                         Vector2 center = Vector2.Transform(Vector2.Zero, transform) + new Vector2(width / 2, height / 2);
                         float scaleX = new Vector2(transform.M11, transform.M12).Length();
                         float scaleY = new Vector2(transform.M21, transform.M22).Length();
@@ -576,14 +617,32 @@ namespace TakeTaikoSimulator.Graphics
                         List<Command> commands = building[frame] ??= new();
                         if (lastFrame == frame - 1 && lastGroups == usedGroups)
                             building[lastFrame]![lastIndex] = building[lastFrame]![lastIndex] with { Next = commands.Count };
+                        if (frame == item.First) starts[(frame, item.Layer, texture.Id)] = commands.Count;
+                        if (frame == item.Last) finishes[(frame, item.Layer, texture.Id)] = commands.Count;
                         (lastFrame, lastIndex, lastGroups) = (frame, commands.Count, usedGroups);
                         commands.Add(new Command(texture, source, new Rectangle(center.X, center.Y, w, h),
                             origin, angle, Raylib.ColorAlpha(Color.White, opacity)));
                     }
                 }
+                // 12/29 たけらい「クリアに変わったとき背景がちかちかする」：素材の1つの動きは、いくつもの部品に分かれている。
+                //   前は部品のつなぎ目だけ間を作っていなくて、そこで1コマ分止まってから飛んでいた（登場の0.5秒で8回）。
+                //   同じ層・同じ絵が続いていて、場所が近ければ、つなぎ目もなめらかにする
+                foreach (var ((frame, layer, picture), next) in starts)
+                {
+                    if (!finishes.TryGetValue((frame - 1, layer, picture), out int index)) continue;
+                    Command a = building[frame - 1]![index], b = building[frame]![next];
+                    if (a.Next < 0 && Near(a, b)) building[frame - 1]![index] = a with { Next = next };
+                }
                 Command[][] frames = building.Select(commands => commands?.ToArray() ?? Array.Empty<Command>()).ToArray();
                 return new Aup2Clip(frames, fps, loopStart);
             }
+
+            // つなぎ目として間を作ってよいか。遠くへ飛ぶ・形が大きく変わるのは、素材がわざと切りかえている所
+            private static bool Near(in Command a, in Command b) =>
+                Vector2.Distance(new(a.Destination.X, a.Destination.Y), new(b.Destination.X, b.Destination.Y)) <= 64f
+                && Math.Abs(MathF.IEEERemainder(b.Rotation - a.Rotation, 360f)) <= 30f
+                && Math.Abs(a.Destination.Width - b.Destination.Width) <= a.Destination.Width * 0.3f
+                && Math.Abs(a.Destination.Height - b.Destination.Height) <= a.Destination.Height * 0.3f;
 
             private readonly record struct Command(Texture2D Texture, Rectangle Source, Rectangle Destination,
                 Vector2 Origin, float Rotation, Color Color, int Next = -1);   // Next … 次のコマの、同じ部品の番号（-1 = 続いていない）
@@ -697,6 +756,7 @@ namespace TakeTaikoSimulator.Graphics
                 private readonly float from, to, x1, y1, x2, y2;
                 private readonly bool ease;
                 public bool IsZero => from == 0 && to == 0;
+                public bool IsSteady => from == to;
                 public Curve(float value) { from = to = value; x1 = y1 = 0; x2 = y2 = 1; ease = false; }
                 public Curve(string value)
                 {

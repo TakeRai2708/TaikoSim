@@ -138,6 +138,7 @@ namespace TakeTaikoSimulator.Scenes
         private Action? flipOpen;          // FlipSwitch で開くジャンル
         private bool flipOpened;
         private bool flipFromBack;         // 「とじる」でめくっている(細い線から広がるときは、戻り先のジャンルの色の板にする)
+        private SongEntry? uraSong;                    // uraClock を数えている曲
         private float uraClock;                        // 板が開いてからの時間(おにと裏おにの札を入れ替えるのに使う)
         private Color backColor = new Color(30, 40, 70, 255);
 
@@ -744,7 +745,11 @@ namespace TakeTaikoSimulator.Scenes
 
             list.Update(dt, CurrentPos);
             UpdateTnBackground(dt);
-            uraClock = list.Expand > 0f ? uraClock + dt : 0f;
+            // 12/29 たけらい「裏譜面あるときは絶対表から」：出している曲が変わったら、おにから始める
+            //   （ランダム選曲は板が開いたまま曲が変わるので、時計が進み続けて、裏から出ることがあった）
+            SongEntry? showing = (roll != null ? roll.Shown : CurrentItem)?.Song;
+            uraClock = list.Expand > 0f && roll == null && showing == uraSong ? uraClock + dt : 0f;   // ランダムの間は、おにのまま
+            uraSong = showing;
             if (diffOpen) diffTime += dt;
             UpdateUraTransition(dt);
 
@@ -2246,11 +2251,11 @@ namespace TakeTaikoSimulator.Scenes
             foreach (var (type, level) in courses)
             {
                 Rectangle chip = new Rectangle(x, area.Y, chipWidth, area.Height);
-                DrawChip(type, level, chip, alpha);
+                DrawChip(type, level, chip, alpha, song.Branches.Contains(type));
                 if (alternate && type == CourseType.Oni)
                 {
-                    float ura = UraBlend(uraClock);
-                    if (ura > 0f) DrawChip(CourseType.Edit, uraLevel, chip, alpha * ura); // おにの上に、だんだん重ねる
+                    float ura = song == uraSong ? UraBlend(uraClock) : 0f;
+                    if (ura > 0f) DrawChip(CourseType.Edit, uraLevel, chip, alpha * ura, song.Branches.Contains(CourseType.Edit)); // おにの上に、だんだん重ねる
                 }
                 x += chipWidth + gap;
             }
@@ -2270,7 +2275,47 @@ namespace TakeTaikoSimulator.Scenes
 
         // 難易度の札を1つ(スキンの Difficulty_Panel.png があればそれ。数字はプログラムが書く)
         //   オンラインのルームの画面でも使う（Online/RoomView.cs。12/22）
-        internal static void DrawChip(CourseType type, int level, Rectangle chip, float alpha)
+        internal static void DrawChip(CourseType type, int level, Rectangle chip, float alpha, bool branch = false)
+        {
+            DrawChipBody(type, level, chip, alpha);
+            // 12/29 本家の画面：左上に譜面分岐のマーク
+            if (branch) DrawBranchIcon(chip.X + 19 * chip.Height / 86f, chip.Y + 20 * chip.Height / 86f, chip.Height / 86f, alpha);
+        }
+
+        // 譜面分岐のマーク（34×34。スキンの Branch_Icon.png。無ければ同じ形を描く）。x・y は真ん中
+        private static void DrawBranchIcon(float x, float y, float scale, float alpha)
+        {
+            if (SkinManager.GetTexture(Tn + "Branch_Icon.png") is Texture2D icon)
+            {
+                Raylib.DrawTextureEx(icon, new Vector2(x - icon.Width * scale / 2f, y - icon.Height * scale / 2f), 0f, scale, MenuSkin.White(alpha));
+                return;
+            }
+            SmoothShapes.Circle(new Vector2(x, y), 17 * scale, Fade(Color.White, alpha));
+            SmoothShapes.Circle(new Vector2(x, y), 14.5f * scale, Fade(new Color(255, 208, 20, 255), alpha));
+            Color ink = Fade(Color.Black, alpha);
+            Vector2 At(float px, float py) => new(x + px * scale, y + py * scale);
+            SmoothShapes.Line(At(-11, 0), At(-4, 0), 3 * scale, ink);
+            foreach (int side in new[] { -1, 1 })
+            {
+                SmoothShapes.Line(At(-5, 0), At(0, 5 * side), 3 * scale, ink);
+                SmoothShapes.Line(At(-0.5f, 5 * side), At(6, 5 * side), 3 * scale, ink);
+                Vector2 top = At(4, 5 * side - 5), tip = At(11, 5 * side), bottom = At(4, 5 * side + 5);
+                SmoothShapes.Triangle(top, bottom, tip, ink);
+            }
+        }
+
+        // 難易度のカード(196×354)の下の「マーク＋譜面分岐」
+        private void DrawCardBranch(CourseType type, Rectangle box, float alpha)
+        {
+            if (diffSong?.Branches.Contains(type) != true) return;
+            float k = box.Width / 196f, ky = box.Height / 354f;
+            DrawBranchIcon(box.X + 32 * k, box.Y + 321 * ky, k, alpha);
+            if (SkinManager.GetTexture(Tn + "Difficulty_Select/Branch_Text.png") is Texture2D text)
+                Raylib.DrawTextureEx(text, new Vector2(box.X + 52 * k, box.Y + 307 * ky), 0f, k, MenuSkin.White(alpha));
+            else Outlined("譜面分岐", new Rectangle(box.X + 52 * k, box.Y + 307 * ky, 100 * k, 28 * k), 20 * k, Fade(Color.White, alpha), Fade(InkColor, alpha));
+        }
+
+        private static void DrawChipBody(CourseType type, int level, Rectangle chip, float alpha)
         {
             Color color = CourseColor(type);
             Color ink = Fade(Raylib.ColorBrightness(color, -0.7f), alpha);
@@ -2279,13 +2324,12 @@ namespace TakeTaikoSimulator.Scenes
             if (MenuSkin.Part(Tn + "Difficulty_Panel.png", new Rectangle(3 + 182 * (int)type, 2, 176, 86), chip, MenuSkin.White(alpha)))
             {
                 float k = chip.Height / 86f;
-                // 2けた(★10 など)は、そのままだと ★ と札の右はしにはみ出すので、少し小さく・つめて ★ の右の箱に収める
+                // 2けた(★10 など)は、そのままだと ★ と札の右はしにはみ出すので、横だけ細く・つめて ★ の右の箱に収める
                 //   11/26 たけらい「シンプルスキンとa-styleの難易度の数字の座標ずれてる」(★ の右は 133、箱の右は 166)
                 string digits = level.ToString();
                 bool two = digits.Length >= 2;
-                float nk = two ? k * ChipTwoDigitScale : k;
                 float nx = two ? ChipTwoDigitX : ChipNumberX;
-                if (!MenuSkin.Digits(Tn + "Difficulty_Level_Number.png", digits, chip.X + nx * k, chip.Y + ChipNumberY * k, two ? ChipTwoDigitAdvance : ChipNumberAdvance, nk, MenuSkin.White(alpha)))
+                if (!MenuSkin.Digits(Tn + "Difficulty_Level_Number.png", digits, chip.X + nx * k, chip.Y + ChipNumberY * k, two ? ChipTwoDigitAdvance : ChipNumberAdvance, k, MenuSkin.White(alpha), two ? ChipTwoDigitNarrow : 1f))
                     Outlined(level.ToString(), new Rectangle(chip.X + 128, chip.Y + 20, 44, 46), 36, Fade(Color.White, alpha), Fade(InkColor, alpha));
                 return;
             }
@@ -2545,6 +2589,7 @@ namespace TakeTaikoSimulator.Scenes
             Color color = CourseColor(type);
             Color ink = Fade(Raylib.ColorBrightness(color, -0.7f), alpha);
             int level = LevelOf(type);
+            DrawCardBranch(type, box, alpha);
             Rectangle body = new Rectangle(box.X + 5, box.Y + 5, box.Width - 10, box.Height - 10);
             StarLevel(level, new Rectangle(body.X, box.Y + 240 * scale, body.Width, 44 * scale), 36 * scale, 10f * scale, Fade(Color.White, alpha), ink);
 
@@ -2567,13 +2612,15 @@ namespace TakeTaikoSimulator.Scenes
         //   11/11：録画(2026-11-11 23-44-20.mp4 の 10秒)に A-Style の札と数字を 0.5px ずつずらして重ねて、いちばん合う所にした
         //   (前は 146, 43。右へ 1.5px・下へ 0.5px ずれていた)
         private const float ChipNumberX = 147.5f, ChipNumberY = 43.5f, ChipNumberAdvance = 24;
-        // 2けたのとき：大きさ 0.8 倍・字の間 19(0.8 倍する前)・2文字のまんなか 150。推測なんだけど、TaikøNauts も ★ に重ならないように収めている
-        private const float ChipTwoDigitScale = 0.8f, ChipTwoDigitAdvance = 19f, ChipTwoDigitX = 150f;
+        // 2けたのとき：高さはそのままで横だけ 0.7 倍・字の間 14・2文字のまんなか 147
+        //   12/29 たけらいが見つけた本家の画面（★10）に A-Style の札と数字を重ねて、いちばん合う所にした（前は推測で、高さも 0.8 倍に縮めていた）
+        private const float ChipTwoDigitNarrow = 0.7f, ChipTwoDigitAdvance = 14f, ChipTwoDigitX = 147f;
         // 難易度のカード(196×354)：★の右に数字、下の点々の列に★
         //   ★は 64〜91・250〜277(真ん中 77.5,263.5)、点々は 30,45,…,165 の10個・高さ 293(画像を測った)
         //   11/11：録画(同じ動画の 80秒)にカード・数字・★を 0.5px ずつずらして重ねて、いちばん合う所にした
         //   (前は 数字 108, 264・★ 30, 293。数字は右へ 3.5px・上へ 1px、★は右へ 1px・上へ 1px ずれていた)
-        private const float CardNumberX = 111.5f, CardNumberY = 263, CardNumberAdvance = 19;
+        //   12/29：たけらいが見つけた本家の画面（★5・7・8・10）に重ねて測り直した。1けたは右へ 3px・下へ 1px、2けたは字の間を 19 → 16
+        private const float CardNumberX = 114.5f, CardTwoDigitX = 113f, CardNumberY = 264, CardNumberAdvance = 16;
         private const float CardDotX = 31, CardDotStep = 15, CardDotY = 292;
         // 無い難易度のカード：絵も数字も半分の明るさ。数字は「0」(同じ録画。前は少し青い灰色で「なし」と書いていた)
         private static readonly Color MissingCardTint = new Color(128, 128, 128, 255);
@@ -2584,8 +2631,9 @@ namespace TakeTaikoSimulator.Scenes
             // 横と縦で別々に倍率を出す(ふつうは原寸なので両方 1。板が広がる途中だけ小さくなる)
             float k = box.Width / 196f, ky = box.Height / 354f;
             string level = LevelOf(type).ToString();
+            DrawCardBranch(type, box, alpha);
             Color ink = Fade(Raylib.ColorBrightness(CourseColor(type), -0.7f), alpha);
-            if (!MenuSkin.Digits(Tn + "Difficulty_Select/Difficulty_Level_Number.png", level, box.X + CardNumberX * k, box.Y + CardNumberY * ky, CardNumberAdvance, k, MenuSkin.White(alpha)))
+            if (!MenuSkin.Digits(Tn + "Difficulty_Select/Difficulty_Level_Number.png", level, box.X + (level.Length >= 2 ? CardTwoDigitX : CardNumberX) * k, box.Y + CardNumberY * ky, CardNumberAdvance, k, MenuSkin.White(alpha)))
                 Outlined(level, new Rectangle(box.X + (CardNumberX - 18) * k, box.Y + (CardNumberY - 20) * ky, 36 * k, 40 * k), 32 * k, Fade(Color.White, alpha), ink);
 
             int stars = StarsOf(type);

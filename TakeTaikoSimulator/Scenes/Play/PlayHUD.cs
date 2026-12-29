@@ -148,15 +148,16 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // ===== 「ベストスコア更新」の札（11/13 たけらい） =====
-        //   2026-11-13_09-41-48.mp4（15.333秒に前の自己ベストをこえた）を1コマずつ測った。絵は MiniTaiko/ScoreRecord_Panel.png
-        //   （320×90 が7段：0 札、1 字、2 黄色い光、3〜6 白い光が左から右へ）。左上 (0,335)。
-        //     0〜0.083秒   札が横に 1.12倍から縮みながら出てくる
-        //     0.03〜0.25   黄色い光が重なって消えていく
-        //     0.08〜0.15   字が出てくる
-        //     0.25〜0.35   白い光が左から右へ（4コマ）
-        //     5.32秒       0.07秒で消える（そのあと難易度の印に戻る）
+        //   絵は MiniTaiko/ScoreRecord_Panel.png（320×90 が7段：0 札、1 字、2 黄色い光、3〜6 白い光が左から右へ）。左上 (-4,335)。
+        //   12/29 たけらいの本家の録画（2026-12-29 05-14-35.mkv）を1コマずつ測り直した。スコアがこえたコマを 0 秒として：
+        //     0〜0.12秒    札が出てくる（濃さ）
+        //     0〜0.13〜0.22 横幅が 1.14 倍 → 縮みすぎて 0.94 倍 → ちょうど
+        //     0.13〜0.47   黄色い光（0.28秒まで強くなって、0.33秒から消えていく）
+        //     0.13〜0.48   字がだんだん濃くなる
+        //     0.23〜0.45   白い光が左から右へ（4コマ）
+        //     5.42秒       0.05秒で消える
         private const string ScoreRecordPanel = Dir + "MiniTaiko/ScoreRecord_Panel.png";
-        private const float BestX = 0f, BestY = 335f, BestShowSeconds = 5.32f;
+        private const float BestX = -4f, BestY = 335f, BestShowSeconds = 5.42f, BestHideSeconds = 0.05f;
         private long bestScore = -1;
         private float bestAge = -1f;
 
@@ -165,10 +166,12 @@ namespace TakeTaikoSimulator.Scenes
 
         private void DrawBestUpdate()
         {
-            if (bestAge < 0f || bestAge > BestShowSeconds + 0.07f) return;
+            if (bestAge < 0f || bestAge > BestShowSeconds + BestHideSeconds) return;
             float t = bestAge;
-            float alpha = Math.Clamp(t / 0.083f, 0f, 1f) * Math.Clamp((BestShowSeconds + 0.07f - t) / 0.07f, 0f, 1f);
-            float stretch = 1f + 0.12f * (1f - EaseOut(Math.Clamp(t / 0.083f, 0f, 1f)));
+            float alpha = Math.Clamp(t / 0.12f, 0f, 1f) * Math.Clamp((BestShowSeconds + BestHideSeconds - t) / BestHideSeconds, 0f, 1f);
+            float stretch = t < 0.133f ? 1.14f - 0.20f * (t / 0.133f) : 1f - 0.06f * (1f - EaseOut(Math.Clamp((t - 0.133f) / 0.087f, 0f, 1f)));
+            float glow = Math.Clamp((t - 0.13f) / 0.15f, 0f, 1f) * (1f - Math.Clamp((t - 0.33f) / 0.14f, 0f, 1f));
+            float letters = t < 0.13f ? 0f : 0.3f + 0.7f * Math.Clamp((t - 0.13f) / 0.35f, 0f, 1f);
             if (SkinManager.GetTexture(ScoreRecordPanel) is Texture2D tex)
             {
                 const float w = 320f, h = 90f;
@@ -178,16 +181,149 @@ namespace TakeTaikoSimulator.Scenes
                     if (a > 0f) Raylib.DrawTexturePro(tex, new Rectangle(0, r * h, w, h), dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, a));
                 }
                 Row(0, alpha);
-                Row(2, alpha * (t < 0.03f ? t / 0.03f : 1f - Math.Clamp((t - 0.03f) / 0.22f, 0f, 1f)));
-                Row(1, alpha * Math.Clamp((t - 0.08f) / 0.07f, 0f, 1f));
-                if (t >= 0.25f && t < 0.35f) Row(3 + Math.Min(3, (int)((t - 0.25f) / 0.025f)), alpha);
+                if (t >= 0.23f && t < 0.45f) Row(3 + Math.Min(3, (int)((t - 0.23f) / 0.055f)), alpha);   // 字の後ろを通る
+                // 光は塗らずに足す。札の外へはみ出す黄色いもやも、この光の絵に入っている。
+                // ほとんどを字の後ろで光らせて、字の上には少しだけ（全部を上にかけると、字が白く飛んで読めない）
+                void Glow(float share)
+                {
+                    if (glow <= 0f) return;
+                    Raylib.BeginBlendMode(BlendMode.Additive);
+                    Row(2, alpha * glow * share);
+                    Raylib.EndBlendMode();
+                }
+                Glow(0.85f);
+                Row(1, alpha * letters);
+                Glow(0.15f);
                 return;
             }
             // 絵が無いスキン：金色の札に字
-            Rectangle plate = new(BestX + 16f, BestY + 14f, 288f * stretch, 60f);
+            Rectangle plate = new(BestX + 160f - 144f * stretch, BestY + 14f, 288f * stretch, 60f);
             SmoothShapes.Rounded(plate, 1f, 12, Raylib.ColorAlpha(Color.White, alpha));
             SmoothShapes.Rounded(new Rectangle(plate.X + 3, plate.Y + 3, plate.Width - 6, plate.Height - 6), 1f, 12, Raylib.ColorAlpha(new Color(236, 190, 30, 255), alpha));
-            UI.MenuDraw.Outlined("ベストスコア更新", plate, 30f, Raylib.ColorAlpha(Color.White, alpha * Math.Clamp((t - 0.08f) / 0.07f, 0f, 1f)), Raylib.ColorAlpha(Color.Black, alpha));
+            UI.MenuDraw.Outlined("ベストスコア更新", plate, 30f, Raylib.ColorAlpha(Color.White, alpha * letters), Raylib.ColorAlpha(Color.Black, alpha * letters));
+            if (glow <= 0f) return;
+            Raylib.BeginBlendMode(BlendMode.Additive);
+            SmoothShapes.Rounded(plate, 1f, 12, Raylib.ColorAlpha(new Color(255, 170, 0, 255), alpha * glow * 0.35f));
+            Raylib.EndBlendMode();
+        }
+
+        // ===== 自己ベストをこえたあとの、スコアの数字の黄色いもやと小さい光（12/29 たけらい） =====
+        //   札が消えたあとも、曲の終わりまでずっと出ている。絵は MiniTaiko/ScoreRecord_Effect.png（上がもや、下が小さい光）。
+        //   本家の録画を1コマずつ測った。こえたコマを 0 秒として：
+        //   もやと小さい光は数字の手前にもかかる（0 の穴や黒い縁が黄土色になる。白い字は白いまま）。数字のすきまの強い光は後ろ。
+        //     0〜0.03     数字のまわりが強く光って、少しふくらむ
+        //     0.01〜0.10   もやが数字のそばから左右へ伸びながら明るくなる（0.10 がいちばん明るい）
+        //     0.15〜0.18   落ち着いた明るさになって、そのまま続く
+        //     0.125〜      小さい光が、0.5秒ごとに同じ順番でまたたく（1つは 0.1 秒：大きくなって小さくなる）
+        //   小さい光の場所と順番は、A-Style の ScoreRecord_StarEffect.aup2 のとおり（録画の場所とも同じだった）
+        private const string ScoreRecordEffect = Dir + "MiniTaiko/ScoreRecord_Effect.png";
+        private const float BestGlowX = 163.5f, BestGlowY = 311f;
+        private const float BestSparkStart = 0.125f, BestSparkPeriod = 0.5f, BestSparkSeconds = 0.1f;
+        private static readonly float[] BestHazeLengths = { 1.16f, 0.90f };
+        private static readonly Color BestGlowColor = new(173, 127, 0, 255);
+        // まんなかからのずれと、光り始める時間（60分の1秒）
+        private static readonly (float X, float Y, int[] Starts)[] BestSparks =
+        {
+            (111.5f, -11f, new[] { 0, 6 }), (111.5f, 9f, new[] { 12, 18 }), (-96.5f, 11.5f, new[] { 4, 10 }),
+            (17.5f, -12f, new[] { 0, 6, 17, 23 }), (-41f, 10f, new[] { 3, 9 }), (75f, 9f, new[] { 3, 9 }),
+            (-6f, 5f, new[] { 8, 14 }), (-60.5f, -2f, new[] { 12, 18 }), (41f, 8f, new[] { 15, 21 }),
+        };
+
+        private static Color BestTint(Color tint) => new((byte)(BestGlowColor.R * tint.R / 255), (byte)(BestGlowColor.G * tint.G / 255), (byte)0, (byte)255);
+
+        private void DrawBestScoreGlow(bool front)
+        {
+            if (bestAge < 0f) return;
+            float t = bestAge;
+            Texture2D? art = SkinManager.GetTexture(ScoreRecordEffect);
+            float appear = Math.Clamp((t - 0.012f) / 0.083f, 0f, 1f);
+            float flash = appear * (1f - Math.Clamp((t - 0.15f) / 0.03f, 0f, 1f));
+            float spread = 0.58f + 0.42f * Math.Clamp(t / 0.1f, 0f, 1f);   // 数字のそばから外へ、同じ速さで伸びる
+            // 数字のまわりは、こえた瞬間がいちばん強くて、もやが広がると弱くなる
+            float near = 0.95f + 0.05f * Math.Clamp((t - 0.01f) / 0.023f, 0f, 1f);
+            Raylib.BeginBlendMode(BlendMode.Additive);
+            if (front)
+            {
+                DrawBestHaze(art, spread, appear * (0.30f + 0.21f * flash), Color.White);
+                DrawBestDigitGlow(art, t, near * (0.42f - 0.20f * appear), Color.White);
+                DrawBestSparks(art, t);
+            }
+            else
+            {
+                // 赤い板の上では、本家は赤より緑のほうが強く足されて、だいだい色に寄る
+                DrawBestHaze(art, spread, appear * (0.25f + 0.29f * flash), new Color(50, 255, 0, 255));
+                // 数字のすきまと左右のはしの強い光（もやと同じ高さの帯の中だけ）
+                DrawBestDigitGlow(art, t, near * (0.78f - 0.40f * appear), new Color(190, 255, 0, 255));
+            }
+            Raylib.EndBlendMode();
+        }
+
+        private void DrawBestDigitGlow(Texture2D? art, float t, float alpha, Color tint)
+        {
+            float scale = Math.Min(1f, 7f / scoreText.Length), step = ScoreDigitStep * scale;
+            // 小さく始まって、2コマ目でぐっとふくらんで、もやが広がると少し戻る
+            float width = 43f + 18f * Math.Clamp((t - 0.01f) / 0.023f, 0f, 1f) - 5f * Math.Clamp((t - 0.05f) / 0.05f, 0f, 1f);
+            for (int i = 0; i < scoreText.Length; i++)
+                DrawBestSpot(art, 272f - 19.5f * scale - (scoreText.Length - 1 - i) * step, BestGlowY + 2f, width * scale, 40f, alpha, tint);
+        }
+
+        private static void DrawBestSparks(Texture2D? art, float t)
+        {
+            if (t < BestSparkStart) return;
+            float now = (t - BestSparkStart) % BestSparkPeriod;
+            foreach ((float x, float y, int[] starts) in BestSparks)
+                foreach (int start in starts)
+                {
+                    float p = (now - start / 60f) / BestSparkSeconds;
+                    if (p is <= 0f or >= 1f) continue;
+                    float size = 1f - Math.Abs(p * 2f - 1f);
+                    DrawBestSpot(art, BestGlowX + x, BestGlowY + y, 28f * size, 28f * size, 1f, Color.White);
+                    SmoothShapes.Circle(new Vector2(BestGlowX + x, BestGlowY + y), 6f * size, new Color(90, 100, 60, 255));   // まんなかは明るい
+                }
+        }
+
+        private static void DrawBestHaze(Texture2D? art, float spread, float alpha, Color tint)
+        {
+            if (alpha <= 0f) return;
+            if (art is Texture2D texture)
+            {
+                // 上のもやの部分だけ（まんなかは絵の x 220・y 36）。長さを変えて2枚重ねて、左右をゆるやかに薄くする
+                float height = Math.Min(76, texture.Height);
+                foreach (float length in BestHazeLengths)
+                {
+                    float k = spread * length;
+                    Raylib.DrawTexturePro(texture, new Rectangle(0, 0, texture.Width, height),
+                        new Rectangle(BestGlowX - 220f * k, BestGlowY - 36f, texture.Width * k, height), Vector2.Zero, 0f, Raylib.ColorAlpha(tint, alpha * 0.5f));
+                }
+                return;
+            }
+            // 絵が無いスキン：だ円を重ねて、ふちをぼかす
+            Color color = BestTint(tint);
+            for (int i = 0; i < 16; i++)
+            {
+                float w = (344f - i * 13f) * spread, h = 42f - i * 1.2f;
+                SmoothShapes.Rounded(new Rectangle(BestGlowX - w / 2f, BestGlowY - h / 2f, w, h), 1f, 12, Raylib.ColorAlpha(color, alpha * 0.07f));
+            }
+        }
+
+        // 小さい丸い光（絵の下のほう。まんなかは x 219・y 109）
+        private static void DrawBestSpot(Texture2D? art, float x, float y, float width, float height, float alpha, Color tint)
+        {
+            if (alpha <= 0f || width <= 0f) return;
+            Rectangle area = new(x - width / 2f, y - height / 2f, width, height);
+            if (art is Texture2D texture && texture.Width >= 240 && texture.Height >= 130)
+            {
+                Raylib.DrawTexturePro(texture, new Rectangle(198, 88, 42, 42), area, Vector2.Zero, 0f, Raylib.ColorAlpha(tint, alpha));
+                return;
+            }
+            Color color = BestTint(tint);
+            int layers = width > 40f ? 10 : 5;   // 数字のまわりは大きいので、段差が見えないように細かく重ねる
+            for (int i = 0; i < layers; i++)
+            {
+                float inset = 0.06f + i * 0.26f / layers;
+                SmoothShapes.Rounded(new Rectangle(area.X + width * inset, area.Y + height * inset, width * (1f - inset * 2f), height * (1f - inset * 2f)),
+                    1f, 12, Raylib.ColorAlpha(color, alpha / layers));
+            }
         }
 
         private static float EaseOut(float x) => 1f - (1f - x) * (1f - x);
@@ -238,7 +374,9 @@ namespace TakeTaikoSimulator.Scenes
             //   11/7 たけらい「スコアのバックグラウンドがない」：段位用の絵には板が入っていなかった（本家の六段の動画には (0,284)〜(303,339) にある）
             if (dan) SkinManager.Draw(DanScoreBackground, 0, 276);
             SkinManager.Draw(ScoreBackground, 0, 276);
+            if (!dan) DrawBestScoreGlow(front: false);
             DrawScoreNumber();
+            if (!dan) DrawBestScoreGlow(front: true);
             DrawScoreAdditions();
 
             if (dan) DrawDanSymbol();

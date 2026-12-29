@@ -284,7 +284,7 @@ internal sealed partial class RoomPanel
         float left = area.X + 40, right = area.X + area.Width - 40;
         if (course >= 0 && boxSong != null)
         {
-            SongSelectScene.DrawChip((CourseType)course, LevelOf(course), new(left, middle - 43, 176, 86), 1f);
+            SongSelectScene.DrawChip((CourseType)course, LevelOf(course), new(left, middle - 43, 176, 86), 1f, boxSong.Branches.Contains((CourseType)course));
             left += 176 + 24;
         }
         // 曲名は、字の見えている部分を板のど真ん中に（フォントの余白で上下にずれないように）
@@ -301,7 +301,7 @@ internal sealed partial class RoomPanel
         float x = centerX - (courses.Length * 182 - 6) / 2f;
         foreach (var (type, level) in courses)
         {
-            SongSelectScene.DrawChip(type, level, new(x, y, 176, 86), 1f);
+            SongSelectScene.DrawChip(type, level, new(x, y, 176, 86), 1f, boxSong.Branches.Contains(type));
             x += 182;
         }
     }
@@ -747,7 +747,7 @@ internal sealed partial class RoomPanel
             return;
         }
         if (DanOffer) { }   // 段位は難易度を選ばない
-        else if (boxSong != null) SongSelectScene.DrawChip((CourseType)course, LevelOf(course), new(area.X + 330, area.Y + 7, 139, 68), 1f);
+        else if (boxSong != null) SongSelectScene.DrawChip((CourseType)course, LevelOf(course), new(area.X + 330, area.Y + 7, 139, 68), 1f, boxSong.Branches.Contains((CourseType)course));
         else Gui.DrawCentered(Chart.GetCourseName((CourseType)course), new(area.X + 330, area.Y, 139, area.Height), 24, SongSelectScene.CourseColor((CourseType)course));
         if (removable) return;
         Gui.DrawCentered(ok ? "準備OK！" : "準備中…", new(area.X + 484, stateY, 194, stateHeight), 28, ok ? UiTheme.P.Success : Gui.SubTextColor);
