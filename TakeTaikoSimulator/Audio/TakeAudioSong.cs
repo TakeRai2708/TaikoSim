@@ -44,6 +44,7 @@ namespace TakeTaikoSimulator.Audio
         // 続きから鳴らすとき、今の位置よりどれだけ先から読み始めるか(ms)。読み込みと出力の準備にかかる分
         private const double ResumeLeadMs = 200;
         private const int ResumeIntervalMs = 300;
+        private const int AlignWaitMs = 300;
         private bool disposed;
 
         public double LengthMs { get; }
@@ -243,7 +244,10 @@ namespace TakeTaikoSimulator.Audio
                         if (attachStarted == 0) attachStarted = Environment.TickCount64;
                         if (TakeAudioOutput.Engine is { } engine)
                         {
-                            stream.StartOutputFrame = AlignedFrame(engine);
+                            long frame = AlignedFrame(engine);
+                            // 出口を作り直した直後は、再生位置がまだ 0 で、譜面と合わせられない。分かるまで少し待つ
+                            if (frame < 0 && alignSongMs != null && Environment.TickCount64 - attachStarted < AlignWaitMs) { Thread.Sleep(2); continue; }
+                            stream.StartOutputFrame = frame;
                             attachedTo = engine;
                             attached = stream.SampleRate == TakeAudioOutput.SampleRate && engine.TryStartSong(stream);
                         }

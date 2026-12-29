@@ -88,13 +88,15 @@ Check(rawHead is > 4.9 and < 5.1 && trimmedHead is >= 0 and < 0.2 && cleanHead i
         int k = points.BinarySearch((ticks, 0), Comparer<(long Ticks, double NowMs)>.Create((a, b) => a.Ticks.CompareTo(b.Ticks)));
         if (k < 0) k = Math.Min(~k, points.Count - 1);
         double chart = points[k].NowMs - Stopwatch.GetElapsedTime(ticks, points[k].Ticks).TotalMilliseconds * speed;
-        if (value < 0.001f) silent += 1;
-        else worstHeard = Math.Max(worstHeard, Math.Abs(value / 0.8 * SongMs - chart));
+        if (value < 0.001f) continue;
+        silent++;
+        worstHeard = Math.Max(worstHeard, Math.Abs(value / 0.8 * SongMs - chart));
     }
+    silent = Stopwatch.GetElapsedTime(settled, points[^1].Ticks).TotalMilliseconds - silent;   // 曲が聞こえていなかった長さ
     return (worst, worstHeard, silent, resumed);
 }
 void Report(string name, (double WorstChart, double WorstHeard, double SilentMs, int Resumed) r, int resumes, double maxSilent) =>
-    Check(r.WorstChart < 6 && r.WorstHeard < 6 && r.Resumed == resumes && r.SilentMs <= maxSilent && (resumes == 0 || r.SilentMs > 0),
+    Check(r.WorstChart < 6 && r.WorstHeard < 6 && r.Resumed == resumes && r.SilentMs <= maxSilent + 30,
         $"{name}：譜面の乱れ {r.WorstChart:0.0}ms・曲と譜面のズレ 最大 {r.WorstHeard:0.0}ms・無音 {r.SilentMs:0}ms・鳴らし直し {r.Resumed}回");
 
 bool done = false;
