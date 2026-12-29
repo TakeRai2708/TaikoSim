@@ -127,7 +127,7 @@ namespace TakeTaikoSimulator.Audio
             cancel = SoundEffect.Load(Path.Combine(skin, CancelFile), out _);
             random = SoundEffect.Load(Path.Combine(skin, RandomFile), out _);
             // スキンの音 → 本体に入っている、そのスキン用の音。スキンに Random.ogg（1曲ごとの音）を置いた人には、本体の音は使わない
-            string bundled = Path.Combine(BundledFolder, SkinManager.CurrentName);
+            string bundled = Path.Combine(BundledFolder, SkinManager.StyleName);
             SoundEffect? LoadRandom(string file) => SoundEffect.Load(Path.Combine(skin, file), out _, 1)
                 ?? (random == null ? SoundEffect.Load(Path.Combine(bundled, file), out _, 1) : null);
             randomRoll = LoadRandom(RandomRollFile);
