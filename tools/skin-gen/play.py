@@ -167,9 +167,6 @@ def mini_taiko():
     body = (HEAD[0], HEAD[1], HEAD[2], 46)
     drum.fill(down(*body, 5), INK)
     drum.fill(down(*body), mix((255, 166, 62), (206, 92, 28), side ** 2.2))
-    for x in (-46, -17, 17, 46):                     # 木の目
-        bend = CX + x * (1 - 0.10 * np.clip((yy - 130) / 60, 0, 1) ** 2)
-        drum.fill(down(*body) & (np.abs(xx - bend) < 0.9), (196, 92, 30), 0.55)
     # 革の下がり(胴にかぶさる帯)と鋲
     band = down(*HEAD, 17)
     drum.fill(down(*HEAD, 21), INK)
