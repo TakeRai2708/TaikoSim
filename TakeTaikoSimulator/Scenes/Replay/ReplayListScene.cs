@@ -36,6 +36,8 @@ public sealed class ReplayListScene : Scene
     private HashSet<string> best = new();
     private int cursor;
     private float scrollTarget;
+    private ReplayData? optionsOf;   // options は、このリプレイの演奏オプション
+    private GameConfig? options;
     private float grab = -1;          // スクロールバーのつまみの、つかんだ所
     private bool confirming, confirmDelete;
     private bool leaving;
@@ -441,7 +443,9 @@ public sealed class ReplayListScene : Scene
         y += 112;
 
         FontManager.Draw("演奏オプション", x, y, 20, Gui.MutedTextColor);
-        FontManager.Draw(Fit(OptionText(data), width, 24), x, y + 28, 24, Gui.TextColor);
+        // 札はスキンの絵（演奏画面・リザルトと同じ）。12/30 たけらい「演奏オプションだけは素材使お」
+        if (optionsOf != data) (optionsOf, options) = (data, data.Options());
+        if (OptionBadges.DrawGrid(options!, x, y + 32, 1.5f, int.MaxValue) == 0) FontManager.Draw("なし", x, y + 32, 24, Gui.TextColor);
 
         float bottom = Detail.Y + Detail.Height - 36;
         if (Gui.PrimaryButton(new(x, bottom - 158, width, 78), "再生する", 32)) Play();
@@ -454,17 +458,6 @@ public sealed class ReplayListScene : Scene
         SmoothShapes.Rectangle(area, 12, Gui.BoxColor);
         FontManager.Draw(name, area.X + 18, area.Y + 12, 20, color);
         FontManager.Draw(value.ToString(), area.X + 18, area.Y + 42, 32, Gui.TextColor);
-    }
-
-    private static string OptionText(ReplayData data)
-    {
-        var parts = new List<string>();
-        if (data.PlaySpeed != 1) parts.Add($"演奏速度 {data.PlaySpeed:0.##}倍");
-        if (data.HiSpeed != 1) parts.Add($"はやさ {data.HiSpeed:0.0#}倍");
-        if (data.Doron) parts.Add("ドロン");
-        if (data.Abekobe) parts.Add("あべこべ");
-        if (data.Random != NoteRandom.Off) parts.Add(data.Random == NoteRandom.Kimagure ? "きまぐれ" : "でたらめ");
-        return parts.Count == 0 ? "なし" : string.Join("・", parts);
     }
 
     private static string DateText(DateTime time) => time.ToString(time.Year == DateTime.Now.Year ? "M月d日 H:mm" : "yyyy年M月d日 H:mm");
