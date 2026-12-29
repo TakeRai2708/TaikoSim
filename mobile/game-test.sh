@@ -81,6 +81,13 @@ sleep 4; shot 4-songs
 asked=$(notes | grep -c '文字入力の窓'); tap 2025 300; sleep 4; pressed Search; shot 4b-search
 [ "$(notes | grep -c '文字入力の窓')" -gt "$asked" ] || bad 'さがすで文字の窓が出ない'
 adb shell input text zz; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 4c-search   # 当てはまる曲が無いので、検索の板は開いたまま
+# 検索の板：ジャンルを開いて選んでも、文字の窓が勝手に出ない（太鼓も出ない）。「文字」では、前の字が出ている窓が開く
+asked=$(notes | grep -c '文字入力の窓'); tap 1468 418; sleep 2; shot 4c2-genre; tap 1468 581; sleep 4; shot 4c3-picked
+[ "$(notes | grep -c '文字入力の窓')" = "$asked" ] || bad 'ジャンルを選んだら文字の窓が勝手に出た'
+[ "$(scene)" = SongSelectScene ] || bad '検索の板から出てしまった'
+tap 2025 170; sleep 4; pressed Text; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q 'text="zz"' || bad '文字の窓に、前の字が出ていない'
+adb shell input text yy; sleep 1; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q 'text="yy"' || bad '打った字に入れかわらない'
+adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 4c4-replaced
 back; sleep 3; shot 4d-songs
 for _ in 1 2 3; do
   don; sleep 4; [ "$(scene)" = SongSelectScene ] || break
@@ -145,9 +152,9 @@ hold -105 100 2500; wait_scene SongSelectScene 20 || bad '特訓の「もどる�
 sleep 3; back; wait_scene ModeSelectScene 20 || bad '特訓からモード選択に戻れない'
 # リプレイ：太鼓が出ないので、下のボタンをさわって再生できる →「戻る」で一覧 → 削除の確認を「戻る」で閉じる
 sleep 3; ka_right; sleep 2; don; wait_scene ReplayListScene 20 || bad 'リプレイの一覧に入れない'
-sleep 4; shot 9e-replays; tap 1556 821; wait_scene PlayScene 30 || bad '「再生する」をさわっても始まらない'
+sleep 4; shot 9e-replays; tap 1507 882; wait_scene PlayScene 30 || bad '「再生する」をさわっても始まらない'
 sleep 6; tap 960 300; sleep 3; shot 9f-replay; back; wait_scene ReplayListScene 30 || bad 'リプレイの「戻る」で一覧に戻れない'
-sleep 4; tap 1691 907; sleep 3; shot 9g-delete; back; sleep 2; [ "$(scene)" = ReplayListScene ] || bad '削除をさわっていない'
+sleep 4; tap 1688 980; sleep 3; shot 9g-delete; back; sleep 2; [ "$(scene)" = ReplayListScene ] || bad '削除をさわっていない'
 back; wait_scene ModeSelectScene 20 || bad 'リプレイからモード選択に戻れない'
 sleep 3; ka_right; sleep 2; don; wait_scene DressingScene 20 || bad '着せ替えに入れない'
 sleep 4; shot 10-dressing; for n in 1 2 3; do tap 165 $((118 + 160 * n)); sleep 2; shot "10-dressing$n"; done

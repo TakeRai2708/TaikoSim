@@ -21,10 +21,15 @@ public sealed class ReplayListScene : Scene
 
     private static readonly string[] Tabs = { "すべて", "自己ベスト", "保護中" };
 
-    private const float HeaderHeight = 112, FooterTop = 1008, RowHeight = 112, RowStep = 124;
-    private static readonly Rectangle View = new(64, 144, 1152, 832);
-    private static readonly Rectangle Detail = new(1256, 144, 600, 832);
-    private static readonly Rectangle Dialog = new(560, 380, 800, 320);
+    // スマホは、字もボタンも約1.35倍にする（12/30 たけらいのスクショ：PC の大きさのままで、小さくて読みにくい・押しにくい）
+    private static bool Phone => MobileHost.Active;
+    private const float FooterTop = 1008;
+    private static float HeaderHeight => Phone ? 132 : 112;
+    private static float RowHeight => Phone ? 148 : 112;
+    private static float RowStep => Phone ? 162 : 124;
+    private static Rectangle View => Phone ? new(36, 156, 1056, 896) : new(64, 144, 1152, 832);
+    private static Rectangle Detail => Phone ? new(1130, 156, 754, 896) : new(1256, 144, 600, 832);
+    private static Rectangle Dialog => Phone ? new(410, 290, 1100, 480) : new(560, 380, 800, 320);
 
     // 戻ってきたときのために覚えておく
     private static int tab;
@@ -321,9 +326,10 @@ public sealed class ReplayListScene : Scene
     {
         Raylib.DrawRectangleRec(new(0, 0, Screen.Width, HeaderHeight), Gui.PanelColor);
         Raylib.DrawRectangleRec(new(0, HeaderHeight - 2, Screen.Width, 2), Gui.BorderColor);
-        FontManager.Draw("リプレイ", 64, 28, 44, Gui.SakuraColor);
-        if (loading == null) FontManager.Draw($"{shown.Count}件", 88 + FontManager.Measure("リプレイ", 44).X, 46, 24, Gui.SubTextColor);
-        int next = Gui.Segmented("replayTab", new(1316, 26, 540, 60), Tabs, tab);
+        float title = Phone ? 54 : 44, small = Phone ? 32 : 24, y = Phone ? 44 : 28;   // スマホは、左上の FPS の下に来るように
+        FontManager.Draw("リプレイ", View.X, y, title, Gui.SakuraColor);
+        if (loading == null) FontManager.Draw($"{shown.Count}件", View.X + 24 + FontManager.Measure("リプレイ", title).X, y + title - small - 2, small, Gui.SubTextColor);
+        int next = Gui.Segmented("replayTab", Phone ? new(1130, 22, 754, 88) : new(1316, 26, 540, 60), Tabs, tab);
         if (next != tab) PickTab(next);
     }
 
@@ -336,8 +342,8 @@ public sealed class ReplayListScene : Scene
             _ when SongHistory.IsGuest => ("ゲストのリプレイは保存されません", "データを選んで演奏すると、自動で保存されます"),
             _ => ("リプレイはまだありません", "演奏ゲームで1曲最後まで演奏すると、自動で保存されます"),
         };
-        Gui.DrawCentered(title, new(0, 470, Screen.Width, 60), 36, Gui.TextColor);
-        Gui.DrawCentered(text, new(0, 540, Screen.Width, 40), 26, Gui.SubTextColor);
+        Gui.DrawCentered(title, new(0, 470, Screen.Width, 60), Phone ? 46 : 36, Gui.TextColor);
+        Gui.DrawCentered(text, new(0, Phone ? 550 : 540, Screen.Width, 40), Phone ? 34 : 26, Gui.SubTextColor);
     }
 
     private void DrawRows()
@@ -377,36 +383,40 @@ public sealed class ReplayListScene : Scene
         SmoothShapes.Rectangle(row, 14, selected ? Gui.BoxHoverColor : Gui.Lerp(Gui.BoxColor, Gui.BoxHoverColor, hover));
         SmoothShapes.Border(row, 14, selected ? 3 : 1.5f, selected ? Gui.AccentColor : Gui.Lerp(Gui.BorderColor, Gui.AccentColor, hover * 0.6f));
 
-        Rectangle course = new(row.X + 24, row.Y + 34, 136, 44);
+        float titleSize = Phone ? 42 : 30, dateSize = Phone ? 28 : 21, scoreSize = Phone ? 48 : 36;
+        Rectangle course = Phone ? new(row.X + 24, row.Y + 45, 176, 58) : new(row.X + 24, row.Y + 34, 136, 44);
         DrawCourse(data, course);
 
         // 右から：点数・札
         string score = data.Score.ToString();
         float right = row.X + row.Width - 28;
-        FontManager.Draw(score, right - FontManager.Measure(score, 36).X, row.Y + 34, 36, Gui.TextColor);
-        right -= 172;
-        if (data.Protected) right = DrawTag("保護中", right, row.Y + 37, false);
-        if (best.Contains(entry.Path)) right = DrawTag("自己ベスト", right, row.Y + 37, true);
+        FontManager.Draw(score, right - FontManager.Measure(score, scoreSize).X, row.Y + (Phone ? 22 : 34), scoreSize, Gui.TextColor);
+        // スマホは、札を日付の行に置く（曲名の幅を残す）
+        float tagY = row.Y + (Phone ? 86 : 37), titleRight = right - (Phone ? 210 : 172);
+        right = Phone ? right : titleRight;
+        if (data.Protected) right = DrawTag("保護中", right, tagY, false);
+        if (best.Contains(entry.Path)) right = DrawTag("自己ベスト", right, tagY, true);
+        if (!Phone) titleRight = right;
 
         float x = course.X + course.Width + 24;
-        FontManager.Draw(Fit(data.Title, right - x - 20, 30), x, row.Y + 20, 30, Gui.TextColor);
-        FontManager.Draw(DateText(data.PlayedAt), x, row.Y + 64, 21, Gui.SubTextColor);
+        FontManager.Draw(Fit(data.Title, titleRight - x - 20, titleSize), x, row.Y + (Phone ? 24 : 20), titleSize, Gui.TextColor);
+        FontManager.Draw(DateText(data.PlayedAt), x, row.Y + (Phone ? 90 : 64), dateSize, Gui.SubTextColor);
     }
 
     private static void DrawCourse(ReplayData data, Rectangle area)
     {
         SmoothShapes.Rectangle(area, 8, Raylib.ColorBrightness(SongSelectScene.CourseColor(data.Course), -0.22f));
-        Gui.DrawCentered(Chart.GetCourseName(data.Course), area, 22, Color.White);
+        Gui.DrawCentered(Chart.GetCourseName(data.Course), area, Phone ? 30 : 22, Color.White);
     }
 
     // 札。right が右はし。次の札の右はしを返す
     private static float DrawTag(string text, float right, float y, bool gold)
     {
-        float width = FontManager.Measure(text, 20).X + 28;
-        Rectangle area = new(right - width, y, width, 38);
+        float size = Phone ? 28 : 20, width = FontManager.Measure(text, size).X + 28;
+        Rectangle area = new(right - width, y, width, Phone ? 46 : 38);
         if (gold) SmoothShapes.Rectangle(area, 8, new Color(255, 201, 60, 255));
         else SmoothShapes.Border(area, 8, 2, Gui.SakuraColor);
-        Gui.DrawCentered(text, area, 20, gold ? new Color(43, 26, 0, 255) : Gui.SakuraColor);
+        Gui.DrawCentered(text, area, size, gold ? new Color(43, 26, 0, 255) : Gui.SakuraColor);
         return area.X - 12;
     }
 
@@ -416,56 +426,58 @@ public sealed class ReplayListScene : Scene
         ReplayData data = entry.Data;
         UiTheme.FillPanel(Detail, 18);
         SmoothShapes.Border(Detail, 18, 1.5f, Gui.BorderColor);
-        float x = Detail.X + 36, y = Detail.Y + 32, width = Detail.Width - 72;
+        float x = Detail.X + 36, y = Detail.Y + (Phone ? 26 : 32), width = Detail.Width - 72;
+        float cellHeight = Phone ? 112 : 92;
 
-        FontManager.Draw(Fit(data.Title, width, 36), x, y, 36, Gui.TextColor);
-        DrawCourse(data, new(x, y + 56, 136, 40));
-        FontManager.Draw($"★{data.Level}　{DateText(data.PlayedAt)}", x + 152, y + 63, 22, Gui.SubTextColor);
-        y += 120;
+        FontManager.Draw(Fit(data.Title, width, Phone ? 48 : 36), x, y, Phone ? 48 : 36, Gui.TextColor);
+        DrawCourse(data, Phone ? new(x, y + 70, 176, 54) : new(x, y + 56, 136, 40));
+        FontManager.Draw($"★{data.Level}　{DateText(data.PlayedAt)}", x + (Phone ? 196 : 152), y + (Phone ? 78 : 63), Phone ? 30 : 22, Gui.SubTextColor);
+        y += Phone ? 142 : 120;
 
-        FontManager.Draw(data.Score.ToString(), x, y, 68, Gui.TextColor);
+        FontManager.Draw(data.Score.ToString(), x, y, Phone ? 80 : 68, Gui.TextColor);
         string result = data.Result switch
         {
             PlayResult.DondaFullCombo => "全良", PlayResult.FullCombo => "フルコンボ", PlayResult.Clear => "クリア", _ => "クリア失敗",
         };
         DrawTag(result, Detail.X + Detail.Width - 36, y + 22, data.Result is PlayResult.FullCombo or PlayResult.DondaFullCombo);
-        y += 100;
+        y += Phone ? 108 : 100;
 
         // 良・可・不可／連打・最大コンボ
         float cell = (width - 24) / 3;
-        DrawCount("良", data.Good, new(x, y, cell, 92), new Color(255, 201, 60, 255));
-        DrawCount("可", data.Ok, new(x + cell + 12, y, cell, 92), Gui.TextColor);
-        DrawCount("不可", data.Bad, new(x + (cell + 12) * 2, y, cell, 92), new Color(140, 180, 255, 255));
-        y += 104;
+        DrawCount("良", data.Good, new(x, y, cell, cellHeight), new Color(255, 201, 60, 255));
+        DrawCount("可", data.Ok, new(x + cell + 12, y, cell, cellHeight), Gui.TextColor);
+        DrawCount("不可", data.Bad, new(x + (cell + 12) * 2, y, cell, cellHeight), new Color(140, 180, 255, 255));
+        y += cellHeight + 12;
         float half = (width - 12) / 2;
-        DrawCount("最大コンボ", data.MaxCombo, new(x, y, half, 92), Gui.SubTextColor);
-        DrawCount("連打数", data.Roll, new(x + half + 12, y, half, 92), Gui.SubTextColor);
-        y += 112;
+        DrawCount("最大コンボ", data.MaxCombo, new(x, y, half, cellHeight), Gui.SubTextColor);
+        DrawCount("連打数", data.Roll, new(x + half + 12, y, half, cellHeight), Gui.SubTextColor);
+        y += cellHeight + (Phone ? 14 : 20);
 
-        FontManager.Draw("演奏オプション", x, y, 20, Gui.MutedTextColor);
+        FontManager.Draw("演奏オプション", x, y, Phone ? 26 : 20, Gui.MutedTextColor);
         // 札はスキンの絵（演奏画面・リザルトと同じ）。12/30 たけらい「演奏オプションだけは素材使お」
         if (optionsOf != data) (optionsOf, options) = (data, data.Options());
-        if (OptionBadges.DrawGrid(options!, x, y + 32, 1.5f, int.MaxValue) == 0) FontManager.Draw("なし", x, y + 32, 24, Gui.TextColor);
+        if (OptionBadges.DrawGrid(options!, x, y + (Phone ? 38 : 32), 1.5f, int.MaxValue) == 0) FontManager.Draw("なし", x, y + (Phone ? 38 : 32), Phone ? 32 : 24, Gui.TextColor);
 
-        float bottom = Detail.Y + Detail.Height - 36;
-        if (Gui.PrimaryButton(new(x, bottom - 158, width, 78), "再生する", 32)) Play();
-        if (Gui.Button(new(x, bottom - 66, half, 66), data.Protected ? "保護を解除" : "保護する", 24)) ToggleProtect();
-        if (Gui.Button(new(x + half + 12, bottom - 66, half, 66), "削除", 24)) AskDelete();
+        float bottom = Detail.Y + Detail.Height - (Phone ? 26 : 36), low = Phone ? 92 : 66, big = Phone ? 104 : 78, text = Phone ? 34 : 24;
+        if (Gui.PrimaryButton(new(x, bottom - low - 14 - big, width, big), "再生する", Phone ? 42 : 32)) Play();
+        if (Gui.Button(new(x, bottom - low, half, low), data.Protected ? "保護を解除" : "保護する", text)) ToggleProtect();
+        if (Gui.Button(new(x + half + 12, bottom - low, half, low), "削除", text)) AskDelete();
     }
 
     private static void DrawCount(string name, int value, Rectangle area, Color color)
     {
         SmoothShapes.Rectangle(area, 12, Gui.BoxColor);
-        FontManager.Draw(name, area.X + 18, area.Y + 12, 20, color);
-        FontManager.Draw(value.ToString(), area.X + 18, area.Y + 42, 32, Gui.TextColor);
+        FontManager.Draw(name, area.X + 18, area.Y + 12, Phone ? 28 : 20, color);
+        FontManager.Draw(value.ToString(), area.X + 18, area.Y + (Phone ? 50 : 42), Phone ? 44 : 32, Gui.TextColor);
     }
 
     private static string DateText(DateTime time) => time.ToString(time.Year == DateTime.Now.Year ? "M月d日 H:mm" : "yyyy年M月d日 H:mm");
 
     private void DrawFooter()
     {
+        if (Phone) return;   // 下の帯をやめて、その分、一覧と右の板を大きくする
         Raylib.DrawRectangleRec(new(0, FooterTop, Screen.Width, Screen.Height - FooterTop), Gui.PanelColor);
-        if (!MobileHost.Active) FontManager.Draw("カッ・↑↓：選ぶ　←→：絞り込み　ドン・Enter：再生　F2：保護　Delete：削除　Esc：戻る", 64, FooterTop + 23, 22, Gui.SubTextColor);
+        FontManager.Draw("カッ・↑↓：選ぶ　←→：絞り込み　ドン・Enter：再生　F2：保護　Delete：削除　Esc：戻る", 64, FooterTop + 23, 22, Gui.SubTextColor);
         string note = $"新しい{ReplayStore.KeepCount}件を自動で保存。保護中と自己ベストは消えません";
         FontManager.Draw(note, 1856 - FontManager.Measure(note, 20).X, FooterTop + 25, 20, Gui.MutedTextColor);
     }
@@ -477,13 +489,15 @@ public sealed class ReplayListScene : Scene
         Gui.SetClip(Dialog);
         UiTheme.FillPanel(Dialog, 22);
         SmoothShapes.Border(Dialog, 22, 1.5f, Gui.BorderColor);
-        Gui.DrawCentered("このリプレイを削除しますか？", new(Dialog.X, Dialog.Y + 36, Dialog.Width, 48), 34, Gui.TextColor);
-        Gui.DrawCentered(Fit($"{entry.Data.Title}　{DateText(entry.Data.PlayedAt)}", Dialog.Width - 100, 24), new(Dialog.X, Dialog.Y + 96, Dialog.Width, 36), 24, Gui.SubTextColor);
+        Gui.DrawCentered("このリプレイを削除しますか？", new(Dialog.X, Dialog.Y + (Phone ? 50 : 36), Dialog.Width, 48), Phone ? 48 : 34, Gui.TextColor);
+        Gui.DrawCentered(Fit($"{entry.Data.Title}　{DateText(entry.Data.PlayedAt)}", Dialog.Width - 100, Phone ? 34 : 24), new(Dialog.X, Dialog.Y + (Phone ? 134 : 96), Dialog.Width, 36), Phone ? 34 : 24, Gui.SubTextColor);
         Gui.DrawCentered(RecycleBin.Available ? "ごみ箱に移動します。スコアの記録は消えません" : "元に戻せません。スコアの記録は消えません",
-            new(Dialog.X, Dialog.Y + 138, Dialog.Width, 36), 22, Gui.MutedTextColor);
-        Rectangle cancel = new(Dialog.X + 60, Dialog.Y + 212, 330, 70), delete = new(Dialog.X + 410, Dialog.Y + 212, 330, 70);
-        bool no = confirmDelete ? Gui.Button(cancel, "キャンセル") : Gui.PrimaryButton(cancel, "キャンセル");
-        bool yes = confirmDelete ? Gui.PrimaryButton(delete, "削除する") : Gui.Button(delete, "削除する");
+            new(Dialog.X, Dialog.Y + (Phone ? 196 : 138), Dialog.Width, 36), Phone ? 30 : 22, Gui.MutedTextColor);
+        Rectangle cancel = Phone ? new(Dialog.X + 60, Dialog.Y + 310, 470, 112) : new(Dialog.X + 60, Dialog.Y + 212, 330, 70);
+        Rectangle delete = Phone ? new(Dialog.X + 570, Dialog.Y + 310, 470, 112) : new(Dialog.X + 410, Dialog.Y + 212, 330, 70);
+        float text = Phone ? 36 : 26;
+        bool no = confirmDelete ? Gui.Button(cancel, "キャンセル", text) : Gui.PrimaryButton(cancel, "キャンセル", text);
+        bool yes = confirmDelete ? Gui.PrimaryButton(delete, "削除する", text) : Gui.Button(delete, "削除する", text);
         Gui.ResetClip();
         if (no || yes) FinishConfirm(yes);
     }

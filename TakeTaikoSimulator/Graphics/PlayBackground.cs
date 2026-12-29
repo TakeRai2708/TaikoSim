@@ -180,6 +180,15 @@ namespace TakeTaikoSimulator.Graphics
 
         internal static void ReloadSkin() => Randomize();
 
+        // 動きのファイルが無いことを、選曲に戻ったときに1回だけ知らせる（null まだ無い → true 知らせる → false 知らせた）
+        private static bool? missingNotice;
+        internal static bool TakeMissingNotice()
+        {
+            if (missingNotice != true) return false;
+            missingNotice = false;
+            return true;
+        }
+
         // 曲ごとに、上の背景・下の背景・クリアの背景・下の帯(Footer)を、それぞれランダムに選び直す
         //   11/19 たけらい「背景全体の種類をランダムで表示」。TaikøNauts の説明書：フォルダ単位でランダム（songGenreID が default のものだけ）
         //   前は録画と同じ組み合わせ(上0・下2・クリア0)に決め打ちだった。PlayScene.Enter から呼ぶ（やりなおしでは変えない）
@@ -272,6 +281,13 @@ namespace TakeTaikoSimulator.Graphics
                     // 提供スキンのreferencePoint=0（左上基準）。別形式は誤った位置に描かない。
                     if (ReadInt(footer, "referencePoint", 0) == 0)
                         skin.Footer = SkinManager.GetTexture(footer + "/0.png");
+                }
+                // 絵はあるのに動きのファイル（Anime.aup2）が無いと、何も描けずに真っ暗になる。前のスマホ用の zip は .aup2 を入れ忘れていた
+                //   （12/25・12/30 たけらいの S25：背景が出ない・踊り子が組によって出ない）
+                if (upper != null && skin.UpperNormal.Length == 0 && normal != null && skin.LowerNormal.Length == 0)
+                {
+                    Console.WriteLine("[Background] 背景を動かすファイル（Anime.aup2）がスキンに無いので、背景を表示できません");
+                    missingNotice ??= true;
                 }
                 Console.WriteLine($"[Background] 上:{upper ?? "なし"} 下:{normal ?? "なし"} クリア:{clear ?? "なし"} 帯:{footer ?? "なし"}");
             }

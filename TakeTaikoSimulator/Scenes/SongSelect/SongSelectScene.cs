@@ -185,8 +185,12 @@ namespace TakeTaikoSimulator.Scenes
         private bool searchSubmitQueued;
         private readonly TextInputBuffer searchInput = new();
         private float searchScrollX;
-        private static readonly Rectangle SearchBox = new Rectangle(410, 330, 1100, 60);
-        private const float SearchTextX = 430, SearchTextY = 345, SearchFontSize = 28;
+        // スマホは、指でさわりやすいように板も字も大きくする（12/30 たけらい「まだスマホように特化できてないところある」）
+        private static bool PhoneSearch => Platform.MobileHost.Active;
+        private static Rectangle SearchBox => PhoneSearch ? new(210, 190, 1500, 96) : new(410, 330, 1100, 60);
+        private static float SearchTextX => SearchBox.X + 20;
+        private static float SearchTextY => PhoneSearch ? 216 : 345;
+        private static float SearchFontSize => PhoneSearch ? 40 : 28;
         private const int SearchMaxLength = 40;
         internal OnlineScene? Sharing { get; init; }
         // ルームの曲の難易度だけを選ぶとき（曲の一覧は出さず、難易度の板から始める。12/17）
@@ -324,6 +328,7 @@ namespace TakeTaikoSimulator.Scenes
             if (PlayerJoin.Pending is PlayerJoin.ResumeInfo pending) join.Resume(pending);
             wasScanning = SongList.IsScanning;
             searchFocused = false;
+            if (PlayBackground.TakeMissingNotice()) ShowToast("スキンの背景を動かすファイルが足りません（.aup2）。背景や踊り子が表示されません");
             if (!SongList.IsScanning) Rebuild(keepPlace: true);
             BackToRandom();   // 2人の難易度画面から戻ってきたとき
             // 最初の Update は暗転解除後になる。曲名のフォントは黒幕中の Enter で準備する。
@@ -1531,7 +1536,7 @@ namespace TakeTaikoSimulator.Scenes
             if (changed) caretTimer = 0f;
             UpdateSearchScroll(WindowsIme.CompositionText);
             WindowsIme.RequestTextInput(SearchBox,
-                new Vector2(SearchTextX - searchScrollX + SearchCaretWidth(WindowsIme.CompositionText), SearchTextY));
+                new Vector2(SearchTextX - searchScrollX + SearchCaretWidth(WindowsIme.CompositionText), SearchTextY), searchInput);
 
             // Enter：検索の結果を開く
             if (imeResult.Length == 0 && !composing && !WindowsIme.IsComposing && (KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)))
@@ -2718,11 +2723,12 @@ namespace TakeTaikoSimulator.Scenes
             Gui.ResetClip();
             Raylib.DrawRectangle(0, 0, 1920, 1080, new Color(0, 0, 0, 170));
             // 11/12：設定と同じ色と形にそろえた(パネル・細いふち・桜色の小見出し)
-            Rectangle searchPanel = new(360, 210, 1200, 610);
+            bool phone = PhoneSearch;
+            Rectangle searchPanel = phone ? new(150, 60, 1620, 900) : new(360, 210, 1200, 610);
             UiTheme.FillPanel(searchPanel, 20);
             SmoothShapes.Border(searchPanel, 20, 1.5f, Gui.BorderColor);
-            FontManager.Draw("曲を検索", 410, 250, 36, Gui.TextColor);
-            if (Gui.Button(new(1460, 238, 50, 50), "×")) { OnBack(); return; }
+            FontManager.Draw("曲を検索", SearchBox.X, phone ? 104 : 250, phone ? 46 : 36, Gui.TextColor);
+            if (Gui.Button(phone ? new(1626, 84, 84, 84) : new(1460, 238, 50, 50), "×", phone ? 40 : 26)) { OnBack(); return; }
             Gui.Glow(SearchBox, 10, Gui.AccentColor, 0.6f);
             SmoothShapes.Rectangle(SearchBox, 10, Gui.BackgroundColor);
             SmoothShapes.Border(SearchBox, 10, 1.5f, Gui.AccentColor);
@@ -2737,7 +2743,7 @@ namespace TakeTaikoSimulator.Scenes
             Screen.BeginScissorMode((int)SearchBox.X + 12, (int)SearchBox.Y + 4, (int)SearchBox.Width - 24, (int)SearchBox.Height - 8);
             float x = SearchTextX - searchScrollX;
             if (searchText.Length == 0 && composition.Length == 0)
-                FontManager.Draw("曲名・アーティスト・フォルダ名", x, SearchTextY, 28, Gui.MutedTextColor);
+                FontManager.Draw("曲名・アーティスト・フォルダ名", x, SearchTextY, SearchFontSize, Gui.MutedTextColor);
             string before = searchText[..searchInput.Caret], after = searchText[searchInput.Caret..];
             Text(before, x, SearchTextY, SearchFontSize, Gui.TextColor);
             float insertX = x + Measure(before, SearchFontSize).X;
@@ -2749,24 +2755,27 @@ namespace TakeTaikoSimulator.Scenes
             if ((caretTimer % 1f) < .5f)
                 SmoothShapes.Rectangle(new Rectangle(x + SearchCaretWidth(composition), SearchTextY + 2, 2, SearchFontSize), 0f, Gui.TextColor);
             Screen.EndScissorMode();
-            FontManager.Draw("難易度", 410, 435, 24, Gui.SakuraColor);
-            FontManager.Draw("★", 785, 435, 24, Gui.SakuraColor);
-            FontManager.Draw("ジャンル", 1160, 435, 24, Gui.SakuraColor);
-            int course = Gui.Dropdown("search/course", new(410, 475, 350, 56), SearchCourses, searchCourse == null ? 0 : (int)searchCourse + 1, 8);
+            // 下の段：左はし・1つの幅・となりまで
+            float left = SearchBox.X, wide = phone ? 484 : 350, step = phone ? 508 : 375, small = phone ? 32 : 24;
+            float labelY = phone ? 322 : 435, boxY = phone ? 372 : 475, boxHeight = phone ? 92 : 56;
+            FontManager.Draw("難易度", left, labelY, small, Gui.SakuraColor);
+            FontManager.Draw("★", left + step, labelY, small, Gui.SakuraColor);
+            FontManager.Draw("ジャンル", left + step * 2, labelY, small, Gui.SakuraColor);
+            int course = Gui.Dropdown("search/course", new(left, boxY, wide, boxHeight), SearchCourses, searchCourse == null ? 0 : (int)searchCourse + 1, 8);
             searchCourse = course == 0 ? null : (CourseType)(course - 1);
-            int star = Gui.Dropdown("search/stars", new(785, 475, 350, 56), searchLevelLabels,
+            int star = Gui.Dropdown("search/stars", new(left + step, boxY, wide, boxHeight), searchLevelLabels,
                 searchStars == null ? 0 : Math.Max(0, Array.IndexOf(searchLevels, searchStars.Value) + 1), 8);
             searchStars = star == 0 ? null : searchLevels[star - 1];
-            int genre = Gui.Dropdown("search/genre", new(1160, 475, 350, 56), searchGenres,
+            int genre = Gui.Dropdown("search/genre", new(left + step * 2, boxY, wide, boxHeight), searchGenres,
                 searchGenre == null ? 0 : Math.Max(0, Array.IndexOf(searchGenres, searchGenre)), 8);
             searchGenre = genre == 0 ? null : searchGenres[genre];
             int count = SearchResults().Count;
-            FontManager.Draw($"一致する曲：{count}曲", 410, 600, 28, count == 0 ? Gui.SubTextColor : Gui.TextColor);
-            FontManager.Draw("条件を指定しない項目は「すべて」のままにしてください", 410, 650, 24, Gui.SubTextColor);
-            if (Gui.Button(new(410, 725, 200, 56), "条件をクリア"))
+            FontManager.Draw($"一致する曲：{count}曲", left, phone ? 520 : 600, phone ? 42 : 28, count == 0 ? Gui.SubTextColor : Gui.TextColor);
+            FontManager.Draw("条件を指定しない項目は「すべて」のままにしてください", left, phone ? 592 : 650, phone ? 30 : 24, Gui.SubTextColor);
+            if (Gui.Button(phone ? new(left, 800, 380, 112) : new(410, 725, 200, 56), "条件をクリア", phone ? 36 : 26))
             { searchText = ""; searchInput.Reset(""); searchScrollX = caretTimer = 0f; searchCourse = null; searchStars = null; searchGenre = null; }
-            if (Gui.Button(new(1060, 725, 200, 56), "戻る")) OnBack();
-            if (Gui.PrimaryButton(new(1280, 725, 230, 56), "検索する")) SubmitSearch();
+            if (Gui.Button(phone ? new(1000, 800, 300, 112) : new(1060, 725, 200, 56), "戻る", phone ? 36 : 26)) OnBack();
+            if (Gui.PrimaryButton(phone ? new(1330, 800, 380, 112) : new(1280, 725, 230, 56), "検索する", phone ? 38 : 26)) SubmitSearch();
             Gui.DrawPopups();
             if (searchSubmitQueued) { searchSubmitQueued = false; SubmitSearch(); }
         }

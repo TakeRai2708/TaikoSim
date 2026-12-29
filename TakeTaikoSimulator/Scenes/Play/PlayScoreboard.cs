@@ -45,7 +45,20 @@ namespace TakeTaikoSimulator.Scenes
 
         // 段位：下半分が条件パネルなので、左上（前に段位用のカウンターを出していた所）に出す。
         //   12/6 たけらい「段位の専用以外は演奏と同じやつ使ってほしい」。場所は前のカウンター（x28〜240・y98〜226）に板が重なるようにした推測の値
-        public const float DanBoardX = 8f, DanBoardY = 74f;
+        private const float DanBoardX = 8f, DanBoardY = 74f;
+
+        // 12/30：本家（TaikøNauts）の九段の画面で測ったら、板は 25〜222・102〜222 で、ふつうの演奏より約1割小さかった
+        //   （前は原寸で 27〜244・91〜222。どんちゃんに重なるのは本家も同じ）
+        public void DrawDan()
+        {
+            Rlgl.PushMatrix();
+            Rlgl.Translatef(25f, 102f, 0f);
+            Rlgl.Scalef(DanScale, DanScale, 1f);
+            Rlgl.Translatef(-27f, -91f, 0f);
+            Draw(DanBoardX, DanBoardY);
+            Rlgl.PopMatrix();
+        }
+        private const float DanScale = 197f / 217f;
 
         public void Draw() => Draw(BoardX, BoardY);
 

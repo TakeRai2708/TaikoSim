@@ -248,16 +248,17 @@ public partial class PlayScene
         Gui.BeginFrame();
 
         float ease = 1f - MathF.Pow(1f - replayBarShown, 3f);
-        Rectangle panel = new(40f, 1080f - 236f * ease, 1840f, 200f);
+        bool phone = Platform.MobileHost.Active;   // スマホは、指で押しやすい大きさに
+        Rectangle panel = phone ? new(40f, 1080f - 284f * ease, 1840f, 256f) : new(40f, 1080f - 236f * ease, 1840f, 200f);
         UiTheme.FillPanel(panel, 22f, 0.96f);
         SmoothShapes.Border(panel, 22f, 1.5f, Gui.BorderColor);
 
         // 時間と、可・不可の印
         double length = Math.Max(1, course.EndTimeMs);
         double shown = Math.Clamp(replayDrag ?? nowMs, 0, length);
-        Rectangle track = new(panel.X + 128f, panel.Y + 44f, panel.Width - 256f, 12f);
-        Gui.DrawCentered(ReplayClock(shown), new Rectangle(panel.X + 20f, panel.Y + 30f, 96f, 40f), 26, Gui.TextColor);
-        Gui.DrawCentered(ReplayClock(length), new Rectangle(panel.X + panel.Width - 116f, panel.Y + 30f, 96f, 40f), 26, Gui.TextColor);
+        Rectangle track = new(panel.X + (phone ? 150f : 128f), panel.Y + (phone ? 56f : 44f), panel.Width - (phone ? 300f : 256f), 12f);
+        Gui.DrawCentered(ReplayClock(shown), new Rectangle(panel.X + 20f, track.Y - 14f, phone ? 110f : 96f, 40f), phone ? 36 : 26, Gui.TextColor);
+        Gui.DrawCentered(ReplayClock(length), new Rectangle(panel.X + panel.Width - (phone ? 130f : 116f), track.Y - 14f, phone ? 110f : 96f, 40f), phone ? 36 : 26, Gui.TextColor);
         SmoothShapes.Rectangle(track, 6f, Gui.TrackColor);
         float x = track.X + track.Width * (float)(shown / length);
         if (x - track.X > 6f) SmoothShapes.Rectangle(new Rectangle(track.X, track.Y, x - track.X, track.Height), 6f, Gui.AccentColor);
@@ -267,10 +268,10 @@ public partial class PlayScene
             if (bad) SmoothShapes.Rectangle(new Rectangle(mark - 3f, track.Y - 11f, 6f, 34f), 3f, ReplayBadColor);
             else SmoothShapes.Rectangle(new Rectangle(mark - 2f, track.Y - 6f, 4f, 24f), 2f, Gui.TextColor);
         }
-        SmoothShapes.Circle(new Vector2(x, track.Y + 6f), 14f, Gui.TextColor);
+        SmoothShapes.Circle(new Vector2(x, track.Y + 6f), phone ? 20f : 14f, Gui.TextColor);
 
         bool ready = replayBarShown >= 1f;
-        Rectangle grab = new(track.X - 14f, track.Y - 20f, track.Width + 28f, 52f);
+        Rectangle grab = phone ? new(track.X - 24f, track.Y - 44f, track.Width + 48f, 96f) : new(track.X - 14f, track.Y - 20f, track.Width + 28f, 52f);
         if (ready && replayDrag == null && Gui.Clicked(grab)) replayDrag = shown;
         if (replayDrag != null)
         {
@@ -279,18 +280,18 @@ public partial class PlayScene
         }
 
         // ボタン
-        float left = panel.X + 32f, y = panel.Y + 86f;
-        Rectangle Next(float width) { Rectangle r = new(left, y, width, 60f); left += width + 14f; return r; }
-        bool back = Gui.Button(Next(150f), "5秒戻る", 24);
-        bool toggle = Gui.PrimaryButton(Next(170f), replayPaused ? "再生" : "一時停止", 26);
-        bool forward = Gui.Button(Next(150f), "5秒進む", 24);
-        bool next = Gui.Button(Next(220f), "次の可・不可へ", 24);
+        float left = panel.X + 32f, y = panel.Y + (phone ? 126f : 86f), tall = phone ? 100f : 60f, text = phone ? 34f : 24f;
+        Rectangle Next(float width) { Rectangle r = new(left, y, width, tall); left += width + 14f; return r; }
+        bool back = Gui.Button(Next(phone ? 240f : 150f), "5秒戻る", text);
+        bool toggle = Gui.PrimaryButton(Next(phone ? 270f : 170f), replayPaused ? "再生" : "一時停止", phone ? 38 : 26);
+        bool forward = Gui.Button(Next(phone ? 240f : 150f), "5秒進む", text);
+        bool next = Gui.Button(Next(phone ? 330f : 220f), "次の可・不可へ", text);
         left += 16f;
         int rate = Array.IndexOf(ReplayRates, replayRate);
-        int picked = Gui.Segmented("replayRate", Next(330f), new[] { "0.5倍", "0.75倍", "1倍" }, rate);
-        bool close = Gui.Button(new Rectangle(panel.X + panel.Width - 182f, y, 150f, 60f), "終わる", 24);
-        Gui.DrawCentered($"リプレイ　{Replay.PlayedAt:M月d日 H:mm}", new Rectangle(left, y, panel.X + panel.Width - 200f - left, 60f), 24, Gui.SubTextColor);
-        if (!Platform.MobileHost.Active) Gui.DrawCentered("Space：再生・一時停止　　← →：5秒　　↑ ↓：速さ　　Enter：次の可・不可　　Esc：終わる",
+        int picked = Gui.Segmented("replayRate", Next(phone ? 460f : 330f), new[] { "0.5倍", "0.75倍", "1倍" }, rate);
+        bool close = Gui.Button(new Rectangle(panel.X + panel.Width - 182f, y, 150f, tall), "終わる", text);
+        if (!phone) Gui.DrawCentered($"リプレイ　{Replay.PlayedAt:M月d日 H:mm}", new Rectangle(left, y, panel.X + panel.Width - 200f - left, 60f), 24, Gui.SubTextColor);
+        if (!phone) Gui.DrawCentered("Space：再生・一時停止　　← →：5秒　　↑ ↓：速さ　　Enter：次の可・不可　　Esc：終わる",
             new Rectangle(panel.X, panel.Y + 154f, panel.Width, 32f), 20, Gui.SubTextColor);
         if (!ready) return;
         if (back) replaySeek = nowMs - ReplayJumpMs;

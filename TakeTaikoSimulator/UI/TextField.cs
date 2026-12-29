@@ -64,7 +64,7 @@ internal static class TextField
             if (paste && Pasted() is string text) field.Insert(text, max);
             MoveKeys(field);
         }
-        if (ime) WindowsIme.RequestTextInput(area, new(inner.X + CaretX(field, size, hidden) - Scroll(field, inner, size, hidden), inner.Y));
+        if (ime) WindowsIme.RequestTextInput(area, new(inner.X + CaretX(field, size, hidden) - Scroll(field, inner, size, hidden), inner.Y), hidden ? null : field);
         return own && !WindowsIme.IsComposing;
     }
 

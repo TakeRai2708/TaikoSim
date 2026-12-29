@@ -2175,7 +2175,7 @@ namespace TakeTaikoSimulator.Scenes
                 // 段位：良・可・不可・連打数は、ふつうと同じスコアボード（スキンの絵）に全部の曲の合計を出す。場所は左上
                 scoreboard.Set((int)DanView!.Total(DanExamType.Great), (int)DanView.Total(DanExamType.Good),
                     (int)DanView.Total(DanExamType.Miss), (int)DanView.Total(DanExamType.Roll));
-                scoreboard.Draw(PlayScoreboard.DanBoardX, PlayScoreboard.DanBoardY);
+                scoreboard.DrawDan();
                 using (DanText()) danPanel.DrawTop();   // 段位専用：魂ゲージの上の「魂ゲージ ○%以上」の札
                 DrawDanMates();
             }

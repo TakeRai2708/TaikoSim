@@ -19,12 +19,16 @@ public sealed class FeedbackScene : Scene
     private const string IssueUrl = "https://github.com/TakeRai2708/TaikoSim/issues/new";
     private static readonly TextInputBuffer draft = new() { Multiline = true };
 
-    private static readonly Rectangle Panel = new(360, 170, 1200, 740);
-    private static readonly Rectangle Box = new(420, 330, 1080, 380);
-    private static readonly Rectangle NoteCard = new(420, 736, 1080, 64);
-    private static readonly Rectangle BackButton = new(1080, 830, 190, 56);
-    private static readonly Rectangle SendButton = new(1290, 830, 210, 56);
-    private const float TextSize = 30, LineHeight = 44, TextPad = 24;
+    // スマホは、画面いっぱいに大きく出す（12/30 たけらいのスクショ：PC の大きさのままで小さい）
+    private static bool Phone => Platform.MobileHost.Active;
+    private static Rectangle Panel => Phone ? new(40, 30, 1840, 1020) : new(360, 170, 1200, 740);
+    private static Rectangle Box => Phone ? new(100, 200, 1720, 530) : new(420, 330, 1080, 380);
+    private static Rectangle NoteCard => Phone ? new(100, 756, 1720, 88) : new(420, 736, 1080, 64);
+    private static Rectangle BackButton => Phone ? new(1000, 880, 340, 120) : new(1080, 830, 190, 56);
+    private static Rectangle SendButton => Phone ? new(1370, 880, 450, 120) : new(1290, 830, 210, 56);
+    private static float TextSize => Phone ? 42 : 30;
+    private static float LineHeight => Phone ? 62 : 44;
+    private const float TextPad = 24;
 
     private int confirmGuard = 2;
     private string error = "";
@@ -59,7 +63,7 @@ public sealed class FeedbackScene : Scene
 
         // 変換の候補は、カーソルのある行の下に出す
         Vector2 caret = CaretPosition();
-        WindowsIme.RequestTextInput(new Rectangle(Box.X, caret.Y, Box.Width, LineHeight), caret);
+        WindowsIme.RequestTextInput(new Rectangle(Box.X, caret.Y, Box.Width, LineHeight), caret, draft);
 
         if (!own) confirmGuard = 2;
         if (confirmGuard > 0) { confirmGuard--; return; }
@@ -235,14 +239,15 @@ public sealed class FeedbackScene : Scene
         SmoothShapes.Border(Panel, 24, 1.5f, Gui.BorderColor);
 
         // 見出し：左に手紙の札、右に字数
-        Rectangle tile = new(420, 220, 76, 76);
+        float small = Phone ? 32 : 24;
+        Rectangle tile = Phone ? new(100, 70, 100, 100) : new(420, 220, 76, 76);
         SmoothShapes.Rectangle(tile, 18, Gui.BoxHoverColor);
         DrawEnvelope(tile);
-        FontManager.Draw("フィードバック", 520, 220, 44, Gui.SakuraColor);
-        FontManager.Draw("ご意見・不具合をお聞かせください", 522, 274, 24, Gui.SubTextColor);
+        FontManager.Draw("フィードバック", Phone ? 230 : 520, Phone ? 64 : 220, Phone ? 56 : 44, Gui.SakuraColor);
+        FontManager.Draw("ご意見・不具合をお聞かせください", Phone ? 232 : 522, Phone ? 132 : 274, small, Gui.SubTextColor);
         string count = $"{Count(draft.Text)} / {MaxLength}";
-        float countWidth = FontManager.Measure(count, 24).X;
-        FontManager.Draw(count, Box.X + Box.Width - countWidth, 274, 24, Count(draft.Text) >= MaxLength ? Gui.AccentColor : Gui.SubTextColor);
+        float countWidth = FontManager.Measure(count, small).X;
+        FontManager.Draw(count, Box.X + Box.Width - countWidth, Phone ? 132 : 274, small, Count(draft.Text) >= MaxLength ? Gui.AccentColor : Gui.SubTextColor);
 
         // 入力の箱
         Gui.Glow(Box, 14, Gui.AccentColor, 0.6f);
@@ -255,13 +260,13 @@ public sealed class FeedbackScene : Scene
         // 送り方のメモ
         SmoothShapes.Rectangle(NoteCard, 12, Gui.BoxColor);
         SmoothShapes.Border(NoteCard, 12, 1f, Gui.BorderColor);
-        FontManager.Draw("次の画面（GitHub）で送信します。投稿内容は公開されます", NoteCard.X + 24, NoteCard.Y + 18, 24, Gui.SubTextColor);
+        FontManager.Draw("次の画面（GitHub）で送信します。投稿内容は公開されます", NoteCard.X + 24, NoteCard.Y + (Phone ? 26 : 18), small, Gui.SubTextColor);
 
         // 下：操作の説明・エラー・ボタン
-        if (error.Length > 0) FontManager.Draw(error, 420, 846, 26, UiTheme.P.Error);
-        else FontManager.Draw(Platform.MobileHost.Hint("Enter：送信画面へ　Shift+Enter：改行　Esc：戻る"), 420, 848, 24, Gui.MutedTextColor);
-        if (Gui.Button(BackButton, "戻る")) OnBack();
-        if (Gui.PrimaryButton(SendButton, "送信画面へ")) Send();
+        if (error.Length > 0) FontManager.Draw(error, Box.X, Phone ? 922 : 846, Phone ? 34 : 26, UiTheme.P.Error);
+        else if (!Phone) FontManager.Draw(Platform.MobileHost.Hint("Enter：送信画面へ　Shift+Enter：改行　Esc：戻る"), 420, 848, 24, Gui.MutedTextColor);
+        if (Gui.Button(BackButton, "戻る", Phone ? 38 : 26)) OnBack();
+        if (Gui.PrimaryButton(SendButton, "送信画面へ", Phone ? 38 : 26)) Send();
     }
 
     // 手紙のしるし（札のまん中）
