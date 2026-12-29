@@ -25,6 +25,12 @@ namespace TakeTaikoSimulator.Scenes
 
         public void Reset() => Array.Clear(shownMs);
 
+        // リプレイの頭出し：もう超えているランクは、出し終わったことにする
+        public void SkipTo(PlayStats stats)
+        {
+            for (int i = 0; i < shownMs.Length; i++) shownMs[i] = stats.Score >= stats.ScoreRankBorders[i] ? EndMs : null;
+        }
+
         public void Update(float dt, PlayStats stats)
         {
             for (int i = 0; i < shownMs.Length; i++)

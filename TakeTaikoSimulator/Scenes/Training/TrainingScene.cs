@@ -42,7 +42,7 @@ public partial class PlayScene
     private const float TrainingExitSeconds = 0.8f;
     private const float TrainingSectionTailMs = 300f;   // 区間の最後の音符を遅めに叩いても判定できるように、少し待つ
 
-    private double PlaybackRate => isTraining ? trainingTimeline?.Rate ?? 1.0 : playSpeed;
+    private double PlaybackRate => isTraining ? trainingTimeline?.Rate ?? 1.0 : playSpeed * replayRate;
 
     private static bool IsTrainingKey(KeyboardKey key) => ConfigManager.Key.SystemKeys
         .Any(pair => pair.Key >= SystemAction.TrainingPause && pair.Value == key);   // 特訓のキーは SystemAction の一番後ろに並んでいる

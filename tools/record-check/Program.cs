@@ -337,6 +337,35 @@ for (int i = 0; i < 1000 && previewState.HasPlaybackRequest; i++)
 }
 Check(!previewState.HasPlaybackRequest, "読めないプレビューでBGMを消したままにしない");
 previewState.Dispose();
+// リプレイのファイル（12/29）
+{
+    var replay = new ReplayData
+    {
+        Title = "曲名 ☆", Key = "曲/a.tja", ChartHash = Enumerable.Range(0, 32).Select(i => (byte)i).ToArray(), Course = CourseType.Edit, Level = 10,
+        PlayedAt = new DateTime(2026, 12, 29, 15, 26, 1, 234), Profile = 2, Player = "たけらい", Score = 997170, Good = 612, Ok = 6, Bad = 0, Roll = 48, MaxCombo = 618,
+        Result = PlayResult.FullCombo, Before = new SongBestRecord(SongClearType.Cleared, 900000, 5), PlaySpeed = 1.1, HiSpeed = 2.5f, Doron = true,
+        Random = NoteRandom.Kimagure, IsKa = [true, false, true],
+        Hits = [new(DrumPart.LeftDon, 1000.1, 1000.1), new(DrumPart.RightKa, 1234.5678901234, 1250.25)],
+    };
+    using var file = new MemoryStream();
+    replay.Write(file);
+    file.Position = 0;
+    ReplayData back = ReplayData.Read(file);
+    Check(back.Title == replay.Title && back.Player == replay.Player && back.PlayedAt == replay.PlayedAt && back.Before == replay.Before
+        && back.Course == replay.Course && back.PlaySpeed == replay.PlaySpeed && back.HiSpeed == replay.HiSpeed && back.Doron && !back.Abekobe
+        && back.Random == replay.Random && back.ChartHash.SequenceEqual(replay.ChartHash), "リプレイの見出しが同じに戻る");
+    Check(back.Hits.SequenceEqual(replay.Hits) && back.IsKa.SequenceEqual(replay.IsKa), "リプレイの打が1つも変わらない");
+    byte[] bytes = file.ToArray();
+    bytes[ReplayData.ProtectedOffset] = 1;
+    Check(ReplayData.Read(new MemoryStream(bytes), body: false).Protected, "保護の印は決まった場所の1バイト");
+    foreach (byte[] broken in new[] { [], bytes[..20], bytes[..^12], "これはリプレイではない"u8.ToArray() })
+    {
+        bool refused = false;
+        try { ReplayData.Read(new MemoryStream(broken)); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException) { refused = true; }
+        Check(refused, "こわれたリプレイは読まない");
+    }
+}
 Console.WriteLine($"PASS: {passed} total record/local-player checks");
 
 [System.Text.Json.Serialization.JsonSourceGenerationOptions(UseStringEnumConverter = true)]

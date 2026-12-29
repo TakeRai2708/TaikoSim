@@ -162,6 +162,15 @@ namespace TakeTaikoSimulator.Scenes
         private float bestAge = -1f;
 
         /// <summary>前の自己ベスト（無ければ 0 以下）。これをこえたら札を出す</summary>
+        // リプレイの頭出し：途中の点の数字は出さずに、今の点にする
+        public void SkipTo(long total)
+        {
+            shownScore = total;
+            scoreText = total.ToString(CultureInfo.InvariantCulture);
+            scoreBounceElapsed = ScoreBounceSeconds;
+            scorePopups.Clear();
+        }
+
         public void SetBestScore(long best) { bestScore = best; bestAge = -1f; }
 
         private void DrawBestUpdate()
@@ -437,7 +446,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // つけているオプションのバッジ(何もつけていなければ何も描かない)
             //   11/12 たけらいのスクショ：3個ずつ2段（難易度の印の右。段の間は約42px）
-            OptionBadges.DrawGrid(Configs.ConfigManager.Game, OptionBadgeX, OptionBadgeY, OptionBadgeScale, 3, gap: 2f);
+            OptionBadges.DrawGrid(OptionBadges.Cfg, OptionBadgeX, OptionBadgeY, OptionBadgeScale, 3, gap: 2f);
         }
 
         // オンライン：ほかの人のパネル（点数と難易度の印だけ）。いつもの場所から縦にずらして描く

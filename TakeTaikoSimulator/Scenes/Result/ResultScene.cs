@@ -22,6 +22,8 @@ namespace TakeTaikoSimulator.Scenes
         public PlayStats Stats = new();   // スコア・魂ゲージ・ノルマ(演奏画面のものをそのまま使う)
         public int Good, Ok, Bad, RollHits, MaxCombo;
         public SongRecordUpdate? RecordUpdate;
+        internal ReplayData? Replay;    // この演奏のリプレイ（F9 で見る）
+        public bool IsReplay;           // リプレイを流し終わった結果（自動スクショ・やりなおしはしない）
         internal List<ResultRival>? Rivals;
         public bool Baton;        // バトンタッチ演奏（みんなで1つの結果）
         public bool AutoPlayed;   // オートで演奏した・ゲストだった（記録は残していない。リザルトに帯で知らせる）
@@ -363,7 +365,7 @@ namespace TakeTaikoSimulator.Scenes
 
             FastOptions? fast = ConfigManager.Game.EnabledFast;
             // オンラインの結果からは、ひとりでやりなおさない（みんなと同じ流れで戻る）。ほかの人の結果も見るので、早い自動復帰も使わない
-            if (Online == null && fast?.Retry == true && KeyPresses.IsPressed(fast.RetryKey)
+            if (Online == null && !own.IsReplay && fast?.Retry == true && KeyPresses.IsPressed(fast.RetryKey)
                 && fast.Conflict(ConfigManager.Key, fast.RetryKey, false) == null && File.Exists(retryPath))
             {
                 if (elapsed >= RevealTime) TakeShot();
@@ -379,6 +381,13 @@ namespace TakeTaikoSimulator.Scenes
                     - (InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPresses.IsPressed(KeyboardKey.Left) ? 1 : 0);
                 if (step != 0) { SwitchView(step); return; }
                 if (RankingClicked() is int clicked) { if (clicked != viewing) ShowPlayer(clicked); return; }
+            }
+            if (own.Replay != null && (replayClicked || KeyPresses.IsPressed(ReplayKey)) && File.Exists(retryPath))
+            {
+                TakeShot();
+                bgm?.Stop();
+                SceneManager.ToPlayWithLoading(PlayScene.ForReplay(own.Replay, retryPath, returnToSelect), data.Title, "");
+                return;
             }
             bool pressed = InputManager.IsDonPressed()
                 || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
@@ -410,7 +419,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (shotTaken) return;
             shotTaken = true;
-            if (Platform.MobileHost.Active) return;
+            if (Platform.MobileHost.Active || own.IsReplay) return;
             bool wanted = ConfigManager.Game.ResultShot switch
             {
                 ResultShot.Every => true,
@@ -419,6 +428,30 @@ namespace TakeTaikoSimulator.Scenes
                 _ => false,
             };
             if (wanted) Screen.TakeScreenshotNow($"{Screen.FileNamePart(own.Title)}_{Chart.GetCourseName(own.Course)}_{own.Stats.Score}");
+        }
+
+        // ===== リプレイ（右下の「リプレイを見る」。自動スクショに写らないように、撮ったあとに出す） =====
+        private const KeyboardKey ReplayKey = KeyboardKey.F9;
+        private bool replayClicked;
+
+        private void DrawReplayButton()
+        {
+            replayClicked = false;
+            if (own.Replay == null || Online != null || !shotTaken || exitElapsed >= 0f || elapsed < BalloonTime + AcceptAfterBalloon) return;
+            UI.Gui.BeginFrame();
+            Rectangle area = new(1560, 976, 320, 68);
+            UI.UiTheme.FillPanel(area, 18, 0.94f);
+            SmoothShapes.Border(area, 18, 2f, UI.Gui.IsMouseOver(area) ? UI.Gui.AccentColor : UI.Gui.BorderColor);
+            bool key = !Platform.MobileHost.Active;
+            if (key)
+            {
+                Rectangle cap = new(area.X + 20, area.Y + 14, 60, 40);
+                SmoothShapes.Rectangle(cap, 8, UI.Gui.TextColor);
+                UI.Gui.DrawCentered("F9", cap, 24, UI.Gui.PanelColor);
+            }
+            float left = key ? 92 : 12;
+            UI.Gui.DrawCentered(own.IsReplay ? "もう一度見る" : "リプレイを見る", new(area.X + left, area.Y, area.Width - left - 16, area.Height), 26, UI.Gui.TextColor);
+            replayClicked = UI.Gui.Clicked(area);
         }
 
         private void GoBack()
@@ -490,11 +523,13 @@ namespace TakeTaikoSimulator.Scenes
             // 11/22：リザルトでは「記録されません」の帯は出さない（TaikøNauts の録画 2026-11-21_23-33-04.mp4 でも出ていなかった。
             // 右上の曲数の札にかぶっていた）。代わりに、難易度の札の右に演奏オプションのマーク（AUTO など）を出す。
             // 録画では AUTO の 40×40 のマスの左上が (281, 189)
-            if (viewing == 0) UI.OptionBadges.DrawGrid(ConfigManager.Game, BadgeX, BadgeY, 1f, int.MaxValue);
+            if (viewing == 0) UI.OptionBadges.DrawGrid(own.IsReplay && own.Replay != null ? own.Replay.Options() : ConfigManager.Game, BadgeX, BadgeY, 1f, int.MaxValue);
             if (CanSwitch) DrawRanking();   // ルーム：みんなの順位（ResultRanking.cs）
             else if (Online != null && own.Baton) DuelBanner.Draw(Online.Status, 950);   // バトンタッチ：みんなで1つの結果
             else if (Online != null) { DuelBanner.Draw(Online.Status, 950); RivalPanel.Draw(Online.Rivals, true); }   // 1対1対戦
             if (CanSwitch && (switchedAt >= 0f || elapsed >= BalloonTime + AcceptAfterBalloon)) DrawSwitcher();
+
+            DrawReplayButton();
 
             // 最初は真っ暗からだんだん明るく。戻るときはだんだん暗く
             float black = elapsed < FadeInStart ? 1f : 1f - Math.Clamp((elapsed - FadeInStart) / (FadeInEnd - FadeInStart), 0f, 1f);

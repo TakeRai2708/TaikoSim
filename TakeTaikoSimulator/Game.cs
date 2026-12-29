@@ -176,6 +176,7 @@ namespace TakeTaikoSimulator
             Screen.Unload();
             AppWindow.CloseWindow();
             Screen.WaitForScreenshots();
+            Charts.ReplayStore.WaitForSave();
             Overlays.ManageOverlay.WaitForWork();   // 管理画面で動かしている途中のファイルがあれば、最後まで
 
             // 終了時に設定を保存
