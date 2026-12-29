@@ -175,6 +175,7 @@ namespace TakeTaikoSimulator
             UI.UiTheme.Clear();   // パネル・トーストのグラデーションの絵
             Screen.Unload();
             AppWindow.CloseWindow();
+            Screen.WaitForScreenshots();
             Overlays.ManageOverlay.WaitForWork();   // 管理画面で動かしている途中のファイルがあれば、最後まで
 
             // 終了時に設定を保存
@@ -374,7 +375,7 @@ namespace TakeTaikoSimulator
             if (screenshotResult != null)
             {
                 toastText = screenshotResult;
-                toastTimer = 2f; // 2秒表示
+                toastTimer = 3f; // 3秒表示
                 DebugLog.Event("スクショ", screenshotResult);
             }
 

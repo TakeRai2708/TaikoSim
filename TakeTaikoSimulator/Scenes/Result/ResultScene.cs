@@ -340,6 +340,7 @@ namespace TakeTaikoSimulator.Scenes
                 SetCharaResult();
             }
             chara.Update(dt);
+            if (elapsed >= BalloonTime + ShotAfterBalloon) TakeShot();
 
             if (!bgmStarted && elapsed >= BgmStart)
             {
@@ -365,6 +366,7 @@ namespace TakeTaikoSimulator.Scenes
             if (Online == null && fast?.Retry == true && KeyPresses.IsPressed(fast.RetryKey)
                 && fast.Conflict(ConfigManager.Key, fast.RetryKey, false) == null && File.Exists(retryPath))
             {
+                if (elapsed >= RevealTime) TakeShot();
                 bgm?.Stop();
                 SceneManager.ToPlayWithLoading(new PlayScene(retryPath, data.Course, returnToSelect), data.Title, "");
                 return;
@@ -394,8 +396,29 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (exitElapsed >= 0f) return;
             exitElapsed = 0f;
+            TakeShot();   // まだなら、暗くなる前の今の絵を残す
             if (byInput) donSound?.Play(SeVolume);
             if (SceneManager.SkipTransitions) GoBack();
+        }
+
+        // ===== 自動スクリーンショット（12/29 たけらい「自己べ行った時のリザルトを自動でスクショとかどう？」） =====
+        //   吹き出しの動きも終わって、全部そろったところを1枚だけ。先に戻ったら、戻る直前の絵。スマホでは撮らない
+        private const float ShotAfterBalloon = 0.8f;
+        private bool shotTaken;
+
+        private void TakeShot()
+        {
+            if (shotTaken) return;
+            shotTaken = true;
+            if (Platform.MobileHost.Active) return;
+            bool wanted = ConfigManager.Game.ResultShot switch
+            {
+                ResultShot.Every => true,
+                // 初めて遊んだ曲は「更新」ではないので撮らない（画面の「ベストスコア更新」と同じ条件）
+                ResultShot.NewBest => own.RecordUpdate is { Saved: true, IsNewBest: true } update && update.Before.Score > 0,
+                _ => false,
+            };
+            if (wanted) Screen.TakeScreenshotNow($"{Screen.FileNamePart(own.Title)}_{Chart.GetCourseName(own.Course)}_{own.Stats.Score}");
         }
 
         private void GoBack()

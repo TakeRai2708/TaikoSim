@@ -798,6 +798,11 @@ namespace TakeTaikoSimulator.Overlays
             SubHeader("記録表示");
             game.RecordGroup = (RecordGroup)DropdownRow("recordGroup", "王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup);
             NoteRow("獲得数を集計する難易度です。曲ごとの記録は、難易度別に保存されます。");
+            if (!Platform.MobileHost.Active)
+            {
+                game.ResultShot = (ResultShot)DropdownRow("resultShot", "リザルトの自動スクリーンショット", new[] { "しない", "自己ベスト更新", "毎回" }, (int)game.ResultShot);
+                NoteRow("結果の画面を、自動で「スクリーンショット」フォルダに保存します。「自己ベスト更新」は、前の記録を超えたときだけ保存します（初めて演奏した曲は対象外）。");
+            }
 
             // ----- Discord(「プレイ中」の表示。スマホの Discord には出せないので、スマホでは出さない) -----
             if (!Platform.MobileHost.Active)

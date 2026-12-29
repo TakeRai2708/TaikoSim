@@ -301,33 +301,83 @@ namespace TakeTaikoSimulator.Graphics
             if (FrameLimit(ConfigManager.Game.TargetFps, ConfigManager.Game.VSync) != appliedFps) ApplyFrameSettings();
         }
 
-        // スクリーンショットを予約する
-        public static void RequestScreenshot()
-        {
-            screenshotRequested = true;
-        }
+        // スクリーンショットを予約する（このコマを描き終わったら撮る）
+        public static void RequestScreenshot() => screenshotRequested = true;
 
-        // 予約されていたら、実解像度のキャンバスを画像で保存する(EndCanvas の後に呼ぶ)
-        // 保存したら結果のメッセージを返す。予約が無ければ null
+        // 今見えている絵（ひとつ前に描き終わったコマ）を、すぐ撮る。
+        //   このあと同じコマで暗くなったり次の画面に変わったりしても、写るのは今の画面
+        public static void TakeScreenshotNow(string name)
+        {
+            string fileName = $"{name}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png";
+            Image image = Raylib.LoadImageFromTexture(canvas.Texture);
+            savingScreenshots.Add(Task.Run(() => SaveScreenshot(image, fileName)));
+        }
+        private static readonly List<Task<string>> savingScreenshots = new();
+
+        // 予約されていたら、実解像度のキャンバスを画像で保存する(EndCanvas の後に毎フレーム呼ぶ)
+        //   絵を受け取るのはここで、PNG にして書くのは裏でやる（12/29。前は書き終わるまで画面が止まっていた）。
+        //   書き終わったら結果のメッセージを返す。無ければ null
         public static string? SaveScreenshotIfRequested()
         {
-            if (!screenshotRequested) return null;
-            screenshotRequested = false;
+            if (screenshotRequested)
+            {
+                screenshotRequested = false;
+                TakeScreenshotNow("TaikoSim");
+            }
+            for (int i = 0; i < savingScreenshots.Count; i++)
+            {
+                if (!savingScreenshots[i].IsCompleted) continue;
+                string message = savingScreenshots[i].Result;
+                savingScreenshots.RemoveAt(i);
+                return message;
+            }
+            return null;
+        }
 
+        // 終わるとき：書いている途中のものを最後まで待つ
+        public static void WaitForScreenshots()
+        {
+            Task.WaitAll(savingScreenshots.ToArray<Task>(), 5000);
+            savingScreenshots.Clear();
+        }
+
+        private static unsafe string SaveScreenshot(Image image, string fileName)
+        {
+            try
+            {
+                Raylib.ImageFlipVertical(ref image); // RenderTexture は上下逆さまなので戻す
+                // 透明度(A)は捨てて、色だけで保存する(画面に出しているのと同じ見え方にする)
+                Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8);
+                // raylib に場所を渡すと、日本語の入った名前で書けないことがあるので、PNG の中身だけ作ってもらって自分で書く
+                int size = 0;
+                byte* png;
+                fixed (byte* type = ".png\0"u8) png = Raylib.ExportImageToMemory(image, (sbyte*)type, &size);
+                if (png == null || size <= 0) return "スクリーンショットの保存に失敗しました";
+                try
+                {
+                    Directory.CreateDirectory(ScreenshotFolder);
+                    using FileStream file = File.Create(Path.Combine(ScreenshotFolder, fileName));
+                    file.Write(new ReadOnlySpan<byte>(png, size));
+                }
+                finally { Raylib.MemFree(png); }
+                return $"スクリーンショットを保存しました：{fileName}";
+            }
             // 書けない場所・いっぱいのディスクでも、ゲームは続ける
-            try { Directory.CreateDirectory(ScreenshotFolder); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"スクリーンショットを保存できませんでした：{ex.Message}"; }
-            string fileName = $"TaikoSim_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png";
-            string path = Path.Combine(ScreenshotFolder, fileName);
+            finally { Raylib.UnloadImage(image); }
+        }
 
-            Image image = Raylib.LoadImageFromTexture(canvas.Texture);
-            Raylib.ImageFlipVertical(ref image); // RenderTexture は上下逆さまなので戻す
-            // 透明度(A)は捨てて、色だけで保存する(画面に出しているのと同じ見え方にする)
-            Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8);
-            bool ok = Raylib.ExportImage(image, path);
-            Raylib.UnloadImage(image);
-
-            return ok ? $"スクリーンショットを保存しました：{fileName}" : "スクリーンショットの保存に失敗しました";
+        // ファイル名に使える形にする（使えない字は _ に。長い曲名は切る）
+        internal static string FileNamePart(string text, int maxLength = 60)
+        {
+            var name = new System.Text.StringBuilder();
+            foreach (System.Text.Rune rune in text.EnumerateRunes())
+            {
+                if (name.Length + rune.Utf16SequenceLength > maxLength) break;
+                name.Append(rune.Value < 32 || "<>:\"/\\|?*".Contains((char)Math.Min(rune.Value, 0xFFFF)) ? "_" : rune.ToString());
+            }
+            string result = name.ToString().Trim(' ', '.');
+            return result.Length > 0 ? result : "曲名なし";
         }
 
         // ウィンドウを画面の真ん中に移動する
