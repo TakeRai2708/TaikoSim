@@ -851,6 +851,7 @@ internal sealed partial class RoomPanel
     {
         DanCourse dan = DanJson.ReadCourse(json);
         DanList.FillSongInfo(dan);
+        DanList.BorrowImages(dan);
         return dan.Playable ? dan : null;
     }
 

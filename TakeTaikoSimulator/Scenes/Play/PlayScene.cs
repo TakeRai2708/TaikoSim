@@ -536,7 +536,7 @@ namespace TakeTaikoSimulator.Scenes
                 nowMs = -DanFirstSongStartMs;   // 1曲目の 0秒は、画面が明るくなり始めてから 6.69秒
             }
             long warmStarted = Stopwatch.GetTimestamp();
-            PlayEnd.Prepare();
+            PlayEnd.Prepare(dan != null);
             int warmedImages = SkinManager.WarmTextures();   // 初めて描く画像の準備を、演奏が始まる前に済ませる
             DebugLog.Event("画像", $"演奏の前に {warmedImages} 枚を GPU で準備した", Stopwatch.GetElapsedTime(warmStarted).TotalMilliseconds, 0);
             // ウィンドウを作ったスレッドだけを監視する。開始できなくても従来の演奏は継続。
@@ -1133,7 +1133,7 @@ namespace TakeTaikoSimulator.Scenes
             }
             if (endFadeElapsed < 0f)
             {
-                bool shown = end.Started ? end.IsFinished : danCombo == null && danEnd.Elapsed >= DanEndShowSeconds;
+                bool shown = danCombo != null ? end.IsFinished : danEnd.Elapsed >= DanEndShowSeconds;
                 if (shown && gameMs >= course.EndTimeMs + EndAfterChartEndMs) endFadeElapsed = 0f;
                 return;
             }
@@ -1162,6 +1162,15 @@ namespace TakeTaikoSimulator.Scenes
                 danCombo = !passed || DanView.Total(DanExamType.Miss) > 0 ? null
                     : DanView.Total(DanExamType.Good) > 0 ? PlayResult.FullCombo : PlayResult.DondaFullCombo;
                 SoundConfig sound = ConfigManager.Sound;
+                // 字のとなりでキャラが倒れる・踊る（12/30 たけらい「クリア失敗とかの表示が簡素すぎる」。前は字だけだった）
+                //   フルコンボ・ドンダフルコンボの大きい字は、始まってから1.03秒で出る（ゲーセンの六段の動画：402.0秒「合格」→ 403.0秒）
+                if (PlayEnd.HasDan)
+                {
+                    PlayResult shown = !passed ? PlayResult.Failed : danCombo ?? PlayResult.Clear;
+                    end.StartDan(shown, result == DanResultType.Gold);
+                    (endSounds[(int)shown] ?? endSounds[(int)PlayResult.Clear])?.Play((float)sound.GetFinalVolume(sound.SeVolume));
+                    return;
+                }
                 endSounds[(int)(result == DanResultType.Failed ? PlayResult.Failed : PlayResult.Clear)]?
                     .Play((float)sound.GetFinalVolume(sound.SeVolume));
                 return;

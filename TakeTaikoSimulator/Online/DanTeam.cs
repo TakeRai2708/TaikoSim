@@ -24,6 +24,8 @@ internal sealed class DanTeam
         var course = new DanCourse
         {
             JsonPath = source.JsonPath, FolderPath = source.FolderPath, Title = source.Title, DanIndex = source.DanIndex, Gauge = source.Gauge,
+            PlatePath = source.PlatePath, ShodanTextPaths = source.ShodanTextPaths,
+            ShodanRedTextPaths = source.ShodanRedTextPaths, ShodanGoldTextPaths = source.ShodanGoldTextPaths,
         };
         course.Songs.AddRange(source.Songs);
         Play = new DanPlay(course);

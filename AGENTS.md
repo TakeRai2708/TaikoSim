@@ -520,7 +520,7 @@ In A-Style they look like **sideways taiko drums** (Don-chan = red face, light-b
 - Per-song conditions: small slots on the right show finished songs' tags (1st) + that song's mini bar (same colors as the large bar) + number
 - The tag under the song title alternates between 「N曲目 / M曲」 and the genre (`genre` in `dan.json`) **about every 2 s**
 - The left panel's difficulty mark is the 「段位道場」 mark (red cloth bundle). Code-drawn if `MiniTaiko/CourseSymbol_Dan.png` is missing
-- End of the last song: on fail, a light-blue 「不合格」 on the lane (small characters on both sides; TakeTaikoSimulator shows text only) → fade → result. Pass not seen yet
+- End of the last song: on fail, a light-blue 「不合格」 on the lane (small characters on both sides; since 12/30 `PlayEnd.StartDan` draws them with the normal clear/fail motion) → fade → result. Pass not seen yet
 - Result per-song page: songs not reached show a grey plate with 「???」 and 「未到達」
 - Dan-select plates sit at **fixed places x = 190 + danIndex × 68** (20 slots; missing dans show faint plates)
 

@@ -211,6 +211,25 @@ namespace TakeTaikoSimulator.Charts
             return special.Length > 0 ? special : ShodanTextPaths;
         }
 
+        // 看板と昇段の絵を、ほかの段位から借りる。同じ題名・同じ番号の段位 → 無ければ、同じ番号の段位の看板だけ（四段なら、どれかの四段）
+        //   外伝（19）は1つ1つ別物なので、題名が同じものだけ
+        internal void UseImagesOf(IEnumerable<DanCourse> owned)
+        {
+            DanCourse[] same = owned.Where(c => c.DanIndex == DanIndex).ToArray();
+            DanCourse? twin = same.FirstOrDefault(c => c.Title == Title && c.Songs.Select(s => s.Title).SequenceEqual(Songs.Select(s => s.Title)))
+                ?? same.FirstOrDefault(c => c.Title == Title);
+            if (twin != null)
+            {
+                string[] Full(string[] paths) => paths.Select(p => Path.Combine(twin.FolderPath, p)).ToArray();
+                ShodanTextPaths = Full(twin.ShodanTextPaths);
+                ShodanRedTextPaths = Full(twin.ShodanRedTextPaths);
+                ShodanGoldTextPaths = Full(twin.ShodanGoldTextPaths);
+            }
+            else if (DanIndex is < 0 or > 18) return;
+            DanCourse? plate = twin is { PlatePath.Length: > 0 } ? twin : same.FirstOrDefault(c => c.PlatePath.Length > 0);
+            if (plate != null) PlatePath = Path.Combine(plate.FolderPath, plate.PlatePath);
+        }
+
         public List<DanSong> Songs { get; } = new();
 
         /// <summary>合格に必要な魂ゲージ(%)。

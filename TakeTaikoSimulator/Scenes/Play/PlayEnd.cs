@@ -27,6 +27,9 @@ namespace TakeTaikoSimulator.Scenes
         private const string ConfettiImage = Dir + "Confetti.png";                 // 520×368 が横10・縦5(50コマ。縦に読む)
         private const string StarImage = Dir + "Star.png";                         // 64×64
 
+        // 段位の字（800×150 が縦3段。金の合格・赤の合格・不合格）。大きさも出る場所も Text.png と同じなので、キャラの動きはふつうの演奏と同じものを使う
+        private const string DanTextImage = "Image/08.DanGame/End/Text.png";
+
         // 演出が始まってから暗くなり始めるまでの時間(TaikøNauts の動画で 6.9秒。クリア失敗・クリア成功とも同じ)
         public const float Duration = 6.9f;
 
@@ -112,6 +115,14 @@ namespace TakeTaikoSimulator.Scenes
         public float Elapsed { get; private set; }
         public bool IsFinished => Started && Elapsed >= Duration;
 
+        // 段位のとき、DanTextImage の何段目を出すか（-1 はふつうの演奏）
+        private int danRow = -1;
+        private string TextFile => danRow >= 0 ? DanTextImage : TextImage;
+        private int TextRow => danRow >= 0 ? danRow : Result == PlayResult.Failed ? 0 : 1;
+
+        /// <summary>段位の終わりも、キャラの動きつきで出せるスキンか</summary>
+        public static bool HasDan => SkinManager.GetTexture(DanTextImage) != null && SkinManager.GetTexture(CharaImage) != null;
+
         // 今が動画の何コマ目か
         private float Frame => StartFrame + Elapsed * Fps;
 
@@ -125,7 +136,15 @@ namespace TakeTaikoSimulator.Scenes
         {
             Started = true;
             Result = result;
+            danRow = -1;
             Elapsed = 0f;
+        }
+
+        /// <summary>段位の最後の曲の終わり：字は「合格」「不合格」。フルコンボ・ドンダフルコンボなら、約1秒後に大きい字に変わる</summary>
+        public void StartDan(PlayResult result, bool gold)
+        {
+            Start(result);
+            danRow = result == PlayResult.Failed ? 2 : gold ? 0 : 1;
         }
 
         public void Update(float dt)
@@ -150,7 +169,7 @@ namespace TakeTaikoSimulator.Scenes
             else
             {
                 float textAlpha = big ? 1f - Fade(f, BigTextFrame - 0.5f, 2f) : 1f;
-                if (textAlpha > 0f) DrawWipeText(1, f, textAlpha);
+                if (textAlpha > 0f) DrawWipeText(f, textAlpha);
                 if (Result == PlayResult.Clear) DrawClearFlash(f);
             }
 
@@ -181,35 +200,36 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // 文字を左から順に出す。細い縦の帯に分けて、右へ行くほど薄く描く
-        private static void DrawWipeText(int row, float f, float alpha)
+        private void DrawWipeText(float f, float alpha)
         {
-            if (f < TextWipeStart || SkinManager.GetTexture(TextImage) is not Texture2D tex) return;
-            float edge = TextGlyphLeft + (f - TextWipeStart) / TextWipeFrames * (TextGlyphRight - TextGlyphLeft + TextWipeSoft);
+            if (f < TextWipeStart || SkinManager.GetTexture(TextFile) is not Texture2D tex) return;
+            (float left, float right) = danRow >= 0 ? (265f, 540f) : (TextGlyphLeft, TextGlyphRight);
+            float edge = left + (f - TextWipeStart) / TextWipeFrames * (right - left + TextWipeSoft);
             const float strip = 8f;
             for (float x = 0; x < TextWidth; x += strip)
             {
                 float a = Math.Clamp((edge - (x + strip / 2f)) / TextWipeSoft, 0f, 1f) * alpha;
                 if (a <= 0f) break; // ここから右はまだ出ていない
-                DrawCell(tex, x, row * TextHeight, strip, TextHeight, TextX + x, TextY, a);
+                DrawCell(tex, x, TextRow * TextHeight, strip, TextHeight, TextX + x, TextY, a);
             }
         }
 
         // 「クリア失敗」：その場でだんだん濃くなる
-        private static void DrawFailText(float f)
+        private void DrawFailText(float f)
         {
-            if (SkinManager.GetTexture(TextImage) is not Texture2D tex) return;
-            DrawCell(tex, 0, 0, TextWidth, TextHeight, TextX, TextY, Fade(f, FailTextStart, FailTextFrames));
+            if (SkinManager.GetTexture(TextFile) is not Texture2D tex) return;
+            DrawCell(tex, 0, TextRow * TextHeight, TextWidth, TextHeight, TextX, TextY, Fade(f, FailTextStart, FailTextFrames));
         }
 
         // 「クリア成功」：踊り終わったところで、文字が一瞬白く光る
         // 白く光る絵を、演奏が始まる前に作っておく（作るときに GPU から読み戻すので、終わりの演出の中で作ると止まる）
-        public static void Prepare()
+        public static void Prepare(bool dan = false)
         {
-            SkinManager.GetWhiteTexture(TextImage);
+            SkinManager.GetWhiteTexture(dan ? DanTextImage : TextImage);
             SkinManager.GetWhiteTexture(CharaImage);
         }
 
-        private static void DrawClearFlash(float f)
+        private void DrawClearFlash(float f)
         {
             float white;
             if (f < ClearFlashStart) return;
@@ -220,8 +240,8 @@ namespace TakeTaikoSimulator.Scenes
                 float t = Math.Clamp((f - ClearFlashHold) / ClearFlashFall, 0f, 1f);
                 white = (1f - t) * (1f - t); // 早く戻って、最後はゆっくり
             }
-            if (white <= 0f || SkinManager.GetWhiteTexture(TextImage) is not Texture2D tex) return;
-            DrawCell(tex, 0, TextHeight, TextWidth, TextHeight, TextX, TextY, white);
+            if (white <= 0f || SkinManager.GetWhiteTexture(TextFile) is not Texture2D tex) return;
+            DrawCell(tex, 0, TextRow * TextHeight, TextWidth, TextHeight, TextX, TextY, white);
         }
 
         // 「フルコンボ!!」「ドンダフルコンボ!!」：真っ白な文字で出て、少しあとに色の文字に変わる
