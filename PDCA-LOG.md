@@ -2619,8 +2619,8 @@
 ## PDCA-20261229-09　T-Style（A-Style の文字を TakeTaiko にしたスキン）（`claude/win-1.2.5-takeaudio`、担当 Claude Code）
 
 - 依頼：たけらい「画像素材のすべて TaikoNauts を TakeTaiko に変えたい」「デモ画面のやつとか」「できたやつを T-Style としてフォルダに入れてほしい」
-- したこと：たけらいの PC の T-Style（A-Style のコピー）だけ、花の帯 3 枚・デモのロゴ 2 枚・お知らせの板・メニューのマーク・SkinConfig の名前を差しかえた。A-Style・R-Style は変えていない。素材は GitHub に入れない
-- 残したもの：作者の表示「TaikoNauts Development Team」（00.Demo/Animes/0/Logo.png）
+- したこと：たけらいの PC の T-Style（A-Style のコピー）だけ、花の帯 3 枚・デモのロゴ 2 枚・お知らせの板・メニューのマーク・SkinConfig の名前を差しかえた。A-Style は変えていない。素材は GitHub に入れない
+- あとで追加（たけらい「変えましょう！」）：デモの「TaikoNauts Development Team」も T-Style・R-Style で「TakeTaiko Development Team」に。R-Style はデモのロゴ 5 枚・お知らせの板・メニューのマークも差しかえ（元の 8 枚は PC の TakeTaiko/SkinBackup/R-Style に控え）。元のスキンの作者は、T-Style の SkinConfig の説明に残してある
 - ゲーム側：スキン名が A-Style のときだけの調整（風船の位置 +35px・ミニ太鼓の光 0.8・足りない音）が T-Style で効いていなかった → SkinManager.StyleName で同じ扱いにした
 - NOT RUN：実機で T-Style を選んで遊ぶこと
 
