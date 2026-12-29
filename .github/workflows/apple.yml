@@ -12,7 +12,7 @@ concurrency:
 jobs:
   ios:
     name: iPhone・iPad 版
-    runs-on: macos-26
+    runs-on: macos-26-intel   # arm の Mac は混んでいて、割り当てられないことが続いた（12/30）。できる物は同じ iPhone 用（arm64）
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
