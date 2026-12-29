@@ -143,12 +143,15 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawGaugeLabel()
         {
             if (dan.Course.Gauge.Red <= 0) return;
-            // A-Style：札の画像（タブと赤い矢印入り）を (1192, 163)。九段の動画のコマに重ねて測った
-            if (MenuSkin.Whole(ConditionPlate, new Rectangle(1192f, 163f, 610f, 86f), Color.White))
+            // A-Style：札の画像（タブと赤い矢印入り）。九段（100%）の動画のコマに重ねると (1192, 163) で、絵の中の矢印は左から 581.5px。
+            //   札はボーダーと一緒に左右へ動く：矢印がいつも目印の真上に来て、字の右はしは矢印の 31px 左（100% なら x1742、99% なら x1722）
+            float border = PlayHUD.NormaBorderX((int)Math.Clamp(dan.Course.Gauge.Red, 0, 100)), plateX = border - 581.5f;
+            if (MenuSkin.Whole(ConditionPlate, new Rectangle(plateX, 163f, 610f, 86f), Color.White))
             {
-                Centered("魂ゲージ", new Rectangle(1208f, 175f, 284f, 38f), 26f, Ink);
+                DanPanelAStyle.Heading("魂ゲージ", new Rectangle(plateX + 26f, 177f, 284f, 38f), 26f);
+                using OutlineRatioScope outline = UseOutlineRatio(DanPanelAStyle.HeadingOutline / 36f);
                 string label = $"{dan.Course.Gauge.Red} %以上";
-                OutlinedAt(label, GaugeTextRight - Measure(label, 40f).X, GaugeLabelY + 6f, 40f, Color.White, new Color(20, 20, 24, 255));
+                OutlinedAt(label, border - 31f - Measure(label, 36f).X, GaugeLabelY + 13f, 36f, Color.White, new Color(20, 20, 24, 255));
                 return;
             }
             Rectangle box = new(GaugeLabelX, GaugeLabelY, GaugeLabelWidth, GaugeLabelHeight);
@@ -162,7 +165,7 @@ namespace TakeTaikoSimulator.Scenes
             OutlinedAt(need, GaugeTextRight - width, GaugeLabelY + 6f, 40f, Color.White, new Color(20, 20, 24, 255));
 
             // ボーダーをさす赤い矢印（ゲージの白い目印の真上）
-            float ax = PlayHUD.NormaBorderX((int)Math.Clamp(dan.Course.Gauge.Red, 0, 100));
+            float ax = border;
             Color edge = new(60, 10, 10, 255), red = new(232, 30, 30, 255);
             DrawArrow(ax, edge, 3f);
             DrawArrow(ax, red, 0f);

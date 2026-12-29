@@ -731,7 +731,7 @@ namespace TakeTaikoSimulator.Overlays
         {
             KeyboardKey key = quit ? f.QuitKey : f.RetryKey;
             float y = ToScreenY(cursorY);
-            Gui.Label(quit ? "終了キー" : "リトライキー", LabelX, y + 4, 26);
+            Gui.TextAt(quit ? "終了キー" : "リトライキー", LabelX, y + 20, 26, Gui.TextColor);
             Rectangle box = new(ControlX, y + 3, RightEdge - ControlX - 100, 36);
             if (waitingFastQuit == quit) DrawWaitingBox(box, "キーを押してください");
             else if (Gui.Button(box, $"[ {key} ]")) waitingFastQuit = quit;
@@ -1500,7 +1500,7 @@ namespace TakeTaikoSimulator.Overlays
             }
 
             // ----- スキンフォルダ -----
-            Gui.Label("スキンフォルダ", LabelX, ToScreenY(cursorY) + 4, 26);
+            Gui.TextAt("スキンフォルダ", LabelX, ToScreenY(cursorY) + 20, 26, Gui.TextColor);
             cursorY += 40;
 
             string folderText = (string.IsNullOrWhiteSpace(skin.SkinsFolder) ? "（標準）" : "") + skin.GetSkinsFolderPath();
@@ -1537,7 +1537,7 @@ namespace TakeTaikoSimulator.Overlays
             List<string> names = visibleSkinNames;
             if (names.Count == 0)
             {
-                Gui.Label("使用するスキン", LabelX, ToScreenY(cursorY) + 4, 26);
+                Gui.TextAt("使用するスキン", LabelX, ToScreenY(cursorY) + 20, 26, Gui.TextColor);
                 FontManager.Draw("スキンがありません", ControlX, ToScreenY(cursorY) + 6, 24, ErrorColor);
                 cursorY += RowHeight;
                 NoteRow("スキンフォルダにスキン（A-Style など）を追加してください");
@@ -1581,7 +1581,7 @@ namespace TakeTaikoSimulator.Overlays
             //   今使っているスキンのキャラの Config.json の位置と大きさを、おすすめの値にする／元に戻す（Graphics/CharaPositionPreset.cs）
             if (!SkinManager.SystemSkin && SkinManager.CurrentPath != null)
             {
-                Gui.Label("キャラクターの位置", LabelX, ToScreenY(cursorY) + 4, 26);
+                Gui.TextAt("キャラクターの位置", LabelX, ToScreenY(cursorY) + 20, 26, Gui.TextColor);
                 cursorY += 40;
                 float half = (RightEdge - LabelX - 10) / 2f;
                 float rowY = ToScreenY(cursorY);
@@ -1690,7 +1690,7 @@ namespace TakeTaikoSimulator.Overlays
         private int SliderRow(string id, string label, int value, int min, int max, bool tenths = false)
         {
             float y = ToScreenY(cursorY);
-            Gui.Label(label, LabelX, y + 4, 26);
+            Gui.TextAt(label, LabelX, y + 20, 26, Gui.TextColor);
             RememberRow(label, y);
 
             Rectangle bar = new Rectangle(ControlX, y + 6, BoxX - ControlX - 12, 30);
@@ -1706,7 +1706,7 @@ namespace TakeTaikoSimulator.Overlays
         private void DisabledRow(string label, string value)
         {
             float y = ToScreenY(cursorY);
-            FontManager.Draw(label, LabelX, y + 4, 26, Gui.SubTextColor);
+            Gui.TextAt(label, LabelX, y + 20, 26, Gui.SubTextColor);
             RememberRow(label, y);
             Rectangle box = new Rectangle(ControlX, y + 3, RightEdge - ControlX, 36);
             Gui.DrawCentered(value, box, 22, Gui.SubTextColor);
@@ -1722,7 +1722,7 @@ namespace TakeTaikoSimulator.Overlays
         private int DropdownRow(string id, string label, string[] options, int selected)
         {
             float y = ToScreenY(cursorY);
-            Gui.Label(label, LabelX, y + 4, 26);
+            Gui.TextAt(label, LabelX, y + 20, 26, Gui.TextColor);
             RememberRow(label, y);
 
             // 2〜4個で字が短いものは、横に並んだ切り替えにする(1回で変えられる)。それ以外はプルダウンのまま
@@ -1898,7 +1898,7 @@ namespace TakeTaikoSimulator.Overlays
             foreach (KeyboardKey k in keys.ToList()) // 外すと一覧が変わるのでコピーして回す
             {
                 float keyY = ToScreenY(cursorY);
-                Gui.Label($"[ {k} ]", LabelX + 34, keyY + 4, 26);
+                Gui.TextAt($"[ {k} ]", LabelX + 34, keyY + 21, 26, Color.RayWhite);
 
                 Rectangle removeButton = new Rectangle(RightEdge - 44, keyY + 3, 40, 36);
                 if (Gui.Button(removeButton, "×"))
@@ -1933,7 +1933,7 @@ namespace TakeTaikoSimulator.Overlays
         private void SystemKeyRow(KeyConfig key, SystemAction action)
         {
             float y = ToScreenY(cursorY);
-            Gui.Label(KeyConfig.GetSystemActionName(action), LabelX, y + 4, 26);
+            Gui.TextAt(KeyConfig.GetSystemActionName(action), LabelX, y + 20, 26, Gui.TextColor);
 
             Rectangle box = new Rectangle(ControlX, y + 3, RightEdge - ControlX, 36);
             bool waiting = waitingTarget is KeyTarget t && !t.IsDrum && t.Action == action;
@@ -1957,7 +1957,7 @@ namespace TakeTaikoSimulator.Overlays
         private void FixedKeyRow(string label, string keyText)
         {
             float y = ToScreenY(cursorY);
-            Gui.Label(label, LabelX, y + 4, 26);
+            Gui.TextAt(label, LabelX, y + 20, 26, Gui.TextColor);
 
             Rectangle box = new Rectangle(ControlX, y + 3, RightEdge - ControlX, 36);
             SmoothShapes.Rounded(box, 0.18f, 8, Gui.BoxColor);

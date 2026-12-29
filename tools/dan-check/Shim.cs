@@ -19,6 +19,9 @@ namespace TakeTaikoSimulator.Charts
         public static DanClearRecord GetDanRecord(string key) =>
             DanRecords.TryGetValue(key, out DanClearRecord r) ? r : new DanClearRecord(false, SongClearType.None);
 
+        public static Dictionary<string, List<(string Key, long Value, bool Less)>> DanBest { get; } = new();
+        public static void SaveDanBest(string key, IEnumerable<(string Key, long Value, bool Less)> values) => DanBest[key] = values.ToList();
+
         public static int ActiveProfile => 1;
 
         public static void SaveDanRecord(string key, DanClearRecord record, int danIndex = -1) => DanRecords[key] = record;

@@ -76,6 +76,14 @@ try
     SongHistory.SaveRecord("test.tja", CourseType.Normal, SongClearType.AllPerfect, 5000, 3);
     Check(SongHistory.GetSummary(TakeTaikoSimulator.Configs.RecordGroup.Normal).DondaFullCombo == 1
         && SongHistory.GetSummary(TakeTaikoSimulator.Configs.RecordGroup.Normal).Cleared == 0, "保存後は5集計のキャッシュも更新");
+    // 段位の条件ごとの自己ベスト：不合格でも残る。可・不可は少ない方、ほかは多い方。合格の印は付かない
+    SongHistory.SaveDanBest("test/dan.json", [("Gauge", 100, false), ("Good", 146, true), ("Roll:0", 200, false)]);
+    SongHistory.SaveDanBest("test/dan.json", [("Gauge", 60, false), ("Good", 180, true), ("Roll:0", 344, false)]);
+    SongHistory.SelectProfile(SongHistory.ActiveProfile);   // 読み直しても残るか
+    var danBest = SongHistory.GetDanBest("test/dan.json");
+    Check(danBest?["Gauge"] == 100 && danBest["Good"] == 146 && danBest["Roll:0"] == 344, "段位の自己ベストは条件ごとに良い方");
+    Check(SongHistory.GetDanRecord("test/dan.json") is { Gold: false, Combo: SongClearType.None }
+        && SongHistory.GetEarnedDanRanks(SongHistory.ActiveProfile).Count == 0, "自己ベストだけでは合格にならない");
     // まだフォルダの無いデータ枠の初回保存。テスト前のフォルダは丸ごと戻す。
     string thirdFolder = Path.GetDirectoryName(SongHistory.ProfilePath(3))!;
     string thirdBackup = thirdFolder + ".record-check-" + Guid.NewGuid().ToString("N");

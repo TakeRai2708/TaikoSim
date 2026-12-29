@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Raylib_cs;
 using TakeTaikoSimulator.Charts;
+using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.UI;
 using static TakeTaikoSimulator.UI.MenuDraw;
 
@@ -32,14 +33,14 @@ namespace TakeTaikoSimulator.Scenes
         // ===== 測った場所 =====
         private const float TileLeft = 190f - 8f, TileStep = 68f, TileTop = 26f, TileWidth = 80f, TileHeight = 168f;
         private const float SelectedDrop = 22f;                          // 選んでいる札は22px 下がる
-        private static readonly Vector2 PanelAt = new(346f, 192f);
+        private static readonly Vector2 PanelAt = new(344f, 190f);
         private static readonly Vector2 SongBarAt = new(412f, 231f);
         private const float SongStep = 110f;
         private const float SideLeftX = 364f, SideRightX = 1800f, SideY = 215f;
         private const float CondBarX = 751f, CondBarY = 608f, CondStep = 132f;
         private const float ContentX = 768f, ContentY = 654f;            // コインの行（箱1つめ）
-        private const float ContentBarX = 775f, ContentBarY = 690f;      // 白いバーの行（箱1つめ）
-        private const float ColumnStep = 331f;                           // 曲ごと条件の列の間隔
+        private const float ContentBarX = 773f, ContentBarY = 690f;      // 白いバーの行（箱1つめ）
+        private const float ColumnStep = 326f;                           // 曲ごと条件の列の間隔
         private static readonly Vector2 GaugeBoxAt = new(434f, 611f);
         private static readonly Vector2 ConfirmAt = new(276f, 296f);
         // カーソルの枠のまんなか：スパナ・挑戦する・挑戦しない
@@ -125,7 +126,7 @@ namespace TakeTaikoSimulator.Scenes
             float size = name.Length <= 2 ? 39f : Math.Max(20f, 80f / name.Length);
             float step = name.Length <= 2 ? 40.5f : size * 1.02f;
             float first = top + TwoCenter - (name.Length - 1) * step / 2f;
-            Color ink = usable ? Ink : new Color(24, 18, 16, 200);
+            Color ink = Color.Black;   // 使えない段位の札も、字はまっ黒（12/30 の本家の録画）
             for (int i = 0; i < name.Length; i++)
                 Centered(name[i].ToString(CultureInfo.InvariantCulture),
                     new Rectangle(x, first + i * step - size / 2f - 2f, TileWidth, size + 4f), size, ink);
@@ -164,7 +165,8 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== パネル =====
 
-        public static void DrawPanel(DanCourse course)
+        /// <param name="bestAlpha">「自己ベスト」の濃さ（段位を選んだあと、じわっと出る）</param>
+        public static void DrawPanel(DanCourse course, float bestAlpha)
         {
             MenuSkin.Whole(Panel, new Rectangle(PanelAt.X, PanelAt.Y, 1522f, 858f), Color.White);
             // 左右の模様は段位の色（初段なら青緑）
@@ -174,11 +176,12 @@ namespace TakeTaikoSimulator.Scenes
             MenuSkin.Part(PanelSide, new Rectangle(side.X, 0, -40f, 806f), new Rectangle(SideRightX, SideY, 40f, 806f), Color.White);
 
             DrawSongs(course);
-            DrawConditions(course);
+            DrawConditions(course, bestAlpha);
         }
 
         // 課題曲の帯：玉（1st/2nd/3rd）と白い札と札の ★ は画像に入っている。札に難易度のマークとレベルの数字、右に曲名
         //   本家：マークは (529, 245)、★は (567, 309) がまんなかの黒い字、曲名は x635 から・まんなか y283 の白い字に黒い縁
+        private const float SongTitleSize = 39f, SongTitleOutline = 5.5f, LevelSize = 23f, TightKana = 3.4f, TightLatin = 1.8f;   // 12/30 の本家の録画で測った
         private static void DrawSongs(DanCourse course)
         {
             for (int i = 0; i < course.Songs.Count && i < 3; i++)
@@ -189,45 +192,83 @@ namespace TakeTaikoSimulator.Scenes
                     new Rectangle(SongBarAt.X, SongBarAt.Y + dy, 1380f, SongStep), Color.White);
 
                 int symbol = Math.Clamp((int)song.Course, 0, 4);
-                MenuSkin.Part(CourseSymbol, new Rectangle(symbol * 78f, 0, 78f, 52f), new Rectangle(529f, 245f + dy, 78f, 52f), Color.White);
+                MenuSkin.Part(CourseSymbol, new Rectangle(symbol * 78f, 0, 78f, 52f), new Rectangle(535f, 249.5f + dy, 66f, 44f), Color.White);
                 // 12/21 たけらい「★重なってる…スキンで描画あるときはそっち優先して」：A-Style の SongBar.png には札の ★ が入っている
                 //   （帯の中で x130〜153・y65〜88 → 画面 x542〜565・y296〜319）。うちは数字だけを ★ の右（札の右はし x616 まで）に出す
-                Outlined($"{song.Level}", new Rectangle(566f, 293f + dy, 48f, 30f), 28f, Ink, Color.White);
+                // 縁の無い黒い字（12/30 の本家の録画。前は大きい字に白い縁で、右に 8px ずれていた）
+                string level = $"{song.Level}";
+                Rectangle digit = FontManager.MeasureSkinMainInk(level, LevelSize);
+                FontManager.DrawSkinMain(level, 583f - digit.X - digit.Width / 2f, 308.5f + dy - digit.Y - digit.Height / 2f, LevelSize, Color.Black);
 
                 string name = song.IsHidden ? "???" : song.Title.Length > 0 ? song.Title : song.RelativePath;
-                float size = 44f;
-                float maxWidth = 1760f - 635f;
-                float width = Measure(name, size).X;
+                float size = SongTitleSize;
+                float maxWidth = 1760f - 638f;
+                float width = TightWidth(name, size);
                 if (width > maxWidth && width > 0) size *= maxWidth / width;
-                OutlinedAt(name, 640f, 283f + dy - size * 0.62f, size, Color.White, Ink);
+                Rectangle ink = FontManager.MeasureSkinMainInk("国", size);   // 曲名で高さが変わらないように、漢字1文字のまん中でそろえる
+                DrawTight(name, 638f - FontManager.MeasureSkinMainInk(name, size).X, 282.5f + dy - ink.Y - ink.Height / 2f, size, Color.White, Ink, SongTitleOutline);
             }
+        }
+
+        // 字の間をつめて書く（本家の曲名は、大きさ 39px で かな・漢字は1文字ごとに約 3.4px、英数字は約 1.8px せまい）
+        //   となりの字の縁が、前の字の白い所にかぶらないように、先に縁だけ全部描く
+        private static float TightWidth(string text, float size) =>
+            Measure(text, size).X - Tight(text, StringInfo.ParseCombiningCharacters(text) is { Length: > 0 } at ? at[^1] : 0, size);
+
+        // text の先頭から end 文字目までで、つめる長さ
+        private static float Tight(string text, int end, float size)
+        {
+            float sum = 0f;
+            foreach (int i in StringInfo.ParseCombiningCharacters(text))
+                if (i < end) sum += text[i] < 0x80 ? TightLatin : TightKana;
+            return sum * size / SongTitleSize;
+        }
+
+        private static void DrawTight(string text, float x, float y, float size, Color fill, Color outline, float thickness)
+        {
+            int[] at = StringInfo.ParseCombiningCharacters(text);
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = 0; i < at.Length; i++)
+                {
+                    string letter = text[at[i]..(i + 1 < at.Length ? at[i + 1] : text.Length)];
+                    float left = x + Measure(text[..at[i]], size).X - Tight(text, at[i], size);
+                    if (pass == 0) FontManager.DrawSkinMainOutlined(letter, left, y, size, outline, outline, thickness);
+                    else FontManager.DrawSkinMain(letter, left, y, size, fill);
+                }
         }
 
         // 合格条件：左に魂ゲージの箱、右に条件の箱を上から132px ずつ
         //   本家の段位選択では金の数は出していない（赤のボーダーだけ）
-        private static void DrawConditions(DanCourse course)
+        private static void DrawConditions(DanCourse course, float bestAlpha)
         {
+            var best = SongHistory.GetDanBest(SongHistory.KeyFor(course.JsonPath));
+            void Best(string key, float labelX, float right, float middle, string unit = "")
+            {
+                if (best != null && best.TryGetValue(key, out long value)) DrawBest($"{value}{unit}", labelX, right, middle, bestAlpha);
+            }
             // 魂ゲージ
             MenuSkin.Whole(GaugeBar, new Rectangle(GaugeBoxAt.X, GaugeBoxAt.Y, 333f, 184f), Color.White);
-            Centered("魂ゲージ", new Rectangle(GaugeBoxAt.X + 30f, GaugeBoxAt.Y + 8f, 266f, 36f), 24f, Ink);
+            DanPanelAStyle.Heading("魂ゲージ", new Rectangle(464f, 617.5f, 266f, 36f), 22f);
             MenuSkin.Part(ConditionContent, new Rectangle(0, 0, 333f, 50f), new Rectangle(439f, 667f, 333f, 50f), Color.White);
-            MenuSkin.Part(ConditionContent, new Rectangle(0, 200f, 333f, 50f), new Rectangle(423f, 721f, 333f, 50f), Color.White);
+            MenuSkin.Part(ConditionContent, new Rectangle(0, 200f, 333f, 50f), new Rectangle(433f, 721f, 313f, 50f), Color.White);
             if (course.Gauge.Red > 0)
-                NeedRight($"{course.Gauge.Red} %以上", 735f, 693f, 40f);
+                NeedRight($"{course.Gauge.Red} %以上", 735f, 693f, 36f);
+            Best(DanPlay.BestGauge, 457f, 735f, 746.5f, " %");
 
             for (int i = 0; i < course.Exams.Count && i < 3; i++)
             {
                 DanExam exam = course.Exams[i];
                 float dy = i * CondStep;
                 MenuSkin.Whole(ConditionBar, new Rectangle(CondBarX, CondBarY + dy, 1033f, 150f), Color.White);
-                Centered(exam.Label, new Rectangle(CondBarX + 30f, CondBarY + dy + 9f, 282f, 36f), 24f, Ink);
+                DanPanelAStyle.Heading(DanPanelAStyle.Label(exam.Type), new Rectangle(782.5f, 617.5f + dy, 282f, 36f), 22f);
 
                 string range = exam.IsLess ? "未満" : "以上";
                 if (!exam.PerSong)
                 {
                     MenuSkin.Part(ConditionContent, new Rectangle(0, 0, 333f, 50f), new Rectangle(ContentX, ContentY + dy, 333f, 50f), Color.White);
                     MenuSkin.Part(ConditionContent, new Rectangle(0, 200f, 333f, 50f), new Rectangle(ContentBarX, ContentBarY + dy, 333f, 50f), Color.White);
-                    NeedRight($"{exam.For(0).Red} {range}", 1085f, 679f + dy, 36f);
+                    NeedRight($"{exam.For(0).Red} {range}", 1085f, 678f + dy, 30f);
+                    Best(DanPlay.BestKey(exam, 0), 794f, 1087f, 715f + dy);
                     continue;
                 }
 
@@ -239,8 +280,9 @@ namespace TakeTaikoSimulator.Scenes
                     MenuSkin.Part(ConditionContent, new Rectangle(0, 50f * (1 + s), 333f, 50f),
                         new Rectangle(ContentX + dx, ContentY + dy, 333f, 50f), Color.White);
                     MenuSkin.Part(ConditionContent, new Rectangle(0, 200f, 333f, 50f),
-                        new Rectangle(ContentBarX + dx, ContentBarY + dy, 319f, 50f), Color.White);
-                    NeedRight($"{exam.Thresholds[s].Red} {range}", 1085f + dx, 679f + dy, 36f);
+                        new Rectangle(ContentBarX + dx, ContentBarY + dy, 333f, 50f), Color.White);
+                    NeedRight($"{exam.Thresholds[s].Red} {range}", 1085f + dx, 678f + dy, 30f);
+                    Best(DanPlay.BestKey(exam, s), 794f + dx, 1087f + dx, 715f + dy);
                 }
             }
         }
@@ -249,7 +291,20 @@ namespace TakeTaikoSimulator.Scenes
         private static void NeedRight(string text, float right, float centerY, float size)
         {
             float w = Measure(text, size).X;
-            OutlinedAt(text, right - w, centerY - size * 0.62f, size, Color.White, Ink);
+            using OutlineRatioScope outline = UseOutlineRatio(DanPanelAStyle.HeadingOutline / size);
+            OutlinedAt(text, right - w, centerY + 3f - size * 0.62f, size, Color.White, Ink);
+        }
+
+        // 白いバーの中の「自己ベスト　57」。縁の無い黒い字（12/30 の本家の録画 2026-12-30 01-10-31.mkv で測った）
+        //   labelX・right は字の見えている左はし・右はし、middle は上下のまん中
+        private const float BestLabelSize = 15.6f, BestValueSize = 27f;
+        private static void DrawBest(string value, float labelX, float right, float middle, float alpha)
+        {
+            if (alpha <= 0f) return;
+            Color ink = Fade(Color.Black, alpha);
+            Rectangle label = FontManager.MeasureSkinMainInk("自己ベスト", BestLabelSize), number = FontManager.MeasureSkinMainInk(value, BestValueSize);
+            FontManager.DrawSkinMain("自己ベスト", labelX - label.X, middle - label.Y - label.Height / 2f, BestLabelSize, ink);
+            FontManager.DrawSkinMain(value, right - number.X - number.Width, middle - number.Y - number.Height / 2f, BestValueSize, ink);
         }
 
         // ===== 確認ポップアップ =====

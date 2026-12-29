@@ -427,6 +427,11 @@ namespace TakeTaikoSimulator.Scenes
         private const string DanScoreBackground = "Image/08.DanGame/MiniTaiko/Background.png";
         private const string DanCourseSymbol = "Image/08.DanGame/MiniTaiko/CourseSymbol.png";
         private const string DanStopper = "Image/08.DanGame/Gauge/Condition_Stopper.png";
+        // 段位専用のゲージ（A-Style）。段差が無く、上から 1P・2P・目盛り（84px ずつ）。黄色い所は別の絵で、合格ボーダーより右にだけ重ねる
+        //   12/30 たけらい「100%の時の魂ゲージ黄色のところないはずなのにある」：前は、ふつうの演奏のゲージ（段差・黄色つき）を使っていた
+        private const string DanBase = "Image/08.DanGame/Gauge/Gauge_Base.png";
+        private const string DanBaseClear = "Image/08.DanGame/Gauge/Gauge_Base_Clear.png";
+        private const string DanRainbow = "Image/08.DanGame/Gauge/Rainbow.png";
 
         public void DrawPanel(Course course, bool dan = false)
         {
@@ -612,8 +617,9 @@ namespace TakeTaikoSimulator.Scenes
             }
         }
 
-        /// <summary>ノルマの境目（段差）の x。段位の「99%以上」の矢印と目印をここに合わせる</summary>
-        public static float NormaBorderX(int norma) => GaugeX + 12 + (norma / 2 - 1) * CellWidth;
+        /// <summary>段位の合格ボーダーの x。「99%以上」の矢印と目印をここに合わせる
+        ///   12/30 本家のスクショ（九段・100%以上）で、目印と矢印のまん中は x1773.5（前は 7.5px 左だった）</summary>
+        public static float NormaBorderX(int norma) => GaugeX + 12 + (norma / 2 - 1) * CellWidth + 7.5f;
 
         // result：リザルトの小さいゲージ。満タンでないときは「魂」を灰色（Soul_Text.png の1段目）にする
         //   11/13 たけらい「リザルトの魂ゲージ」：TaikøNauts の録画（2026-11-11 23-46-22.mp4 90秒）で、
@@ -651,13 +657,25 @@ namespace TakeTaikoSimulator.Scenes
             float templateStep = 12 + templateBorder * CellWidth;
             float stepX = 12 + borderCell * CellWidth;
 
+            Texture2D? flat = dan && !below ? SkinManager.GetTexture(DanBase) : null;   // 段位専用のゲージ
+            if (flat is Texture2D danFrame)
+            {
+                DrawPart(danFrame, new Rectangle(0, 0, danFrame.Width, 84), GaugeX, GaugeY);
+                float clearX = 12 + (borderCell + 1) * CellWidth;
+                if (clearX < 1057 && SkinManager.GetTexture(DanBaseClear) is Texture2D danClear)
+                    DrawPart(danClear, new Rectangle(clearX - 13, 0, 1057 - clearX, danClear.Height), GaugeX + clearX, GaugeY + 45);
+            }
+            else
+            {
             // ★11以上の追加ノルマにも合わせて、背景の段差を移す。
             DrawPart(frame, new Rectangle(0, (row + side) * 84, templateStep, 84), GaugeX, GaugeY, stepX, 84);
             DrawPart(frame, new Rectangle(templateStep, (row + side) * 84, 1062 - templateStep, 84),
                 GaugeX + stepX, GaugeY, 1062 - stepX, 84);
             DrawPart(frame, new Rectangle(1062, (row + side) * 84, 133, 84), GaugeX + 1062, GaugeY);
+            }
 
-            bool rainbow = allowRainbow && isMax && SkinManager.GetTexture(Rainbow) is Texture2D;
+            string rainbowFile = flat != null ? DanRainbow : Rainbow;
+            bool rainbow = allowRainbow && isMax && SkinManager.GetTexture(rainbowFile) is Texture2D;
             int filled = showValue ? Math.Clamp((int)(stats.Gauge / 2), 0, Cells) : 0;
 
             // 増えたマスを覚える（オレンジに光らせる）。減ったときは数だけ合わせる
@@ -666,17 +684,18 @@ namespace TakeTaikoSimulator.Scenes
             // クリアした瞬間から 0.5秒ごとに点滅を数える
             if (isClear && !wasClear) gaugeFlashElapsed = 0f;
             wasClear = isClear;
-            if (rainbow && SkinManager.GetTexture(Rainbow) is Texture2D rainbowTexture)
+            if (rainbow && SkinManager.GetTexture(rainbowFile) is Texture2D rainbowTexture)
             {
                 // 24枚は80/70/60%の3組×8コマ。組をまたぐと段差まで移動してしまう。
                 // TaikøNauts は色がなめらかに流れていたので、今のコマに次のコマを少しずつ重ねてつなぐ
-                float height = rainbowTexture.Height / 24f;
+                float height = rainbowTexture.Height / (flat != null ? 8f : 24f);   // 段位は8枚だけ
                 float framePosition = elapsed / RainbowFrameSeconds;
                 int current = (int)framePosition % 8;
                 int next = (current + 1) % 8;
                 float blend = framePosition - MathF.Floor(framePosition); // 次のコマの濃さ 0〜1
-                DrawRainbowFrame(rainbowTexture, row * 8 + current, height, Color.White);
-                DrawRainbowFrame(rainbowTexture, row * 8 + next, height, Raylib.ColorAlpha(Color.White, blend));
+                int group = flat != null ? 0 : row * 8;
+                DrawRainbowFrame(rainbowTexture, group + current, height, Color.White);
+                DrawRainbowFrame(rainbowTexture, group + next, height, Raylib.ColorAlpha(Color.White, blend));
 
                 void DrawRainbowFrame(Texture2D texture, int frameIndex, float frameHeight, Color tint)
                 {
@@ -688,7 +707,7 @@ namespace TakeTaikoSimulator.Scenes
                     float sourceY = frameIndex * frameHeight + inset;
                     rainbowY += inset;
                     frameHeight -= inset * 2;
-                    if (stats.Norma == templateNorma)
+                    if (flat != null || stats.Norma == templateNorma)
                         DrawPart(texture, new Rectangle(0, sourceY, texture.Width, frameHeight),
                             GaugeX + 6, rainbowY, tint: tint);
                     else
@@ -715,6 +734,19 @@ namespace TakeTaikoSimulator.Scenes
                 {
                     Rectangle source;
                     float y;
+                    if (flat != null)
+                    {
+                        bool passed = i > borderCell;   // 合格ボーダーより右のマスは黄色
+                        DrawLightCell(light, new Rectangle(passed ? 42 : 0, 33, 21, 33), GaugeX + 12 + i * CellWidth, GaugeY + 45, Color.White);
+                        if (passed) continue;
+                        if (flash > 0f)
+                            DrawLightCell(light, new Rectangle(42, 33, 21, 33), GaugeX + 12 + i * CellWidth, GaugeY + 45, Raylib.ColorAlpha(Color.White, flash));
+                        float fresh = NewCellGlow(cellAge[i]);
+                        if (fresh > 0f && mask is Texture2D danShape)
+                            DrawPart(danShape, new Rectangle(0, 0, danShape.Width, danShape.Height), GaugeX + 12 + i * CellWidth, GaugeY + 45,
+                                CellWidth, 33f, Raylib.ColorAlpha(NewCellColor, fresh * NewCellPeakAlpha));
+                        continue;
+                    }
                     if (i < borderCell) { source = new Rectangle(below ? 21 : 0, 33, 21, 33); y = GaugeY + 45; }
                     else
                     {
@@ -738,7 +770,9 @@ namespace TakeTaikoSimulator.Scenes
             Color markTint = Raylib.ColorAlpha(Color.White, GaugeMarkAlpha);
             Texture2D marks = PrepareCrispMarks(frame) ?? frame;
             float markTop = marks.Id == frame.Id ? MarkRowTop : 0f;
-            if (stats.Norma == templateNorma)
+            if (flat is Texture2D danMarks)
+                DrawPart(danMarks, new Rectangle(0, 168, danMarks.Width, 84), GaugeX, GaugeY, tint: markTint);
+            else if (stats.Norma == templateNorma)
                 DrawPart(marks, new Rectangle(0, markTop + row * 84, frame.Width, 84), GaugeX, GaugeY, tint: markTint);
             else
             {
@@ -786,7 +820,7 @@ namespace TakeTaikoSimulator.Scenes
             if (SkinManager.GetTexture(SoulText) is Texture2D text)
             {
                 float height = text.Height / 3f, soulY = below ? BelowFlip - 204 - 84 : 204;
-                int soulRow = result && !isMax ? 0 : 1;   // 0 = 灰色、1 = 白
+                int soulRow = result && !isMax || flat != null && !isClear ? 0 : 1;   // 0 = 灰色、1 = 白。段位は合格ボーダーに届くまで灰色
                 DrawPart(text, new Rectangle(0, soulRow * height, text.Width, height), 1792, soulY);
                 // 満タンで常時発光させず、飛んだ音符が到着したときだけ光を重ねる。
                 if (soulFlashAge < 0.16f)

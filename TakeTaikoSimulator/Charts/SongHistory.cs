@@ -349,6 +349,26 @@ namespace TakeTaikoSimulator.Charts
             Save();
         }
 
+        /// <summary>段位の、条件ごとの自己ベスト。最後まで受けたことがなければ null</summary>
+        public static IReadOnlyDictionary<string, long>? GetDanBest(string key) =>
+            Data.DanRecords.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Best;
+
+        /// <summary>条件ごとに、良い方（可・不可は少ない方、ほかは多い方）だけ上書きする。不合格でも残す</summary>
+        public static void SaveDanBest(string key, IEnumerable<(string Key, long Value, bool Less)> values)
+        {
+            if (key.Length == 0) return;
+            DanRecordEntry? e = Data.DanRecords.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (e == null)
+            {
+                e = new DanRecordEntry { Key = key };
+                Data.DanRecords.Add(e);
+            }
+            e.Best ??= new();
+            foreach (var (name, value, less) in values)
+                if (!e.Best.TryGetValue(name, out long old) || (less ? value < old : value > old)) e.Best[name] = value;
+            Save();
+        }
+
         /// <summary>
         /// プレイヤーデータの初期化：選んだ物だけ消して保存する（設定画面から。Configs/PlayerSettings.cs の PlayerDataReset）。
         /// 全部消すときは、ファイルごと消す（中身が壊れていて読めないデータも初期化できるように）
@@ -479,6 +499,7 @@ namespace TakeTaikoSimulator.Charts
         public bool Gold { get; set; }          // 金合格したことがあるか
         public int Combo { get; set; }          // SongClearType(クリア／フルコン／全良)
         public int DanIndex { get; set; } = -1; // 新しい合格記録は譜面を移動しても段位を選べるようにする
+        public Dictionary<string, long>? Best { get; set; }   // 条件ごとの自己ベスト（DanPlay.BestKey → 数）。前の記録には無い
     }
 
     public readonly record struct EarnedDanRank(int Index, bool Gold, int RankType);

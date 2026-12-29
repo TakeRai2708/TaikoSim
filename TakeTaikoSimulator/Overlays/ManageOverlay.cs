@@ -20,7 +20,8 @@ public sealed class ManageOverlay
 {
     private const float HeaderBottom = 92, FooterTop = 984, LeftWidth = 322, RightX = 1508;
     private const float ListX = LeftWidth + 26, ListRight = RightX - 26, ListTop = 306, HeadHeight = 48, RowHeight = 56;
-    private static readonly Rectangle SearchBox = new(ListX + 62, 236, 640, 52), SearchInner = new(ListX + 80, 247, 604, 34);
+    private static readonly Rectangle SearchBox = new(ListX + 62, 236, 640, 52);
+    private static Rectangle SearchInner => new(ListX + 80, TextField.CenterY(SearchBox, 24), 604, 34);
     private static readonly Rectangle NoClick = new(0, 0, 0, 0);
 
     // 状態の名前・説明・色（札の地と字、左の一覧の丸）

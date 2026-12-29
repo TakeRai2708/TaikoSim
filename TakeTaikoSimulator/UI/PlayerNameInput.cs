@@ -10,7 +10,8 @@ namespace TakeTaikoSimulator.UI;
 public sealed class PlayerNameInput
 {
     private static readonly Rectangle Box = new(520, 480, 880, 96);
-    private static readonly Rectangle Inner = new(Box.X + 25, Box.Y + 18, 838, 60);
+    private static readonly Rectangle InnerSize = new(Box.X + 25, Box.Y + 18, 838, 60);
+    private Rectangle Inner => InnerSize with { Y = TextField.CenterY(Box, TextSize) };
     private readonly TextInputBuffer input = new();
     public string Value => input.Text;
     public string Error { get; set; } = "";
@@ -41,7 +42,7 @@ public sealed class PlayerNameInput
         return TextField.Enter && (allowEmpty || Value.Trim().Length > 0);
     }
     // 長い名前は、箱に入る大きさまで小さくする
-    private float TextSize => 40 * Math.Min(1, (Inner.Width - 8) / Math.Max(1, FontManager.Measure(Value + WindowsIme.CompositionText, 40).X));
+    private float TextSize => 40 * Math.Min(1, (InnerSize.Width - 8) / Math.Max(1, FontManager.Measure(Value + WindowsIme.CompositionText, 40).X));
     public void Draw()
     {
         // 11/12 たけらい「プレイヤー名入力が旧UIになってる」→ 設定画面と同じ見た目（Gui.cs の色・角丸・光）に合わせた

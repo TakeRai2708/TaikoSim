@@ -64,6 +64,8 @@ namespace TakeTaikoSimulator.Scenes
         // 段位プレート：本家の段位選択（ニジイロ・達人のスクショ）は x145〜375・y205〜、幅約230・高さ約485。
         //   縦横比は保ってこの枠に収める（10/31 に測り直した。前は高さ320で小さかった）
         private const float PlateX = 145f, PlateY = 205f, PlateWidth = 230f, PlateHeight = 485f;
+        // A-Style は TaikøNauts の段位選択と同じ（12/30 の録画に八段の看板の絵を重ねて測った：等倍 190x371 で左上が 180,272）
+        private static readonly Rectangle PlateAStyle = new(180f, 272f, 190f, 371f);
 
         // 色（動画から拾った）
         private static readonly Color Cream = new(250, 242, 218, 255);
@@ -422,8 +424,9 @@ namespace TakeTaikoSimulator.Scenes
             else DrawBackground();
 
             float frame = IntroFrame;
-            // 右上の「OK」とタイマーの飾り（パネルより下に描く）
-            if (frame >= HeaderFrame) MenuSkin.Whole(HeaderImage, new Rectangle(0, 0, Screen.Width, Screen.Height), Color.White);
+            // 右上の「OK」と数字の丸。段位の板が出てからは、板の手前に描き直す（12/30 の本家の録画：丸の下が板にかぶっていた）
+            void DrawHeader() { if (frame >= HeaderFrame) MenuSkin.Whole(HeaderImage, new Rectangle(0, 0, Screen.Width, Screen.Height), Color.White); }
+            if (frame < PanelFrom) DrawHeader();
             if (frame < TilesFrom) return;   // 扉・道場の間は、ほかに何も出さない
 
             if (DanList.IsScanning || !DanList.IsScanned)
@@ -455,6 +458,7 @@ namespace TakeTaikoSimulator.Scenes
                     DrawCourseShifted(current, introOffset + slideDirection * SlideDistance * (1f - EaseOut(into)));
                 }
             }
+            if (frame >= PanelFrom) DrawHeader();
             // どんちゃん：入りの演出が終わってから、パネルより手前に
             //   11/8 たけらい「どんちゃんが隠れてる」。本家（10/31 の録画）は、どんちゃんの右のふちがパネルの左の枠にかぶっていた
             //   12/24 たけらい「どんちゃんの座標、段位のもおなじようにしてほしい」→ 選曲と同じ位置・大きさ（スキンの danSelectX などは使わない）
@@ -619,17 +623,22 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawPlate(DanCourse course)
         {
             if (Plate(course) is not Texture2D plate || plate.Id == 0) return;
+            Rectangle box = DanSelectAStyle.Available ? PlateAStyle : new Rectangle(PlateX, PlateY, PlateWidth, PlateHeight);
 
             Raylib.DrawTexturePro(plate, new Rectangle(0, 0, plate.Width, plate.Height),
-                DanPanel.FitPlate(plate, PlateX, PlateY, PlateWidth, PlateHeight), System.Numerics.Vector2.Zero, 0f, Color.White);
+                DanPanel.FitPlate(plate, box.X, box.Y, box.Width, box.Height), System.Numerics.Vector2.Zero, 0f, Color.White);
         }
+
+        // 「自己ベスト」は、板が入ってきたあとに 1秒かけてじわっと出る（本家の録画 2026-12-30 01-10-31.mkv）
+        private float BestAlpha(DanCourse course) =>
+            course == slidingFrom && slideTime < SlideOut ? 1f : Math.Clamp(slideTime - SlideOut - SlideIn, 0f, 1f);
 
         // 中央のクリーム色の大パネル
         private void DrawPanel(DanCourse course)
         {
             if (DanSelectAStyle.Available)
             {
-                DanSelectAStyle.DrawPanel(course);
+                DanSelectAStyle.DrawPanel(course, BestAlpha(course));
                 return;
             }
 
@@ -716,6 +725,17 @@ namespace TakeTaikoSimulator.Scenes
             // 魂ゲージは左に独立
             DrawCondBox(new Rectangle(GaugeBoxX, CondTop, GaugeBoxWidth, GaugeBoxHeight),
                 "魂ゲージ", GaugeNeedText(course), null, 0);
+            // 白いバーの中に自己ベスト
+            var best = SongHistory.GetDanBest(SongHistory.KeyFor(course.JsonPath));
+            void Best(string key, Rectangle bar, string unit = "")
+            {
+                if (best == null || !best.TryGetValue(key, out long value)) return;
+                Color ink = Fade(Ink, BestAlpha(course));
+                string text = $"{value}{unit}";
+                Text("自己ベスト", bar.X + 12f, bar.Y + bar.Height / 2f - 9f, 15f, ink);
+                Text(text, bar.X + bar.Width - 14f - Measure(text, 22f).X, bar.Y + bar.Height / 2f - 13f, 22f, ink);
+            }
+            Best(DanPlay.BestGauge, new(GaugeBoxX + 14f, CondTop + GaugeBoxHeight - 34f, GaugeBoxWidth - 28f, 24f), " %");
 
             // ほかの条件は右に縦積み
             float y = CondTop;
@@ -724,6 +744,10 @@ namespace TakeTaikoSimulator.Scenes
                 DanExam exam = course.Exams[i];
                 if (y + CondBoxHeight > CondFrameBottom + 4f) break;   // 入りきらないぶんは出さない
                 DrawCondBox(new Rectangle(CondBoxX, y, CondBoxWidth, CondBoxHeight), exam.Label, "", exam, 0);
+                int bars = exam.PerSong ? Math.Min(exam.Thresholds.Length, 5) : 1;
+                float barWidth = (CondBoxWidth - 28f) / bars;
+                for (int s = 0; s < bars; s++)
+                    Best(DanPlay.BestKey(exam, s), new(CondBoxX + 14f + s * barWidth, y + CondBoxHeight - 29f, barWidth - (bars > 1 ? 12f : 0f), 21f));
                 y += CondBoxStep;
             }
         }

@@ -302,10 +302,27 @@ namespace TakeTaikoSimulator.Charts
             return false;
         }
 
+        // ===== 条件ごとの自己ベスト（12/30 たけらい「受けた段位こんな感じに自己べ表示してほしい」） =====
+
+        public const string BestGauge = "Gauge";
+
+        /// <summary>自己ベストの名前。曲ごと条件は、曲の番号も付ける</summary>
+        public static string BestKey(DanExam exam, int songIndex) => exam.PerSong ? $"{exam.Type}:{songIndex}" : exam.Type.ToString();
+
+        /// <summary>この挑戦の、条件ごとの数</summary>
+        public IEnumerable<(string Key, long Value, bool Less)> BestValues()
+        {
+            yield return (BestGauge, (long)Math.Floor(Gauge), false);
+            foreach (DanExam exam in Course.Exams)
+                for (int i = 0; i < (exam.PerSong ? Math.Min(exam.Thresholds.Length, SongCount) : 1); i++)
+                    yield return (BestKey(exam, i), Amount(exam, i), exam.IsLess);
+        }
+
         /// <summary>結果をクリア記録に残す（次の段位の解禁条件に効く）</summary>
         public void SaveRecord()
         {
             if (AutoPlayed || Quit) return;   // オート・途中でやめたときは記録しない
+            SongHistory.SaveDanBest(SongHistory.KeyFor(Course.JsonPath), BestValues());   // 不合格でも残す
             DanResultType result = Overall();
             if (result is DanResultType.None or DanResultType.Failed) return;
 

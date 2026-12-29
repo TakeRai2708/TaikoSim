@@ -291,6 +291,14 @@ namespace TakeTaikoSimulator.UI
             FontManager.Draw(text, x, y, size, TextColor);
         }
 
+        // 漢字1文字の、見えている所のまん中（字の行の上から測った距離）。文が違っても同じ値なので、横に並べた字の高さがそろう
+        public static float InkMiddle(float size) => FontManager.MeasureInk("国", size) is var ink ? ink.Y + ink.Height / 2f : 0f;
+
+        /// <summary>middle：字の上下のまん中を置く高さ。横に並ぶボタンやスイッチと、同じ値を渡せばそろう
+        ///   （12/30 たけらい「ところどころ文字の位置バラバラなところ多くない？」：字の行の上を1つずつ手で決めていて、ボタンと最大 6px ずれていた）</summary>
+        public static void TextAt(string text, float x, float middle, float size, Color color) =>
+            FontManager.Draw(text, x, MathF.Round(middle - InkMiddle(size)), size, color);
+
         // 四角の真ん中に文字を書く
         public static void DrawCentered(string text, Rectangle area, float size, Color color)
         {
@@ -337,7 +345,7 @@ namespace TakeTaikoSimulator.UI
         public static bool Checkbox(Rectangle area, string text, bool value)
         {
             bool hover = Hovering(area);
-            Label(text, area.X, area.Y + 4, 26);
+            TextAt(text, area.X, area.Y + area.Height / 2f, 26, TextColor);
 
             // ON/OFF は共通の丸いノブにする。丸は 0.1秒くらいでスッとすべって、色もじわっと変わる
             Rectangle track = new Rectangle(area.X + area.Width - 70, area.Y + (area.Height - 34) / 2f, 66, 34);
