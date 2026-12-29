@@ -569,9 +569,42 @@ namespace TakeTaikoSimulator.Graphics
             }
         }
 
+        private static readonly HashSet<(string Path, uint Id)> warmed = new();
+        private static RenderTexture2D warmTarget;
+
+        // 読み込んだ画像を、見えない小さな所に1回ずつ描いておく。
+        //   GPU（とくに DirectX 11 の ANGLE）は、画像を初めて描く瞬間に本当の準備をする。それが演奏中に来ると、
+        //   クリアで背景が変わった瞬間などに最大 10ms 止まっていた（12/29 たけらい「プレイ中かくつくときある」の記録）。
+        //   曲の読み込みの最後に呼ぶ。前に済ませた画像は飛ばす。戻り値は今回準備した枚数
+        public static int WarmTextures()
+        {
+            int count = 0;
+            foreach ((string path, Texture2D? texture) in textures) Warm(path, texture);
+            foreach ((string path, Texture2D? texture) in whiteTextures) Warm("白:" + path, texture);
+            foreach (Texture2D? cell in gaugeGlowCells) Warm("光るマス", cell);
+            Warm("魂の点", soulExplosionDot);
+            foreach (Texture2D dancer in PlayDancers.LoadedTextures) Warm($"踊り子 {PlayDancers.LoadCount}", dancer);
+            if (count > 0) Raylib.EndTextureMode();
+            return count;
+
+            void Warm(string name, Texture2D? texture)
+            {
+                if (texture is not Texture2D ready || !warmed.Add((name, ready.Id))) return;
+                if (count++ == 0)
+                {
+                    if (warmTarget.Id == 0) warmTarget = Raylib.LoadRenderTexture(8, 8);
+                    Raylib.BeginTextureMode(warmTarget);
+                }
+                Raylib.DrawTexturePro(ready, new Rectangle(0, 0, ready.Width, ready.Height), new Rectangle(0, 0, 8, 8), Vector2.Zero, 0f, Color.White);
+            }
+        }
+
         // 読み込んだ画像を全部捨てる
         private static void UnloadTextures()
         {
+            warmed.Clear();
+            if (warmTarget.Id != 0) Raylib.UnloadRenderTexture(warmTarget);
+            warmTarget = default;
             PlayBackground.UnloadSkin();
             if (soulExplosionDot is Texture2D dot) Raylib.UnloadTexture(dot);
             soulExplosionDot = null;

@@ -202,6 +202,13 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // 「クリア成功」：踊り終わったところで、文字が一瞬白く光る
+        // 白く光る絵を、演奏が始まる前に作っておく（作るときに GPU から読み戻すので、終わりの演出の中で作ると止まる）
+        public static void Prepare()
+        {
+            SkinManager.GetWhiteTexture(TextImage);
+            SkinManager.GetWhiteTexture(CharaImage);
+        }
+
         private static void DrawClearFlash(float f)
         {
             float white;

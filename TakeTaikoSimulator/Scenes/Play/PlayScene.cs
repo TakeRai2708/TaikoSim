@@ -532,6 +532,10 @@ namespace TakeTaikoSimulator.Scenes
                 danShutter.StartFirst(title, subtitle);
                 nowMs = -DanFirstSongStartMs;   // 1曲目の 0秒は、画面が明るくなり始めてから 6.69秒
             }
+            long warmStarted = Stopwatch.GetTimestamp();
+            PlayEnd.Prepare();
+            int warmedImages = SkinManager.WarmTextures();   // 初めて描く画像の準備を、演奏が始まる前に済ませる
+            DebugLog.Event("画像", $"演奏の前に {warmedImages} 枚を GPU で準備した", Stopwatch.GetElapsedTime(warmStarted).TotalMilliseconds, 0);
             // ウィンドウを作ったスレッドだけを監視する。開始できなくても従来の演奏は継続。
             // F8がOFFでもWindows側の時刻を拾う。使えなければRaylib取得時刻で代用。
             windowsInput.CaptureEnabled = windowsInput.Start();

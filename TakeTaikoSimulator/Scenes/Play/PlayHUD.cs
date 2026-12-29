@@ -215,11 +215,19 @@ namespace TakeTaikoSimulator.Scenes
         //     0.01〜0.10   もやが数字のそばから左右へ伸びながら明るくなる（0.10 がいちばん明るい）
         //     0.15〜0.18   落ち着いた明るさになって、そのまま続く
         //     0.125〜      小さい光が、0.5秒ごとに同じ順番でまたたく（1つは 0.1 秒：大きくなって小さくなる）
+        //     0.2〜         細い光の線が、1秒ごとに数字のそばから左右の外へ飛んでいく（1本 0.15〜0.2 秒）
         //   小さい光の場所と順番は、A-Style の ScoreRecord_StarEffect.aup2 のとおり（録画の場所とも同じだった）
+        //   もやの絵には線も描き込まれていて、止まった線に見えたので、もやはコードで作ったなめらかな絵を使う（12/29 たけらい「自己べなった後もちょっと動いてる」）
         private const string ScoreRecordEffect = Dir + "MiniTaiko/ScoreRecord_Effect.png";
         private const float BestGlowX = 163.5f, BestGlowY = 311f;
         private const float BestSparkStart = 0.125f, BestSparkPeriod = 0.5f, BestSparkSeconds = 0.1f;
-        private static readonly float[] BestHazeLengths = { 1.16f, 0.90f };
+        private const float BestStreakStart = 0.2f, BestStreakPeriod = 1f, BestStreakSpeed = 370f, BestStreakLength = 44f;
+        // 光の線：高さ(まんなかからのずれ)・飛び始める時間(秒)・濃さ・右へ飛ぶか
+        private static readonly (float Y, float Start, float Strength, bool Right)[] BestStreaks =
+        {
+            (-8f, 0.52f, 1f, false), (-1f, 0.50f, 0.9f, false), (14f, 0.54f, 0.8f, false), (5f, 0.02f, 0.55f, false), (-11f, 0.08f, 0.45f, false),
+            (-8f, 0.77f, 0.9f, true), (0f, 0.80f, 1f, true), (13f, 0.78f, 0.9f, true), (12f, 0.28f, 0.8f, true), (5f, 0.30f, 0.6f, true), (-9f, 0.04f, 0.45f, true),
+        };
         private static readonly Color BestGlowColor = new(173, 127, 0, 255);
         // まんなかからのずれと、光り始める時間（60分の1秒）
         private static readonly (float X, float Y, int[] Starts)[] BestSparks =
@@ -244,14 +252,15 @@ namespace TakeTaikoSimulator.Scenes
             Raylib.BeginBlendMode(BlendMode.Additive);
             if (front)
             {
-                DrawBestHaze(art, spread, appear * (0.30f + 0.21f * flash), Color.White);
+                DrawBestHaze(spread, appear * (0.30f + 0.21f * flash), Color.White);
+                DrawBestStreaks(t);
                 DrawBestDigitGlow(art, t, near * (0.42f - 0.20f * appear), Color.White);
                 DrawBestSparks(art, t);
             }
             else
             {
                 // 赤い板の上では、本家は赤より緑のほうが強く足されて、だいだい色に寄る
-                DrawBestHaze(art, spread, appear * (0.25f + 0.29f * flash), new Color(50, 255, 0, 255));
+                DrawBestHaze(spread, appear * (0.25f + 0.29f * flash), new Color(50, 255, 0, 255));
                 // 数字のすきまと左右のはしの強い光（もやと同じ高さの帯の中だけ）
                 DrawBestDigitGlow(art, t, near * (0.78f - 0.40f * appear), new Color(190, 255, 0, 255));
             }
@@ -277,32 +286,74 @@ namespace TakeTaikoSimulator.Scenes
                     float p = (now - start / 60f) / BestSparkSeconds;
                     if (p is <= 0f or >= 1f) continue;
                     float size = 1f - Math.Abs(p * 2f - 1f);
-                    DrawBestSpot(art, BestGlowX + x, BestGlowY + y, 28f * size, 28f * size, 1f, Color.White);
-                    SmoothShapes.Circle(new Vector2(BestGlowX + x, BestGlowY + y), 6f * size, new Color(90, 100, 60, 255));   // まんなかは明るい
+                    DrawBestSpot(art, BestGlowX + x, BestGlowY + y, 21f * size, 21f * size, 0.7f, Color.White);
+                    SmoothShapes.Circle(new Vector2(BestGlowX + x, BestGlowY + y), 3.5f * size, new Color(70, 75, 40, 255));   // まんなかは少し明るい
                 }
         }
 
-        private static void DrawBestHaze(Texture2D? art, float spread, float alpha, Color tint)
+        // もや：録画で測った明るさの形（縦と横）から作った、なめらかな絵を1枚使う
+        private const int BestHazeWidth = 456, BestHazeHeight = 44;
+        private static Texture2D bestHaze;
+
+        // 左右：まんなかから 105px までは同じ明るさで、外へなめらかに薄くなる（右は、暗い板のはしから先は弱く）。上下：まんなかがいちばん明るい山の形
+        private static float BestHazeShape(float x, float y)
+        {
+            float side = Math.Clamp((MathF.Abs(x) - 105f) / 120f, 0f, 1f), edge = Math.Clamp((MathF.Abs(y) - 2f) / 18f, 0f, 1f);
+            return (1f - 0.65f * Math.Clamp((x - 138f) / 8f, 0f, 1f)) * (1f - side * side * (3f - 2f * side)) * (1f - edge * edge * (3f - 2f * edge));
+        }
+
+        private static unsafe Texture2D BestHaze()
+        {
+            if (bestHaze.Id != 0) return bestHaze;
+            Image image = Raylib.GenImageColor(BestHazeWidth, BestHazeHeight, Color.Blank);
+            Color* pixels = (Color*)image.Data;
+            for (int y = 0; y < BestHazeHeight; y++)
+                for (int x = 0; x < BestHazeWidth; x++)
+                    pixels[y * BestHazeWidth + x] = new Color(BestGlowColor.R, BestGlowColor.G, (byte)0,
+                        (byte)MathF.Round(217f * BestHazeShape(x + 0.5f - BestHazeWidth / 2f, y + 0.5f - BestHazeHeight / 2f)));
+            bestHaze = Raylib.LoadTextureFromImage(image);
+            Raylib.UnloadImage(image);
+            Raylib.SetTextureFilter(bestHaze, TextureFilter.Bilinear);
+            return bestHaze;
+        }
+
+        // 終わるときに1回呼ぶ
+        public static void UnloadBestGlow()
+        {
+            if (bestHaze.Id != 0) Raylib.UnloadTexture(bestHaze);
+            bestHaze = default;
+        }
+
+        private static void DrawBestHaze(float spread, float alpha, Color tint)
         {
             if (alpha <= 0f) return;
-            if (art is Texture2D texture)
+            float width = BestHazeWidth * spread;
+            Raylib.DrawTexturePro(BestHaze(), new Rectangle(0, 0, BestHazeWidth, BestHazeHeight),
+                new Rectangle(BestGlowX - width / 2f, BestGlowY + 2.5f - BestHazeHeight / 2f, width, BestHazeHeight), Vector2.Zero, 0f, Raylib.ColorAlpha(tint, alpha));
+        }
+
+        // もやの中を、外へ飛んでいく細い光の線（両はしは、すっと消える）
+        private static void DrawBestStreaks(float t)
+        {
+            if (t < BestStreakStart) return;
+            float now = (t - BestStreakStart) % BestStreakPeriod;
+            foreach ((float y, float start, float strength, bool right) in BestStreaks)
             {
-                // 上のもやの部分だけ（まんなかは絵の x 220・y 36）。長さを変えて2枚重ねて、左右をゆるやかに薄くする
-                float height = Math.Min(76, texture.Height);
-                foreach (float length in BestHazeLengths)
-                {
-                    float k = spread * length;
-                    Raylib.DrawTexturePro(texture, new Rectangle(0, 0, texture.Width, height),
-                        new Rectangle(BestGlowX - 220f * k, BestGlowY - 36f, texture.Width * k, height), Vector2.Zero, 0f, Raylib.ColorAlpha(tint, alpha * 0.5f));
-                }
-                return;
-            }
-            // 絵が無いスキン：だ円を重ねて、ふちをぼかす
-            Color color = BestTint(tint);
-            for (int i = 0; i < 16; i++)
-            {
-                float w = (344f - i * 13f) * spread, h = 42f - i * 1.2f;
-                SmoothShapes.Rounded(new Rectangle(BestGlowX - w / 2f, BestGlowY - h / 2f, w, h), 1f, 12, Raylib.ColorAlpha(color, alpha * 0.07f));
+                float age = now - start;
+                if (age < 0f) age += BestStreakPeriod;
+                if (t - BestStreakStart < age) continue;   // まだ1周目で、始まっていない
+                float head = 88f + age * BestStreakSpeed;   // まんなかから、線の先までの長さ（数字の下から出てくる）
+                float tail = Math.Max(88f, head - BestStreakLength);
+                if (tail > 165f) continue;
+                // 外へ行くほど薄くする（右は板のはし、左は画面のはしの手前で消える）
+                float alpha = strength * 0.30f * Math.Clamp((165f - tail) / 50f, 0f, 1f);
+                head = Math.Min(head, 165f);
+                if (head - tail < 2f) continue;
+                Color bright = new(255, 225, 120, (int)(alpha * 255f)), clear = new(255, 225, 120, 0);
+                float middle = (head - tail) / 2f;
+                float x = right ? BestGlowX + tail : BestGlowX - head;
+                Raylib.DrawRectangleGradientEx(new Rectangle(x, BestGlowY + y, middle, 1.5f), clear, clear, bright, bright);
+                Raylib.DrawRectangleGradientEx(new Rectangle(x + middle, BestGlowY + y, middle, 1.5f), bright, bright, clear, clear);
             }
         }
 

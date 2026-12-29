@@ -171,6 +171,7 @@ namespace TakeTaikoSimulator
             NamePlate.Clear();
             SkinManager.Unload();
             FontManager.Unload();
+            PlayHUD.UnloadBestGlow();
             UI.UiTheme.Clear();   // パネル・トーストのグラデーションの絵
             Screen.Unload();
             AppWindow.CloseWindow();
