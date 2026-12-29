@@ -311,7 +311,8 @@ namespace TakeTaikoSimulator.Audio
         public bool TryGetPlayingPositionMs(out double positionMs)
         {
             positionMs = lastPositionMs;
-            // 出力が止まって時計が古くなったら、「再生中」とは言わない（譜面が、止まった曲を待って止まってしまうため）
+            // 出力が止まって時計が古くなったら（先に延ばしてよい長さを過ぎたら）、「再生中」とは言わない。
+            //   機器が抜けてから気づくまでの間、止まった位置に譜面を合わせて、譜面まで引き戻されるのを防ぐ
             if (current is not { } stream || TakeAudioOutput.Engine is not { Clock: { } clock } engine || (attachedTo is { } owner && owner != engine)
                 || !clock.TryRead(out OutputClockReading reading) || IsStale(reading))
             {
@@ -328,7 +329,7 @@ namespace TakeTaikoSimulator.Audio
         }
 
         private static bool IsStale(OutputClockReading reading) =>
-            ((double)SongClock.NowQpc100ns() - reading.Qpc100ns) / 10000d > Math.Max(100, TakeAudioOutput.MaxExtrapolationMs * 3);
+            ((double)SongClock.NowQpc100ns() - reading.Qpc100ns) / 10000d > TakeAudioOutput.MaxExtrapolationMs;
 
         public bool IsPlaying => TryGetPlayingPositionMs(out _);
 
