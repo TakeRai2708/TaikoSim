@@ -2604,6 +2604,13 @@
 - 気になったが変えていない：演奏速度を遅くした記録も、ふつうの王冠・スコアとして残る（たけらいに聞く）。`SkinManager.PreloadPlayTextures` は使っていない（ファイル分けのときに消す）
 - NOT RUN：Windows 実機、実際の音、本物の EOS で2台
 
+## PDCA-20261230-08　Android・iPhone 版 0.2.4：リプレイの画面のボタンがさわれない（`claude/android-probe`・`claude/ios-ipa-0.2.3`、担当 Claude Code）
+
+- Plan：12/30 たけらい「android版は？」。新しい版を作ったら、エミュレーターのテストが「着せ替えに入れない」で止まった（モード選択に「リプレイ」が増えて、テストが1つずれていた）。調べる途中で、リプレイの一覧と再生の下のボタンが、画面の太鼓に取られて押せないことも見つけた。
+- Do：リプレイの一覧と再生中は太鼓を出さない（`TouchDrum.Layout`）。テストに、一覧 → 再生 → 戻る → 削除の確認 → 戻る を足した。Android・iPhone とも 0.2.4。
+- Check：エミュレーター（Android 14）で起動 → 結果 → 特訓 → リプレイ → 着せ替え PASS、鍵は前と同じ。iPhone 版はビルド PASS。run-checks 14/14 PASS。本物の Android・iPhone は NOT RUN。
+- Act：スマホ版に触る変更（モードを増やすなど）をしたら、`mobile/game-test.sh` の順番も直す。
+
 ## PDCA-20261230-07　友達に渡す iPhone 版（.ipa）を GitHub の Mac で作る（`claude/ios-ipa-0.2.3`、担当 Claude Code）
 
 - Plan：12/30 たけらい「ios友達に渡したいけどどうすればいい？」。手元の .ipa は 12/27 の 0.1.0 だけだった。
