@@ -143,6 +143,12 @@ hold -105 100 2500; wait_scene SongSelectScene 20 || bad '特訓の「もどる�
 
 # 着せ替え：名前を書きかえて「適用」。前の名前の後ろにくっつかないこと
 sleep 3; back; wait_scene ModeSelectScene 20 || bad '特訓からモード選択に戻れない'
+# リプレイ：太鼓が出ないので、下のボタンをさわって再生できる →「戻る」で一覧 → 削除の確認を「戻る」で閉じる
+sleep 3; ka_right; sleep 2; don; wait_scene ReplayListScene 20 || bad 'リプレイの一覧に入れない'
+sleep 4; shot 9e-replays; tap 1556 821; wait_scene PlayScene 30 || bad '「再生する」をさわっても始まらない'
+sleep 6; tap 960 300; sleep 3; shot 9f-replay; back; wait_scene ReplayListScene 30 || bad 'リプレイの「戻る」で一覧に戻れない'
+sleep 4; tap 1691 907; sleep 3; shot 9g-delete; back; sleep 2; [ "$(scene)" = ReplayListScene ] || bad '削除をさわっていない'
+back; wait_scene ModeSelectScene 20 || bad 'リプレイからモード選択に戻れない'
 sleep 3; ka_right; sleep 2; don; wait_scene DressingScene 20 || bad '着せ替えに入れない'
 sleep 4; shot 10-dressing; for n in 1 2 3; do tap 165 $((118 + 160 * n)); sleep 2; shot "10-dressing$n"; done
 tap 1141 116; sleep 4; adb shell input text Taro; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 10a-name

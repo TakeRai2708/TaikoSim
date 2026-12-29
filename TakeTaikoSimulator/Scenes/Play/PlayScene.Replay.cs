@@ -19,7 +19,7 @@ public partial class PlayScene
 {
     /// <summary>流しているリプレイ（ふつうの演奏では null）</summary>
     internal ReplayData? Replay { get; private init; }
-    private bool IsReplay => Replay != null;
+    public bool IsReplay => Replay != null;
 
     /// <summary>リプレイを流す演奏画面</summary>
     internal static PlayScene ForReplay(ReplayData replay, string path, bool returnToSelect, bool fromList = false) =>
@@ -290,7 +290,7 @@ public partial class PlayScene
         int picked = Gui.Segmented("replayRate", Next(330f), new[] { "0.5倍", "0.75倍", "1倍" }, rate);
         bool close = Gui.Button(new Rectangle(panel.X + panel.Width - 182f, y, 150f, 60f), "終わる", 24);
         Gui.DrawCentered($"リプレイ　{Replay.PlayedAt:M月d日 H:mm}", new Rectangle(left, y, panel.X + panel.Width - 200f - left, 60f), 24, Gui.SubTextColor);
-        Gui.DrawCentered("Space：再生・一時停止　　← →：5秒　　↑ ↓：速さ　　Enter：次の可・不可　　Esc：終わる",
+        if (!Platform.MobileHost.Active) Gui.DrawCentered("Space：再生・一時停止　　← →：5秒　　↑ ↓：速さ　　Enter：次の可・不可　　Esc：終わる",
             new Rectangle(panel.X, panel.Y + 154f, panel.Width, 32f), 20, Gui.SubTextColor);
         if (!ready) return;
         if (back) replaySeek = nowMs - ReplayJumpMs;
