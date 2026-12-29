@@ -179,10 +179,17 @@ namespace TakeTaikoSimulator.Scenes
         //               0.22秒から薄くなって、0.33秒で消える
         //   音符：白い光(Note_Flush)が0.17秒かけて重なって真っ白になり、そのあと0.15秒で消える
         private const float FlightSeconds = 0.50f;
+        // 飛ぶ道：円の弧の上を、同じ速さで回る（12/30 たけらい「ノーツが飛んでいく軌道が微妙に違うわ」）
+        //   録画 2026-12-30 01-03-13.mkv（60fps）の 11個・169点を測ると、中心 (1271.4, 686.3)・半径 719・1コマ 3.89度・30コマで、ずれは最大 1.6px。
+        //   前は「まっすぐ＋sin の山」で、途中で最大 75px ずれていた（右へ早く進みすぎ・山が低い）
+        //   下の数字は、音符の絵(195×195)の真ん中を置く場所（絵の丸の中心は、真ん中から右へ 0.5・上へ 1.5px ずれている）
+        private const float ArcX = 1271.4f, ArcY = 688.3f, ArcRadius = 719f, ArcFrom = 205.08f, ArcTurn = 116.70f;
         // 魂の場所・山なりの高さ（マイナスなら下へ）・着いたときの大きさ。ふだんは1人で遊ぶときの値
         //   オンラインの3〜4人では、ほかの人の段を通らないように低く飛ばす（12/22 たけらい。PlayScene.Band.cs の BandFlight）
-        private float soulX = 1833f, soulY = 246f, flightHeight = 330f, soulScale = 1f;
-        public void SetFlight(float x, float y, float height, float scale) => (soulX, soulY, flightHeight, soulScale) = (x, y, height, scale);
+        public const float SoulX = 1836.5f, SoulY = 243.5f;
+        private float soulX = SoulX, soulY = SoulY, soulScale = 1f;
+        private float? flightHeight;   // null なら円の弧（魂が判定枠より下なら、上下を逆にした弧）
+        public void SetFlight(float x, float y, float? height, float scale) => (soulX, soulY, flightHeight, soulScale) = (x, y, height, scale);
         private const float ArrivalSeconds = 0.33f;
         private const float SoulRingYellowAt = 0.075f, SoulRingRedAt = 0.22f;
         private const float SoulRingFadeStart = 0.22f, SoulRingFadeEnd = 0.33f;
@@ -426,8 +433,15 @@ namespace TakeTaikoSimulator.Scenes
         private Vector2 FlightPosition(float age)
         {
             float progress = Math.Clamp(age / FlightSeconds, 0f, 1f);
+            if (flightHeight is not float height)
+            {
+                float angle = (ArcFrom + ArcTurn * progress) * MathF.PI / 180f;
+                float y = ArcY + MathF.Sin(angle) * ArcRadius;
+                if (soulY > judgeY) y = judgeY + (judgeY - y) * (soulY - judgeY) / (judgeY - SoulY);
+                return new Vector2(ArcX + MathF.Cos(angle) * ArcRadius, y);
+            }
             return new Vector2(judgeX + (soulX - judgeX) * progress,
-                judgeY + (soulY - judgeY) * progress - MathF.Sin(progress * MathF.PI) * flightHeight);
+                judgeY + (soulY - judgeY) * progress - MathF.Sin(progress * MathF.PI) * height);
         }
 
         // 通常音符も連打も同じ軌道。魂の到着演出は飛翔が終わった瞬間に開始する。
