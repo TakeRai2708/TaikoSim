@@ -174,11 +174,13 @@ def mini_taiko():
     band = down(*HEAD, 17)
     drum.fill(down(*HEAD, 21), INK)
     drum.fill(band, mix((214, 172, 116), (160, 112, 68), side ** 2))
-    for deg in range(20, 161, 14):
-        t = math.radians(deg)
-        x, y = CX + math.cos(t) * (HEAD[1] - 2), HEAD[0] + 9.5 + math.sin(t) * HEAD[2]
-        drum.fill((xx - x) ** 2 + (yy - y) ** 2 <= 3.3 ** 2, (92, 52, 30))
-        drum.fill((xx - x + 0.9) ** 2 + (yy - y + 1.0) ** 2 <= 1.2 ** 2, (236, 196, 140))
+    def tacks(layer, dark, shine):
+        for deg in range(20, 161, 14):
+            t = math.radians(deg)
+            x, y = CX + math.cos(t) * (HEAD[1] - 2), HEAD[0] + 9.5 + math.sin(t) * HEAD[2]
+            layer.fill(((xx - x) ** 2 + (yy - y) ** 2 <= 3.3 ** 2) & band, dark)
+            layer.fill(((xx - x + 0.9) ** 2 + (yy - y + 1.0) ** 2 <= 1.2 ** 2) & band, shine)
+    tacks(drum, (92, 52, 30), (236, 196, 140))
     # 革：黒い輪郭 → ふち → 面
     drum.fill(oval(*HEAD, 1.6), (126, 84, 50))
     drum.fill(oval(*HEAD), mix((244, 222, 180), (222, 186, 132), (yy - 12) / 132))
@@ -188,15 +190,19 @@ def mini_taiko():
     drum.fill(oval(*FACE), mix((252, 246, 230), (238, 224, 196), (edge - 0.55) / 0.45))
     drum.fill(oval(*FACE, -3) & (np.abs(xx - 90) < 1), (196, 176, 148))
 
-    # 1・2：ドン(面)、3・4：カッ(革のふちだけ。黒い輪郭にはかぶせない)
+    # 1・2：ドン(面)、3・4：カッ(革のふちと、その下の鋲の帯まで。黒い輪郭にはかぶせない)
     #   丸ごと描いて、縮めたあとでまん中（x=90）から分ける。半分ずつ描くと、境目の1列が左右で重なって、両方光ると線が見える
     light = lambda c, k: tuple(v + (255 - v) * k for v in c)
     don, ka = Layer(), Layer()
     don.fill(oval(*FACE, 2.2), light(DON, 0.45))
     don.fill(oval(*FACE), mix(light(DON, 0.07), DON, (edge - 0.3) / 0.7))
     ring = oval(*HEAD, 1.6) & ~oval(*FACE, 2.2)
+    ka.fill(band, mix(tuple(v * 0.88 for v in KA), tuple(v * 0.66 for v in KA), side ** 2))   # 帯は一段暗くして、ふちとの段差を残す
+    tacks(ka, tuple(v * 0.5 for v in KA), light(KA, 0.35))
+    ka.fill(oval(*HEAD, 1.6), tuple(v * 0.62 for v in KA))
     ka.fill(ring, light(KA, 0.45))
     ka.fill(oval(*HEAD, -0.8) & ~oval(*FACE, 4.4), KA)
+    ka.a[oval(*FACE, 2.2)] = 0
 
     a = np.zeros((H * 5, W, 4), np.uint8)
     a[:H] = drum.image()
