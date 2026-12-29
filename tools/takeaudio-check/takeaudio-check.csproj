@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>takeaudio-check</AssemblyName><EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <GameOut Condition="'$(GameOut)' == ''">../../work/win-out</GameOut>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="TakeTaiko"><HintPath>$(GameOut)/TakeTaiko.dll</HintPath></Reference>
+    <Reference Include="TakeAudio.Engine"><HintPath>$(GameOut)/TakeAudio.Engine.dll</HintPath></Reference>
+    <Reference Include="ManagedBass"><HintPath>$(GameOut)/ManagedBass.dll</HintPath></Reference>
+    <Reference Include="ManagedBass.Mix"><HintPath>$(GameOut)/ManagedBass.Mix.dll</HintPath></Reference>
+    <None Include="$(GameOut)/bass*.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

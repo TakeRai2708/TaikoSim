@@ -11,11 +11,26 @@ public abstract class OutputEngine
     private protected PcmMixer? mixer;
     private protected OutputClock? outputClock;
     private int started;
+    private int shortQueue;
+    private protected long liveDropouts, liveLate, liveFallbacks, liveClipped;
+    private protected double liveMaxGapMs;
+    private protected int liveQueueFrames;
 
     public Task<OutputInfo> Ready => ready.Task;
 
     // 終了時に完了する。通常停止なら null、出力障害なら例外を返す。
     public Task<Exception?> Completion => completion.Task;
+
+    /// <summary>先に書いておく長さを短くしてほしいか（演奏中だけ true にする。対応していない出口では何も変わらない）。</summary>
+    public bool ShortQueue
+    {
+        get => Volatile.Read(ref shortQueue) != 0;
+        set => Volatile.Write(ref shortQueue, value ? 1 : 0);
+    }
+
+    /// <summary>鳴っている間の記録。どのスレッドから読んでもよい。</summary>
+    public LiveStats ReadLive() => new(Interlocked.Read(ref liveDropouts), Interlocked.Read(ref liveLate),
+        Volatile.Read(ref liveMaxGapMs), Volatile.Read(ref liveQueueFrames), Interlocked.Read(ref liveFallbacks), Interlocked.Read(ref liveClipped));
 
     // 計測値は Run が戻ってから読む。
     public RenderStats Stats { get; private protected set; }

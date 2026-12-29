@@ -26,6 +26,14 @@ jobs:
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           dotnet run --project tools/manage-check -p:TakeTaikoDll="$PWD/work/win-out/TakeTaiko.dll" -- --real-bin
           exit $LASTEXITCODE
+      - name: 音の復帰の試験（本物の BASS・偽の出力機器）
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          dotnet run --project tools/takeaudio/Probe -- self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tools/takeaudio-check -p:GameOut="$PWD/work/win-out"
+          exit $LASTEXITCODE
       - name: 配る形（Native AOT）で作れるか
         run: dotnet publish TakeTaikoSimulator/TakeTaikoSimulator.csproj -c Release -r win-x64 -o work/win-aot
       - name: 大きさ

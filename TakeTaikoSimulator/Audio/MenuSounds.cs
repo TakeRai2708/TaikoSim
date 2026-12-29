@@ -120,8 +120,8 @@ namespace TakeTaikoSimulator.Audio
 
             string? skin = SkinManager.CurrentPath;
             if (skin == null || !AudioManager.IsAvailable) return;
-            don = SoundEffect.Load(Path.Combine(skin, DonFile), out _);
-            ka = SoundEffect.Load(Path.Combine(skin, KaFile), out _);
+            don = SoundEffect.Load(Path.Combine(skin, DonFile), out _, trimHead: true);
+            ka = SoundEffect.Load(Path.Combine(skin, KaFile), out _, trimHead: true);
             skip = SoundEffect.Load(Path.Combine(skin, SkipFile), out _);
             uraFlip = SoundEffect.Load(Path.Combine(skin, UraFlipFile), out _);
             cancel = SoundEffect.Load(Path.Combine(skin, CancelFile), out _);

@@ -17,6 +17,7 @@ public sealed class PcmSongStream
     private int attached;
     private int stopRequested;
     private float gain = 1f;
+    private long startOutputFrame = -1;
 
     // 音声スレッドが1組として書き、ゲーム側は版番号を読んで整合性を確認する。
     private long submissionVersion;
@@ -99,6 +100,30 @@ public sealed class PcmSongStream
     {
         get => Volatile.Read(ref gain);
         set => Volatile.Write(ref gain, float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f);
+    }
+
+    /// <summary>
+    /// 曲の先頭を鳴らす出力フレーム（出力の先頭から数える）。出力に登録する前に決める。-1 ならすぐ鳴らす。
+    /// それまでは無音で待ち、過ぎていたら、その分だけ曲を飛ばして、時刻に合わせる。
+    /// </summary>
+    public long StartOutputFrame
+    {
+        get => Volatile.Read(ref startOutputFrame);
+        set => Volatile.Write(ref startOutputFrame, value);
+    }
+
+    // このブロックで曲を書き始める位置（ブロックの中のフレーム）と、曲の先頭にあたる出力フレーム。
+    // まだ先なら offset はブロックの長さ以上になる。遅れていて飛ばせるなら、その分を読み捨てる。
+    internal (long Offset, long FirstOutput, int Skipped) PlanStart(long submittedFrame)
+    {
+        long start = StartOutputFrame;
+        if (start < 0 || submittedFrames > 0) return (0, submittedFrame, 0);
+        if (start >= submittedFrame) return (start - submittedFrame, start, 0);
+        long boundary = Volatile.Read(ref writeBoundary);
+        long available = (boundary < 0 ? ~boundary : boundary) - readFrame, late = submittedFrame - start;
+        if (late >= available) return (0, submittedFrame, 0);
+        Volatile.Write(ref readFrame, readFrame + late);
+        return (0, start, (int)late);
     }
 
     internal bool StopRequested => Volatile.Read(ref stopRequested) != 0;

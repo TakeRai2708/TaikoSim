@@ -68,11 +68,14 @@ public abstract class CallbackEngine : OutputEngine
             double gap = (started - lastTicks) * 1000d / Stopwatch.Frequency;
             maxGapMs = Math.Max(maxGapMs, gap);
             if (gap > blockMs * 2 && blockMs > 0) late++;
+            Volatile.Write(ref liveLate, late);
+            Volatile.Write(ref liveMaxGapMs, maxGapMs);
         }
         lastTicks = started;
         int frames = stereo.Length / 2;
         blockFrames = frames;
         blockMs = frames * 1000d / Rate;
+        Volatile.Write(ref liveQueueFrames, frames);
 
         ClockSample sample = default;
         if (playedFrames > 0)
@@ -86,6 +89,7 @@ public abstract class CallbackEngine : OutputEngine
 
         clipped += pcm.Render(stereo, submitted, sample);
         pcm.CommitRender();
+        Volatile.Write(ref liveClipped, clipped);
         submitted += frames;
         allocated = GC.GetAllocatedBytesForCurrentThread() - allocationStart;
         Interlocked.Increment(ref writes);

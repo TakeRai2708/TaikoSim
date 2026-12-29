@@ -137,6 +137,11 @@ namespace TakeTaikoSimulator
                     toastText = fileMessage;
                     toastTimer = 8f;
                 }
+                if (AudioManager.TakeMessage() is string audioMessage)   // 音の出力先が変わった・見つからない
+                {
+                    toastText = audioMessage;
+                    toastTimer = 6f;
+                }
                 Screen.ApplyIfRequested(); // 設定でウィンドウの大きさなどが変わっていたら反映
                 SceneManager.Update(dt);   // 画面の切り替えの、暗くする・明るくする
                 Scene? previous = SceneManager.Current;

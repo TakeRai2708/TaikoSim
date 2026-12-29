@@ -192,6 +192,10 @@ namespace TakeTaikoSimulator.Audio
             Bass.ChannelSetAttribute(handle, ChannelAttribute.Volume, Math.Clamp(volume, 0f, 1f));
         }
 
+        // 途中で切れた曲（読み込みが間に合わなかった・出力先が変わった）を、songMs の位置に合わせて鳴らし直す。
+        //   切れていない・まだ鳴らし直せないなら false（TakeAudioEngine の曲だけ）
+        internal bool TryResume(double songMs) => takeAudio?.TryResume(songMs) ?? false;
+
         // 最後まで行ったら頭に戻って、ずっと鳴らすか(リザルト画面などの BGM 用)
         public void SetLoop(bool loop)
         {

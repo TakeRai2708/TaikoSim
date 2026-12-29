@@ -38,6 +38,11 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<!-- 音の復帰の試験（tools/takeaudio-check）が、中の部品を使えるように -->
+		<InternalsVisibleTo Include="takeaudio-check" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<EmbeddedResource Include="Assets/Branding/AppIcon.png" LogicalName="TakeTaikoSimulator.AppIcon.png" />
 		<EmbeddedResource Include="Assets/Branding/Logo.png" LogicalName="TakeTaikoSimulator.Logo.png" />
 		<EmbeddedResource Include="$(TakeTaikoFeedConfig)" LogicalName="TakeTaiko.UpdateFeed.json"

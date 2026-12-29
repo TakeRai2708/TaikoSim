@@ -1255,7 +1255,6 @@ namespace TakeTaikoSimulator.Scenes
         // 曲の再生位置に合わせて時間を直す
         private void UpdateSongSync()
         {
-            TakeAudioOutput.CheckHealth();
             if (song == null) return;
 
             // 時間が0(曲の頭)になったら鳴らし始める
@@ -1281,6 +1280,9 @@ namespace TakeTaikoSimulator.Scenes
                 if (Math.Abs(diff) > ResyncThresholdMs) nowMs += diff;
                 else nowMs += diff * SyncRate;
             }
+            // 曲だけ途中で切れたら（読み込みが間に合わなかった・音の出力先が変わった）、譜面はそのまま進めて、曲を続きから鳴らす（12/29）
+            else if (nowMs < song.LengthMs - 500 && song.TryResume(nowMs))
+                DebugLog.Event("曲を続きから再生", $"{nowMs / 1000.0:0.00} 秒", nowMs);
         }
 
         // ===== 叩く・判定 =====

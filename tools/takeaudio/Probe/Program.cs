@@ -18,7 +18,7 @@ try
         || !int.TryParse(args[1], out int seconds) || seconds is < 2 or > 1800)
         return Usage();
 
-    bool loopback = false, defaultPeriod = false, trimQueue = false;
+    bool loopback = false, defaultPeriod = false, trimQueue = false, shortQueue = false;
     int bassBuffer = 0;
     for (int i = 2; i < args.Length; i++)
     {
@@ -32,6 +32,9 @@ try
                 break;
             case "--trim-queue" when args[0] == "takeaudio" && !trimQueue:
                 trimQueue = true;
+                break;
+            case "--short-queue" when args[0] == "takeaudio" && !shortQueue:
+                trimQueue = shortQueue = true;
                 break;
             case "--bass-buffer-ms" when args[0] != "takeaudio" && i + 1 < args.Length
                 && int.TryParse(args[i + 1], out bassBuffer) && bassBuffer is >= 0 and <= 100:
@@ -47,7 +50,7 @@ try
     if (loopback && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063))
         throw new PlatformNotSupportedException("イベント方式のループバックには Windows 10 バージョン1703以降が必要です。");
 
-    return Run(args[0], seconds, loopback, defaultPeriod, trimQueue, bassBuffer);
+    return Run(args[0], seconds, loopback, defaultPeriod, trimQueue, shortQueue, bassBuffer);
 }
 catch (OperationCanceledException)
 {
@@ -63,12 +66,12 @@ catch (Exception error)
 static int Usage()
 {
     Console.Error.WriteLine("TakeAudio.Probe self-test");
-    Console.Error.WriteLine("TakeAudio.Probe takeaudio <秒 2-1800> [--loopback] [--default-period] [--trim-queue]");
+    Console.Error.WriteLine("TakeAudio.Probe takeaudio <秒 2-1800> [--loopback] [--default-period] [--trim-queue] [--short-queue]");
     Console.Error.WriteLine("TakeAudio.Probe bass|bass-shared <秒 2-1800> [--loopback] [--bass-buffer-ms 0-100]");
     return 2;
 }
 
-static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, bool trimQueue, int bassBuffer)
+static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, bool trimQueue, bool shortQueue, int bassBuffer)
 {
     using var stop = new CancellationTokenSource();
     CancellationToken cancellation = stop.Token;
@@ -95,7 +98,7 @@ static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, b
         PcmClip? click = null;
         if (backend == "takeaudio")
         {
-            engine = new WasapiEngine();
+            engine = new WasapiEngine { ShortQueue = shortQueue };
             playbackThread = StartWorker(() => engine.Run(cancellation, lowLatency: !defaultPeriod, trimQueue: trimQueue));
             info = engine.Ready.WaitAsync(TimeSpan.FromSeconds(8), cancellation).GetAwaiter().GetResult();
 
@@ -180,7 +183,7 @@ static int Run(string backend, int seconds, bool loopback, bool defaultPeriod, b
             $"first_clock_position={stats.FirstClock.Position},first_clock_qpc_100ns={stats.FirstClock.Qpc100ns}," +
             $"last_clock_position={stats.LastClock.Position},last_clock_qpc_100ns={stats.LastClock.Qpc100ns}," +
             $"queue_final_frames={stats.FinalQueueTargetFrames},queue_trim_reverted={stats.FinalQueueTargetFrames > info.QueueTargetFrames}," +
-            $"clipped_samples={stats.ClippedSamples}");
+            $"clipped_samples={stats.ClippedSamples},short_queue={shortQueue},dropouts={engine.ReadLive().Dropouts},short_queue_fallbacks={engine.ReadLive().ShortQueueFallbacks}");
     }
     if (bass != null)
         Console.Error.WriteLine($"bass_callback_errors={bass.CallbackErrors}");
