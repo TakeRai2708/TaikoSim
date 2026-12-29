@@ -2621,6 +2621,7 @@
 - 依頼：たけらい「画像素材のすべて TaikoNauts を TakeTaiko に変えたい」「デモ画面のやつとか」「できたやつを T-Style としてフォルダに入れてほしい」
 - したこと：たけらいの PC の T-Style（A-Style のコピー）だけ、花の帯 3 枚・デモのロゴ 2 枚・お知らせの板・メニューのマーク・SkinConfig の名前を差しかえた。A-Style は変えていない。素材は GitHub に入れない
 - あとで追加（たけらい「変えましょう！」）：デモの「TaikoNauts Development Team」も T-Style・R-Style で「TakeTaiko Development Team」に。R-Style はデモのロゴ 5 枚・お知らせの板・メニューのマークも差しかえ（元の 8 枚は PC の TakeTaiko/SkinBackup/R-Style に控え）。元のスキンの作者は、T-Style の SkinConfig の説明に残してある
+- R-Style のデモの背景（たけらい「こいつの背景俺のアイコンみたいにして」）：Logo・Logo_Text の絵を、月・鳥居・五重塔・ちょうちん・雲・桜の新しい絵に描き直した。Logo は足し算で重なる作りなので、下の Background と、重なる Logo_Background も同じ世界の絵に替えた（元の 2 枚も SkinBackup に控え）。確認はデモの重ね方をこちらで再現した絵だけ。TaikoNauts 本体では見ていない。TakeTaiko にはデモ画面が無いので、ゲームではまだ出ない
 - ゲーム側：スキン名が A-Style のときだけの調整（風船の位置 +35px・ミニ太鼓の光 0.8・足りない音）が T-Style で効いていなかった → SkinManager.StyleName で同じ扱いにした
 - NOT RUN：実機で T-Style を選んで遊ぶこと
 
