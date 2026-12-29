@@ -58,6 +58,10 @@ foreach ($mode in "takeaudio", "bass-shared", "bass") {
 - ループバックはWindows内部の比較。**機器から聞こえる遅延**にDAC、Bluetooth、ヘッドホンを含める場合は、発音要求と同期した基準パルスと物理出力を同じレコーダーの2chに入れて別に採る。譜面と曲の同期は本体へ接続した段階で [既存の遅延測定](../latency-check/README.md) と併用する。
 - `takeaudio ... --default-period` で標準周期との再比較ができる。`bass` / `bass-shared` は `--bass-buffer-ms N` が使える（0は本体同様に自動、共有側が短周期で開けない場合に指定値を使う）。機器、音量、周期、バッファ、Windowsのバージョン、バックグラウンド負荷を結果とともに残す。
 
+### 演奏中の短い先読み（1周期分）を測る
+
+- `takeaudio 30 --loopback --trim-queue`（2周期分）と `takeaudio 30 --loopback --short-queue`（1周期分）を続けて測り、`request_to_loopback_ms` を比べる。`dropouts` が音切れの回数、`short_queue_fallbacks` が元の長さに戻した回数。
+
 ### TakeAudioの周期と先読みを確認する
 
 - `period_range_rate_hz` と `min_period_frames`、`fundamental_period_frames`、`default_period_frames`、`max_period_frames` が出力形式の許容周期。`requested_period_frames` が選んだ要求値で、`active_period_frames` と `active_period_rate_hz` は開始直後に取得した実周期。取得できない場合は実周期の欄が空になり、`period_ms` は従来の推定値を使う。初期化や取得の結果は `fallback_hresult` と `active_period_query_hresult` で確認する。
