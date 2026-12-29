@@ -2604,6 +2604,13 @@
 - 気になったが変えていない：演奏速度を遅くした記録も、ふつうの王冠・スコアとして残る（たけらいに聞く）。`SkinManager.PreloadPlayTextures` は使っていない（ファイル分けのときに消す）
 - NOT RUN：Windows 実機、実際の音、本物の EOS で2台
 
+## PDCA-20261230-07　友達に渡す iPhone 版（.ipa）を GitHub の Mac で作る（`claude/ios-ipa-0.2.3`、担当 Claude Code）
+
+- Plan：12/30 たけらい「ios友達に渡したいけどどうすればいい？」。手元の .ipa は 12/27 の 0.1.0 だけだった。
+- Do：`apple.yml` で `build.sh ipa` を流し、`TakeTaiko.ipa` と `入れ方.txt` を `TakeTaiko-iOS` として残す（90日で消える）。arm の Mac（`macos-26`）は2回とも割り当てられず打ち切りになったので、iPhone 版だけ `macos-26-intel` にした。
+- Check：ビルド PASS（run 52575067405、約15分、42.8MB）。できた .ipa の中身の確認、AltStore で入れる、本物の iPhone での起動は NOT RUN。
+- Act：友達の iPhone で起動と1曲を確かめる。
+
 ## PDCA-20261230-06　みんなで段位の見た目をひとりの段位とそろえる・段位の終わりの演出（`claude/win-1.2.5-replay`、担当 Claude Code）
 
 - Plan：12/30 たけらい「オンライン段位、普通のやつとアニメーションとか表示されてる素材が違う」「切り替えアニメの時の段プレート表示されてないし、クリア失敗とかの表示が簡素すぎる」。
