@@ -153,7 +153,7 @@ internal static unsafe class TouchDrum
         Scene? now = SceneManager.Current;
         bool settings = Game.IsSettingsOpen, training = now is TrainingScene;
         bool replay = now is PlayScene { IsReplay: true };   // リプレイは見るだけ。下にボタンがあるので、太鼓は出さない（12/30：一覧と再生のボタンが、太鼓に取られて押せなかった）
-        playing = now is PlayScene && !replay or LocalPlayScene && !settings;
+        playing = now is PlayScene or LocalPlayScene && !settings && !replay;
         stopped = now is PlayScene && now.CanOpenSettings;   // 設定を開けるのは、止めているときだけ
         if (stopped != wasStopped) { wasStopped = stopped; Note(stopped ? $"[{Os}] 止まっている" : $"[{Os}] 動いている"); }
         drum = !settings && !wantedText && !stopped && now is not (null or LoadingScene or FeedbackScene or DressingScene or ReplayListScene) && !replay;
