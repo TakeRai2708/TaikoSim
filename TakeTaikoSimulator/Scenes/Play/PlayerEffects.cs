@@ -752,12 +752,18 @@ namespace TakeTaikoSimulator.Scenes
             //   左は面が上・右は縁が上になって、左右で見た目がちがった（12/23 たけらい「4つ同時に押した時を見て」）
             foreach (int part in ConfigManager.Game.MiniTaikoKaOnTop ? MiniTaikoKaTop : MiniTaikoDonTop)
             {
-                if (drumLight[part] <= 0f) continue;
-                float alpha = MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]) * MiniTaikoLightMax;
+                float alpha = MiniTaikoLight(part);
                 if (alpha <= 0f) continue;
-                DrawMiniTaikoFrame(texture, frameOf[part], frameHeight, alpha);
+                // 自分の側はそのまま。まん中をこえたにじみは、反対側の同じ所（面どうし・縁どうし）が光っている分だけ引っこめる
+                bool right = part is (int)DrumPart.RightDon or (int)DrumPart.RightKa;
+                DrawMiniTaikoHalf(texture, frameOf[part], frameHeight, right, alpha);
+                DrawMiniTaikoHalf(texture, frameOf[part], frameHeight, !right, alpha - MiniTaikoLight(3 - part));
             }
         }
+
+        // いまの光の濃さ（光っていなければ 0）。DrumPart は左右対称の並び（左縁・左面・右面・右縁）なので、反対側は 3 − 番号
+        private float MiniTaikoLight(int part) =>
+            drumLight[part] <= 0f ? 0f : MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]) * MiniTaikoLightMax;
 
         // 光のいちばん濃いところ（12/21 たけらい「A-styleは80でrは１００かな」：サンプルで見くらべて決めた）
         //   A-Style の MiniTaiko.png の光は不透明（255）で、下の太鼓の点々が見えない → 8割にして少し透けさせる
@@ -777,12 +783,24 @@ namespace TakeTaikoSimulator.Scenes
             return 0f;
         }
 
-        // 光の絵はまわりがぼけていて、太鼓のまん中の線を 8px くらいこえて、反対側にうすくにじむ。TaikøNauts も同じなので、切らない
+        // 光の絵はまわりがぼけていて、太鼓のまん中の線を 8px くらいこえて、反対側にうすくにじむ。TaikøNauts も同じなので、片側だけのときは切らない
         //   （12/23 に一度まん中で切ったが、12/25 の録画で、にじみの濃さが絵のとおりだったので戻した）
+        //   12/29 たけらい「中心の交わるところが微妙に重なっててそこだけ色が濃くなっちゃう」→ 左右が両方光るときは、にじみが相手に重なって
+        //   まん中の約 20px だけ濃くなっていた。半分ずつに分けて描き、相手が光っている分だけにじみを引っこめる
         private static void DrawMiniTaikoFrame(Texture2D texture, int frame, float frameHeight, float alpha)
         {
             Rectangle source = new Rectangle(0, frame * frameHeight, texture.Width, frameHeight);
             Rectangle dest = new Rectangle(MiniTaikoX, MiniTaikoY, texture.Width, frameHeight);
+            Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, alpha));
+        }
+
+        // 光の絵の、太鼓のまん中から右半分／左半分だけを描く
+        private static void DrawMiniTaikoHalf(Texture2D texture, int frame, float frameHeight, bool right, float alpha)
+        {
+            if (alpha <= 0f) return;
+            float half = texture.Width / 2, x = right ? half : 0f, width = right ? texture.Width - half : half;
+            Rectangle source = new Rectangle(x, frame * frameHeight, width, frameHeight);
+            Rectangle dest = new Rectangle(MiniTaikoX + x, MiniTaikoY, width, frameHeight);
             Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, alpha));
         }
 

@@ -141,13 +141,16 @@ def mini_taiko():
     c.d.ellipse([c.s(16), c.s(13), c.s(163), c.s(155)], fill=(200, 160, 110))
     c.d.ellipse([c.s(29.5), c.s(22), c.s(149.5), c.s(127)], fill=(246, 238, 220))
     c.line([(89.5, 26), (89.5, 123)], (190, 180, 160), 2)
-    # 1・2：ドン(右・左の半分)
-    c.d.pieslice([c.s(29.5), c.s(22 + 200), c.s(149.5), c.s(127 + 200)], -90, 90, fill=DON + (230,))
-    c.d.pieslice([c.s(29.5), c.s(22 + 400), c.s(149.5), c.s(127 + 400)], 90, 270, fill=DON + (230,))
-    # 3・4：カッ(右・左のふち)
-    for row, a0, a1 in [(3, -90, 90), (4, 90, 270)]:
-        c.d.arc([c.s(12), c.s(9 + row * 200), c.s(167), c.s(159 + row * 200)], a0, a1, fill=KA + (240,), width=c.s(12))
-    c.save(E + 'MiniTaiko/MiniTaiko.png')
+    # 1・2：ドン(右・左の半分)、3・4：カッ(右・左のふち)
+    #   丸ごと描いて、縮めたあとでまん中（x=90）から分ける。半分ずつ描くと、境目の1列が左右で重なって、両方光ると線が見える
+    for row in (1, 2):
+        c.d.ellipse([c.s(29.5), c.s(22 + row * 200), c.s(149.5), c.s(127 + row * 200)], fill=DON + (230,))
+    for row in (3, 4):
+        c.d.arc([c.s(12), c.s(9 + row * 200), c.s(167), c.s(159 + row * 200)], 0, 360, fill=KA + (240,), width=c.s(12))
+    a = np.array(c.image())
+    for row in (1, 3): a[row * 200:(row + 1) * 200, :90] = 0   # 右だけ残す
+    for row in (2, 4): a[row * 200:(row + 1) * 200, 90:] = 0   # 左だけ残す
+    save_image(Image.fromarray(a, 'RGBA'), E + 'MiniTaiko/MiniTaiko.png')
 
 def numbers():
     fit_digits(E + 'MiniTaiko/Combo_Number.png', 66, 78, [((255, 255, 255), INK, 5), ((210, 220, 235), INK, 5), ((255, 205, 80), INK, 5)], 84)
