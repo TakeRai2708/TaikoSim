@@ -1,4 +1,4 @@
-# iPhone・iPad 版と Mac 版が作れるかを、GitHub の Mac で確かめる（署名なし。動かす確認は、たけらいの Mac と iPad で）
+# iPhone・iPad 版と Mac 版が作れるかを、GitHub の Mac で確かめる（署名なし。iPhone・iPad の分は .ipa を残す。動かす確認は、たけらいの Mac と iPad で）
 name: Apple
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
   ios:
     name: iPhone・iPad 版
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -23,7 +23,11 @@ jobs:
         run: |
           ls -d /Applications/Xcode*.app
           for v in 26.6 26.5 26.4; do [ -d "/Applications/Xcode_$v.app" ] && { export XCODE="/Applications/Xcode_$v.app"; break; }; done
-          bash mobile/GameIos/build.sh unsigned
+          bash mobile/GameIos/build.sh ipa
+          mkdir out && cp work/TakeTaiko.ipa out/ && cp mobile/GameIos/HOW-TO-INSTALL.txt out/入れ方.txt
+      # 友達に渡す分（署名なし。もらった人が AltStore で、自分の Apple ID で入れる）
+      - uses: actions/upload-artifact@v4
+        with: { name: TakeTaiko-iOS, path: out, if-no-files-found: error }
   mac:
     name: Mac 版
     runs-on: macos-26
