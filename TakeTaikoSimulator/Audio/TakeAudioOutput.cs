@@ -172,9 +172,15 @@ namespace TakeTaikoSimulator.Audio
         private static void Watch(ManualResetEvent stop)
         {
             int turn = 0, moved = 0;
+            LiveStats seen = session?.Engine.ReadLive() ?? default;
             while (!stop.WaitOne(WatchMs))
             {
                 if (session is not { } current) return;
+                // いつ切れたか（画面が止まった記録と照らし合わせるため）。続けて出ても、ログは 0.1 秒に1行まで
+                LiveStats live = current.Engine.ReadLive();
+                if (live.Dropouts > seen.Dropouts)
+                    Console.WriteLine($"[音] 音切れ {live.Dropouts - seen.Dropouts}回（音のスレッドの遅れ {live.LateWakes - seen.LateWakes}回・今までの最大 {live.MaxWakeGapMs:0.#}ms・先読み {QueueMs:0.#}ms）");
+                seen = live;
                 string? reason = null;
                 if (current.Engine.Completion.IsCompleted) reason = "出力が止まった";
                 else if (++turn % DefaultDeviceEvery == 0)
@@ -186,6 +192,7 @@ namespace TakeTaikoSimulator.Audio
                 if (reason == null) continue;
                 moved = 0;
                 if (!Reopen(current, reason, stop)) return;
+                seen = default;
             }
         }
 

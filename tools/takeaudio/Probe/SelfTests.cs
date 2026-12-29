@@ -31,7 +31,7 @@ internal static class SelfTests
             ("止めた曲は次のブロックから鳴らさず外れ、次の曲を登録できる", SongStopAndReplace),
             ("つないだ外部音源を混ぜ、失敗したら外す。曲の音量はすぐ効き、割り当ては0", BusAndSongGain),
             ("曲の頭を、決めた出力フレームに置く。過ぎていたら曲を飛ばして合わせる", SongStartFrame),
-            ("短い先読みは演奏中だけ。音切れで元に戻し、3回で短くするのをやめる", ShortQueuePolicy),
+            ("短い先読みは演奏中だけ。止まったら1秒だけ元に戻し、何度も切れる機器ではやめる", ShortQueuePolicy),
             ("再生位置の遅れから音切れを数え、位置の揺れと時計の差は数えない", DropoutDetection),
             ("固定ゲインでミックスのクリッピングを防ぐ", MixHeadroom),
             ("ブロック境界をまたぐ再生・終了・無音", Continuation),
@@ -268,19 +268,36 @@ internal static class SelfTests
 
     private static void ShortQueuePolicy()
     {
+        static uint After(QueuePolicy policy, int wakes)
+        {
+            uint target = 0;
+            for (int i = 0; i < wakes; i++) target = policy.Next(true);
+            return target;
+        }
         var policy = new QueuePolicy(480, 960, 1056);
         Equal(960u, policy.Next(false));
         Equal(480u, policy.Next(true));
         policy.OnEmpty();                        // 1周期分のときは、空になるのがふつう
         Equal(480u, policy.Next(true));
-        policy.OnDropout();
-        Equal(960u, policy.Next(true));          // その曲の間は戻したまま
-        Equal(960u, policy.Next(false));
-        Equal(480u, policy.Next(true));          // 次の曲でもう一度
-        policy.OnDropout(); policy.Next(true); policy.Next(false); policy.Next(true); policy.OnDropout();
+        policy.OnStall();                        // 長く止まった：多めに書いて、少ししたら短く戻る
+        Equal(960u, policy.Next(true));
+        policy.OnEmpty();
+        Equal(960u, After(policy, QueuePolicy.RestWakes - 2));
+        Equal(480u, policy.Next(true));
+        for (int song = 0; song < 3; song++)
+        {
+            policy.Next(false);
+            Equal(480u, policy.Next(true));      // 次の曲でもう一度
+            policy.OnDropout();
+            Equal(480u, After(policy, QueuePolicy.RestWakes));
+            policy.OnDropout();
+            Equal(480u, After(policy, QueuePolicy.RestWakes));
+            policy.OnDropout();
+            Equal(960u, After(policy, QueuePolicy.RestWakes * 3));   // 1曲に3回切れたら、その曲は戻したまま
+        }
         policy.Next(false);
-        Equal(960u, policy.Next(true));          // 3回だめなら、もう短くしない
-        Equal(3L, policy.Fallbacks);
+        Equal(960u, policy.Next(true));          // 3曲だめなら、もう短くしない
+        policy.Next(false);
         policy.OnDropout();
         Equal(1056u, policy.Next(false));        // 2周期分でも切れたら、いっぱいに
 
@@ -309,6 +326,7 @@ internal static class SelfTests
         Equal(0, Count(60000, i => i % 2 == 0 ? 0 : -9.9, 0));        // 1周期ずつ揺れる機器
         Equal(0, Count(60000, _ => 0, 0.0002)); Equal(0, Count(60000, _ => 0, -0.0002));
         Equal(1, Count(1000, _ => 0, 0, (500, 10)));
+        Equal(1, Count(1000, _ => 0, 0, (500, 16), (501, 0), (503, 12)));   // 1回の停止が、2段に分かれて見えても1回
         Equal(3, Count(3000, i => i % 3, -0.0002, (500, 10), (900, 20), (2000, 10)));
     }
 

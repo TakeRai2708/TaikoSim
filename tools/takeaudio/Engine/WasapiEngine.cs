@@ -279,9 +279,10 @@ public sealed class WasapiEngine : OutputEngine
             waited = 0;
 
             long now = Stopwatch.GetTimestamp();
+            double gap = 0;
             if (lastWake != 0)
             {
-                double gap = (now - lastWake) * 1000d / Stopwatch.Frequency;
+                gap = (now - lastWake) * 1000d / Stopwatch.Frequency;
                 maxGap = Math.Max(maxGap, gap);
                 if (gap > periodMs * 2)
                     late++;
@@ -298,9 +299,15 @@ public sealed class WasapiEngine : OutputEngine
             {
                 empty++;
                 // 2周期分の余裕で足りなければ、この試行の残りは通常の容量に戻す（1周期分のときは、空になるのがふつう）。
-                policy.OnEmpty();
+                if (gap <= periodMs * 1.7) policy.OnEmpty();
             }
             uint queueTarget = policy.Next(ShortQueue);
+            if (padding == 0 && gap > periodMs * 1.7)
+            {
+                policy.OnStall();
+                queueTarget = policy.Next(ShortQueue);
+                Volatile.Write(ref liveFallbacks, policy.Fallbacks);
+            }
             Volatile.Write(ref liveQueueFrames, (int)queueTarget);
             if (padding >= queueTarget)
                 continue;
