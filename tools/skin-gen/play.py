@@ -129,27 +129,83 @@ def panel():
     c.save(E + 'MiniTaiko/Background_Score.png')
 
 def mini_taiko():
-    c = Canvas(180, 1000)
-    # 0：太鼓
-    # 胴：パネルの赤に溶けないように、明るいオレンジ＋黒い輪郭
-    body, outline = (255, 150, 45), INK
-    c.d.ellipse([c.s(12), c.s(68), c.s(168), c.s(192)], fill=outline)
-    c.rect(12, 84, 168, 132, fill=outline)
-    c.d.ellipse([c.s(15), c.s(71), c.s(165), c.s(189)], fill=body)
-    c.rect(15, 84, 165, 132, fill=body)
-    c.d.ellipse([c.s(10), c.s(7), c.s(169), c.s(161)], fill=INK)
-    c.d.ellipse([c.s(16), c.s(13), c.s(163), c.s(155)], fill=(200, 160, 110))
-    c.d.ellipse([c.s(29.5), c.s(22), c.s(149.5), c.s(127)], fill=(246, 238, 220))
-    c.line([(89.5, 26), (89.5, 123)], (190, 180, 160), 2)
-    # 1・2：ドン(右・左の半分)、3・4：カッ(右・左のふち)
+    """ミニ太鼓(縦に5コマ：太鼓・右面・左面・右縁・左縁)。平らな塗りに、革のふち・鋲・胴の陰を足したもの"""
+    W, H = 180, 200
+    yy, xx = np.mgrid[0:H * SS, 0:W * SS].astype(float)
+    xx, yy = (xx + 0.5) / SS, (yy + 0.5) / SS
+    CX = 89.5
+    HEAD, FACE = (78, 73.5, 66), (75.5, 57, 49)   # 革ぜんたい・打つ面の (中心のy, 横半径, 縦半径)
+
+    def oval(cy, rx, ry, grow=0.0):
+        return ((xx - CX) / (rx + grow)) ** 2 + ((yy - cy) / (ry + grow)) ** 2 <= 1
+
+    def down(cy, rx, ry, drop, grow=0.0):
+        """だ円を下へ drop だけのばした形(筒)"""
+        return oval(cy, rx, ry, grow) | oval(cy + drop, rx, ry, grow) | ((np.abs(xx - CX) <= rx + grow) & (yy >= cy) & (yy <= cy + drop))
+
+    class Layer:
+        def __init__(self):
+            self.a = np.zeros((H * SS, W * SS, 4))   # 色は乗算済み
+        def fill(self, mask, color, alpha=1.0):
+            k = (mask * alpha)[..., None]
+            c = np.asarray(color, float)
+            c = np.broadcast_to(c, (H * SS, W * SS, 3)) if c.ndim == 1 else c
+            self.a = np.concatenate([c * k, np.broadcast_to(k * 255.0, k.shape)], 2) + self.a * (1 - k)
+        def image(self):
+            b = self.a.reshape(H, SS, W, SS, 4).mean((1, 3))
+            rgb = b[..., :3] / np.maximum(b[..., 3:] / 255.0, 1e-6)
+            return np.concatenate([rgb, b[..., 3:]], 2).clip(0, 255).round().astype(np.uint8)
+
+    def mix(c0, c1, t):
+        t = np.clip(t, 0, 1)[..., None]
+        return np.asarray(c0, float) * (1 - t) + np.asarray(c1, float) * t
+
+    side = np.clip(np.abs(xx - CX) / 76, 0, 1)      # まん中 0 → はし 1
+    drum = Layer()
+    # 胴：はしへ行くほど濃い。パネルの赤に溶けないように、明るいオレンジ＋黒い輪郭
+    #   胴・帯・革の横はばをそろえて、横の輪郭を1本のまっすぐな線にする
+    body = (HEAD[0], HEAD[1], HEAD[2], 46)
+    drum.fill(down(*body, 5), INK)
+    drum.fill(down(*body), mix((255, 166, 62), (206, 92, 28), side ** 2.2))
+    for x in (-46, -17, 17, 46):                     # 木の目
+        bend = CX + x * (1 - 0.10 * np.clip((yy - 130) / 60, 0, 1) ** 2)
+        drum.fill(down(*body) & (np.abs(xx - bend) < 0.9), (196, 92, 30), 0.55)
+    # 革の下がり(胴にかぶさる帯)と鋲
+    band = down(*HEAD, 17)
+    drum.fill(down(*HEAD, 21), INK)
+    drum.fill(band, mix((214, 172, 116), (160, 112, 68), side ** 2))
+    for deg in range(20, 161, 14):
+        t = math.radians(deg)
+        x, y = CX + math.cos(t) * (HEAD[1] - 2), HEAD[0] + 9.5 + math.sin(t) * HEAD[2]
+        drum.fill((xx - x) ** 2 + (yy - y) ** 2 <= 3.3 ** 2, (92, 52, 30))
+        drum.fill((xx - x + 0.9) ** 2 + (yy - y + 1.0) ** 2 <= 1.2 ** 2, (236, 196, 140))
+    # 革：黒い輪郭 → ふち → 面
+    drum.fill(oval(*HEAD, 1.6), (126, 84, 50))
+    drum.fill(oval(*HEAD), mix((244, 222, 180), (222, 186, 132), (yy - 12) / 132))
+    drum.fill(oval(*HEAD, -2.2) & ~oval(*HEAD, -4.4), (255, 244, 216), 0.75)   # ふちの内側の明るい線
+    drum.fill(oval(*FACE, 2.2), (176, 130, 82))
+    edge = np.sqrt(((xx - CX) / FACE[1]) ** 2 + ((yy - FACE[0]) / FACE[2]) ** 2)
+    drum.fill(oval(*FACE), mix((252, 246, 230), (238, 224, 196), (edge - 0.55) / 0.45))
+    drum.fill(oval(*FACE, -3) & (np.abs(xx - 90) < 1), (196, 176, 148))
+
+    # 1・2：ドン(面)、3・4：カッ(革のふちだけ。黒い輪郭にはかぶせない)
     #   丸ごと描いて、縮めたあとでまん中（x=90）から分ける。半分ずつ描くと、境目の1列が左右で重なって、両方光ると線が見える
-    for row in (1, 2):
-        c.d.ellipse([c.s(29.5), c.s(22 + row * 200), c.s(149.5), c.s(127 + row * 200)], fill=DON + (230,))
-    for row in (3, 4):
-        c.d.arc([c.s(12), c.s(9 + row * 200), c.s(167), c.s(159 + row * 200)], 0, 360, fill=KA + (240,), width=c.s(12))
-    a = np.array(c.image())
-    for row in (1, 3): a[row * 200:(row + 1) * 200, :90] = 0   # 右だけ残す
-    for row in (2, 4): a[row * 200:(row + 1) * 200, 90:] = 0   # 左だけ残す
+    light = lambda c, k: tuple(v + (255 - v) * k for v in c)
+    don, ka = Layer(), Layer()
+    don.fill(oval(*FACE, 2.2), light(DON, 0.45))
+    don.fill(oval(*FACE), mix(light(DON, 0.07), DON, (edge - 0.3) / 0.7))
+    ring = oval(*HEAD, 1.6) & ~oval(*FACE, 2.2)
+    ka.fill(ring, light(KA, 0.45))
+    ka.fill(oval(*HEAD, -0.8) & ~oval(*FACE, 4.4), KA)
+
+    a = np.zeros((H * 5, W, 4), np.uint8)
+    a[:H] = drum.image()
+    for row, layer, right, alpha in [(1, don, True, 230), (2, don, False, 230), (3, ka, True, 235), (4, ka, False, 235)]:
+        f = layer.image()
+        f[..., 3] = (f[..., 3].astype(float) * alpha / 255).round()
+        f[:, :90] *= not right   # 右の絵は左半分を、左の絵は右半分を消す
+        f[:, 90:] *= right
+        a[row * H:(row + 1) * H] = f
     save_image(Image.fromarray(a, 'RGBA'), E + 'MiniTaiko/MiniTaiko.png')
 
 def numbers():
