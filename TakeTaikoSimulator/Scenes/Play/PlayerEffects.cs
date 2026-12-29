@@ -762,7 +762,7 @@ namespace TakeTaikoSimulator.Scenes
         // 光のいちばん濃いところ（12/21 たけらい「A-styleは80でrは１００かな」：サンプルで見くらべて決めた）
         //   A-Style の MiniTaiko.png の光は不透明（255）で、下の太鼓の点々が見えない → 8割にして少し透けさせる
         //   12/25 R-Style：TaikøNauts の録画と絵を重ねたら、4か所とも絵の濃さ × 0.90 だった → 0.9
-        private static float MiniTaikoLightMax => SkinManager.CurrentName switch { "A-Style" => 0.8f, "R-Style" => 0.9f, _ => 1f };
+        private static float MiniTaikoLightMax => SkinManager.StyleName switch { "A-Style" => 0.8f, "R-Style" => 0.9f, _ => 1f };
 
         // 叩いてからの秒 → 濃さ（MiniTaikoCurve を直線でつなぐ）
         private static float MiniTaikoAlpha(float t)

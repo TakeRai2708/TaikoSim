@@ -159,6 +159,10 @@ namespace TakeTaikoSimulator.Graphics
         // 今使っているスキンのフォルダ名
         public static string CurrentName => CurrentPath != null ? Path.GetFileName(CurrentPath) : "なし";
 
+        // どのスキンに合わせた調整（風船の位置・ミニ太鼓の光・足りない音）を使うか。
+        //   T-Style は A-Style の文字を TakeTaiko にしたもの（12/29 たけらい）なので、A-Style と同じにする
+        public static string StyleName => CurrentName == "T-Style" ? "A-Style" : CurrentName;
+
         // スキンの SkinConfig.json に書いてある情報
         public static string DisplayName { get; private set; } = "";
         public static string Version { get; private set; } = "";

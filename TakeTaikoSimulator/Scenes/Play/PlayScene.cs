@@ -2298,7 +2298,7 @@ namespace TakeTaikoSimulator.Scenes
             float frameHeight = anime.Height / (float)BalloonAnimeFrames;
             Rectangle source = new Rectangle(0, frame * frameHeight, anime.Width, frameHeight);
             // A-Styleの口元は判定枠の中心より右。先端の透明な余白も含む。
-            float balloonX = SkinManager.CurrentName == "A-Style" ? JudgeX + 35f : JudgeX - NoteHalf;
+            float balloonX = SkinManager.StyleName == "A-Style" ? JudgeX + 35f : JudgeX - NoteHalf;
             Rectangle dest = new Rectangle(balloonX, NoteY - frameHeight / 2f, anime.Width, frameHeight);
             Raylib.DrawTexturePro(anime, source, dest, Vector2.Zero, 0f, Color.White);
         }
