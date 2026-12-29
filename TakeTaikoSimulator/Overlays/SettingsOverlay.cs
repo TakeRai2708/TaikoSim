@@ -800,8 +800,12 @@ namespace TakeTaikoSimulator.Overlays
             NoteRow("獲得数を集計する難易度です。曲ごとの記録は、難易度別に保存されます。");
             if (!Platform.MobileHost.Active)
             {
-                game.ResultShot = (ResultShot)DropdownRow("resultShot", "リザルトの自動スクリーンショット", new[] { "しない", "自己ベスト更新", "毎回" }, (int)game.ResultShot);
-                NoteRow("結果の画面を、自動で「スクリーンショット」フォルダに保存します。「自己ベスト更新」は、前の記録を超えたときだけ保存します（初めて演奏した曲は対象外）。");
+                SubHeader("リザルトの自動スクリーンショット");
+                game.ResultShotBest = CheckboxRow("自己ベストを更新したとき", game.ResultShotBest);
+                game.ResultShotFullCombo = CheckboxRow("フルコンボしたとき", game.ResultShotFullCombo);
+                game.ResultShotDonda = CheckboxRow("ドンダフルコンボしたとき", game.ResultShotDonda);
+                game.ResultShotEvery = CheckboxRow("すべてのリザルト", game.ResultShotEvery);
+                NoteRow("結果の画面を、自動で「スクリーンショット」フォルダに保存します。「自己ベスト」は、初めて演奏した曲では保存しません。フルコンボは、オートと1倍未満の速度では保存しません。");
             }
 
             // ----- Discord(「プレイ中」の表示。スマホの Discord には出せないので、スマホでは出さない) -----

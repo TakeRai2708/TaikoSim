@@ -22,8 +22,9 @@ public partial class PlayScene
     private bool IsReplay => Replay != null;
 
     /// <summary>リプレイを流す演奏画面</summary>
-    internal static PlayScene ForReplay(ReplayData replay, string path, bool returnToSelect) =>
-        new(path, replay.Course, returnToSelect) { Replay = replay };
+    internal static PlayScene ForReplay(ReplayData replay, string path, bool returnToSelect, bool fromList = false) =>
+        new(path, replay.Course, returnToSelect) { Replay = replay, fromReplayList = fromList };
+    private bool fromReplayList;   // 終わったら、リプレイの一覧へ戻る
 
     // ===== 残す =====
 

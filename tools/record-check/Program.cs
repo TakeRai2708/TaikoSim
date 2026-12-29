@@ -366,6 +366,21 @@ previewState.Dispose();
         Check(refused, "こわれたリプレイは読まない");
     }
 }
+// 自動スクショ：4つの設定は、それぞれ自分の条件だけを見る
+{
+    SongRecordUpdate Update(long before, long now) => new SongBestRecord(SongClearType.Cleared, before, 1).Improve(SongClearType.Cleared, now, 1) with { Saved = true };
+    bool Shot(bool best, bool full, bool donda, bool every, PlayResult result, SongRecordUpdate? update = null, bool fair = true) => ResultScene.WantsShot(
+        new GameConfig { ResultShotBest = best, ResultShotFullCombo = full, ResultShotDonda = donda, ResultShotEvery = every },
+        new PlayResultData { Result = result, RecordUpdate = update, Fair = fair });
+    var up = Update(700000, 800000);
+    Check(Shot(true, false, false, false, PlayResult.Clear, up), "自己ベスト更新で撮る");
+    Check(!Shot(true, false, false, false, PlayResult.Clear, Update(0, 800000)) && !Shot(true, false, false, false, PlayResult.Clear, Update(900000, 800000)), "初めて・更新なしは撮らない");
+    Check(!Shot(false, true, true, false, PlayResult.Clear, up), "自己ベストがオフなら、更新しても撮らない");
+    Check(Shot(false, true, false, false, PlayResult.FullCombo) && !Shot(false, true, false, false, PlayResult.DondaFullCombo), "フルコンボだけ");
+    Check(Shot(false, false, true, false, PlayResult.DondaFullCombo) && !Shot(false, false, true, false, PlayResult.FullCombo), "ドンダフルコンボだけ");
+    Check(!Shot(false, true, true, false, PlayResult.FullCombo, fair: false) && !Shot(false, true, true, false, PlayResult.DondaFullCombo, fair: false), "オート・遅い演奏のフルコンボは撮らない");
+    Check(Shot(false, false, false, true, PlayResult.Failed, fair: false) && !Shot(false, false, false, false, PlayResult.DondaFullCombo, up), "すべて・全部オフ");
+}
 Console.WriteLine($"PASS: {passed} total record/local-player checks");
 
 [System.Text.Json.Serialization.JsonSourceGenerationOptions(UseStringEnumConverter = true)]

@@ -1,0 +1,507 @@
+using System.Numerics;
+using Raylib_cs;
+using TakeTaikoSimulator.Audio;
+using TakeTaikoSimulator.Charts;
+using TakeTaikoSimulator.Configs;
+using TakeTaikoSimulator.Graphics;
+using TakeTaikoSimulator.Input;
+using TakeTaikoSimulator.Platform;
+using TakeTaikoSimulator.UI;
+
+namespace TakeTaikoSimulator.Scenes;
+
+// リプレイの一覧（モード選択の「リプレイ」から）
+//   12/30 たけらい「リプレイ見れるモードとか管理画面とか作るか。モード選択にそれ追加してもいいかも。選んだら管理画面で押したらリプレイ見れる」
+//   左：一覧（すべて・自己ベスト・保護中）　右：選んでいるものの結果と、再生・保護・削除
+//   今のデータ（1P）のリプレイだけを出す。再生が終わったら、同じ所へ戻ってくる
+//   カッ・↑↓：選ぶ　←→：絞りこみ　ドン・Enter：再生　F2：保護　Delete：削除　Esc：もどる
+public sealed class ReplayListScene : Scene
+{
+    public override string? MenuBgmFile => MenuBgm.EntryFile;
+
+    private static readonly string[] Tabs = { "すべて", "自己ベスト", "保護中" };
+
+    private const float HeaderHeight = 112, FooterTop = 1008, RowHeight = 112, RowStep = 124;
+    private static readonly Rectangle View = new(64, 144, 1152, 832);
+    private static readonly Rectangle Detail = new(1256, 144, 600, 832);
+    private static readonly Rectangle Dialog = new(560, 380, 800, 320);
+
+    // 戻ってきたときのために覚えておく
+    private static int tab;
+    private static string selectedPath = "";
+    private static float scroll;
+
+    private Task<List<ReplayStore.Entry>>? loading;
+    private List<ReplayStore.Entry> all = new(), shown = new();
+    private HashSet<string> best = new();
+    private int cursor;
+    private float scrollTarget;
+    private float grab = -1;          // スクロールバーのつまみの、つかんだ所
+    private bool confirming, confirmDelete;
+    private bool leaving;
+    private string notice = "";
+    private float noticeTimer;
+
+    private ReplayStore.Entry? Current => cursor >= 0 && cursor < shown.Count ? shown[cursor] : null;
+    private float MaxScroll => Math.Max(0, shown.Count * RowStep - (RowStep - RowHeight) - View.Height);
+
+    public override void Enter()
+    {
+        Gui.Reset();
+        // 裏で読む（ファイルが多いときや、保存の途中でも、画面を止めない）
+        loading = Task.Run(() =>
+        {
+            ReplayStore.WaitForSave();
+            return ReplayStore.List();
+        });
+    }
+
+    public override void OnBack()
+    {
+        if (confirming) { confirming = false; MenuSounds.Ka(); return; }
+        if (leaving) return;
+        leaving = true;
+        SceneManager.Simple(new ModeSelectScene());
+    }
+
+    // ===== 一覧 =====
+
+    private void TakeLoaded()
+    {
+        if (loading is not { IsCompleted: true } done) return;
+        loading = null;
+        if (!done.IsCompletedSuccessfully)
+        {
+            Console.WriteLine($"[リプレイ] 一覧を読めませんでした: {done.Exception?.GetBaseException().Message}");
+            Say("リプレイを読み込めませんでした");
+            return;
+        }
+        all = done.Result.Where(e => e.Data.Profile == SongHistory.ActiveProfile).ToList();
+        FontManager.Preload(all.Select(e => e.Data.Title));
+        FindBest();
+        Filter(keepScroll: true);
+    }
+
+    // 残っているリプレイの中でいちばん高くても、記録のほうが高ければ「自己ベスト」とは書かない
+    private void FindBest()
+    {
+        best = ReplayStore.BestPaths(all);
+        foreach (ReplayStore.Entry e in all)
+            if (e.Data.Score < SongHistory.GetRecord(e.Data.Key, e.Data.Course).Score) best.Remove(e.Path);
+    }
+
+    private void Filter(bool keepScroll = false)
+    {
+        shown = all.Where(e => tab == 0 || tab == 1 && best.Contains(e.Path) || tab == 2 && e.Data.Protected).ToList();
+        cursor = Math.Max(0, shown.FindIndex(e => e.Path == selectedPath));
+        if (!keepScroll) scroll = 0;
+        scroll = scrollTarget = Math.Clamp(scroll, 0, MaxScroll);
+        Select(cursor);
+        scroll = scrollTarget;
+    }
+
+    private void Select(int index)
+    {
+        cursor = Math.Clamp(index, 0, Math.Max(0, shown.Count - 1));
+        if (Current is not { } entry) return;
+        selectedPath = entry.Path;
+        // 選んでいる行が見えるところまで動かす
+        float top = cursor * RowStep;
+        scrollTarget = Math.Clamp(scrollTarget, Math.Max(0, top + RowHeight - View.Height), top);
+    }
+
+    private void PickTab(int next)
+    {
+        next = Math.Clamp(next, 0, Tabs.Length - 1);
+        if (next == tab) return;
+        tab = next;
+        MenuSounds.Ka();
+        Filter();
+    }
+
+    // ===== 入力 =====
+
+    public override void Update(float dt)
+    {
+        noticeTimer = Math.Max(0, noticeTimer - dt);
+        TakeLoaded();
+        if (leaving) return;
+
+        bool decide = InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
+        int side = (InputManager.IsDrumPressed(DrumPart.RightKa) ? 1 : 0) - (InputManager.IsDrumPressed(DrumPart.LeftKa) ? 1 : 0);
+        int across = (Hit(KeyboardKey.Right) ? 1 : 0) - (Hit(KeyboardKey.Left) ? 1 : 0);
+        if (confirming)
+        {
+            if (side + across != 0) { confirmDelete = side + across > 0; MenuSounds.Ka(); }
+            else if (decide) FinishConfirm(confirmDelete);
+            return;
+        }
+
+        UpdateScroll(dt);
+        int move = side + (Hit(KeyboardKey.Down) ? 1 : 0) - (Hit(KeyboardKey.Up) ? 1 : 0);
+        if (move != 0 && shown.Count > 0)
+        {
+            int before = cursor;
+            Select(cursor + move);
+            if (cursor != before) MenuSounds.Ka();
+        }
+        else if (across != 0) PickTab(tab + across);
+        else if (decide) Play();
+        else if (KeyPresses.IsPressed(KeyboardKey.F2)) ToggleProtect();
+        else if (KeyPresses.IsPressed(KeyboardKey.Delete)) AskDelete();
+    }
+
+    private static bool Hit(KeyboardKey key) => KeyPresses.IsPressed(key) || AppWindow.IsKeyPressedRepeat(key);
+
+    private void UpdateScroll(float dt)
+    {
+        Vector2 mouse = Screen.GetMousePosition();
+        if (!AppWindow.IsMouseButtonDown(MouseButton.Left)) grab = -1;
+        if (MaxScroll > 0)
+        {
+            var (bar, thumb) = ScrollBar();
+            if (AppWindow.IsMouseButtonPressed(MouseButton.Left) && Raylib.CheckCollisionPointRec(mouse, new(bar.X - 8, bar.Y, bar.Width + 16, bar.Height)))
+                grab = Raylib.CheckCollisionPointRec(mouse, new(thumb.X - 8, thumb.Y, thumb.Width + 16, thumb.Height)) ? mouse.Y - thumb.Y : thumb.Height / 2;
+            if (grab >= 0) scroll = scrollTarget = Math.Clamp((mouse.Y - bar.Y - grab) / (bar.Height - thumb.Height), 0, 1) * MaxScroll;
+            else if (Raylib.CheckCollisionPointRec(mouse, View)) scrollTarget -= AppWindow.GetMouseWheelMove() * RowStep;
+        }
+        scrollTarget = Math.Clamp(scrollTarget, 0, MaxScroll);
+        scroll += (scrollTarget - scroll) * Math.Min(1, dt * 18);
+        if (Math.Abs(scrollTarget - scroll) < 0.5f) scroll = scrollTarget;
+    }
+
+    private (Rectangle Bar, Rectangle Thumb) ScrollBar()
+    {
+        Rectangle bar = new(View.X + View.Width + 14, View.Y, 10, View.Height);
+        float height = Math.Max(60, View.Height * View.Height / (shown.Count * RowStep));
+        return (bar, new(bar.X, bar.Y + (bar.Height - height) * (MaxScroll > 0 ? scroll / MaxScroll : 0), bar.Width, height));
+    }
+
+    // ===== すること =====
+
+    private void Say(string text)
+    {
+        notice = text;
+        noticeTimer = Gui.NoticeSeconds;
+    }
+
+    private void Play()
+    {
+        if (Current is not { } entry) return;
+        ReplayData replay;
+        string? song;
+        try
+        {
+            replay = ReplayStore.Load(entry.Path);
+            song = FindSong(replay, out bool changed);
+            if (song == null)
+            {
+                MenuSounds.Ka();
+                Say(changed ? "演奏したあとに譜面が変更されているため、再生できません" : "この曲が見つからないため、再生できません");
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Console.WriteLine($"[リプレイ] {Path.GetFileName(entry.Path)} を開けません: {ex.Message}");
+            MenuSounds.Ka();
+            Say("このリプレイは読み込めません");
+            return;
+        }
+        MenuSounds.Don();
+        leaving = true;
+        SceneManager.ToPlayWithLoading(PlayScene.ForReplay(replay, song, returnToSelect: false, fromList: true), replay.Title, "");
+    }
+
+    /// <summary>演奏したときと同じ譜面を探す。場所が変わっていたら、同じ曲名で中身も同じものを使う</summary>
+    internal static string? FindSong(ReplayData replay, out bool changed)
+    {
+        changed = false;
+        string path = Path.IsPathRooted(replay.Key) ? replay.Key : Path.Combine(SongList.SongsFolder, replay.Key);
+        if (File.Exists(path))
+        {
+            if (Same(path)) return path;
+            changed = true;
+        }
+        return SongList.Categories.SelectMany(c => c.Songs).Where(s => s.Title == replay.Title).Select(s => s.TjaPath).Distinct()
+            .FirstOrDefault(p => File.Exists(p) && Same(p));
+
+        bool Same(string file)
+        {
+            try { return ReplayData.HashOf(file).AsSpan().SequenceEqual(replay.ChartHash); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        }
+    }
+
+    private void ToggleProtect()
+    {
+        if (Current is not { } entry) return;
+        bool on = !entry.Data.Protected;
+        try { ReplayStore.SetProtected(entry.Path, on); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[リプレイ] 保護を変えられません: {ex.Message}");
+            Say("保護を変更できませんでした");
+            return;
+        }
+        entry.Data.Protected = on;
+        MenuSounds.Don();
+        Say(on ? "保護しました" : "保護を解除しました");
+        if (tab == 2) Refresh();   // 「保護中」では、外したものが一覧から消える
+    }
+
+    // 選んでいたものが無くなったとき：同じ場所の、次のものを選ぶ
+    private void Refresh()
+    {
+        int at = cursor;
+        Filter(keepScroll: true);
+        if (!shown.Any(e => e.Path == selectedPath) || Current?.Path != selectedPath || at != cursor) Select(at);
+    }
+
+    private void AskDelete()
+    {
+        if (Current == null) return;
+        MenuSounds.Ka();
+        if (Current.Data.Protected) { Say("保護中のリプレイは削除できません"); return; }
+        confirming = true;
+        confirmDelete = false;   // はじめは「キャンセル」
+    }
+
+    private void FinishConfirm(bool delete)
+    {
+        confirming = false;
+        if (!delete || Current is not { } entry) { MenuSounds.Ka(); return; }
+        try
+        {
+            if (RecycleBin.Available) RecycleBin.Send(entry.Path);
+            else File.Delete(entry.Path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[リプレイ] 削除できません: {ex.Message}");
+            Say("削除できませんでした");
+            return;
+        }
+        MenuSounds.Don();
+        int at = cursor;
+        all.Remove(entry);
+        FindBest();
+        selectedPath = "";
+        Filter(keepScroll: true);
+        Select(at);
+        Say(RecycleBin.Available ? "ごみ箱に移動しました" : "削除しました");
+    }
+
+    // ===== 描画 =====
+
+    public override void Draw()
+    {
+        Raylib.ClearBackground(Gui.BackgroundColor);
+        UiTheme.FillBackground(new Rectangle(0, 0, Screen.Width, Screen.Height));
+        Gui.BeginFrame();
+        // 確認の板が出ている間は、うしろを押せない
+        if (confirming || leaving) Gui.SetClip(new Rectangle(0, 0, 0, 0));
+
+        DrawHeader();
+        if (loading != null) Gui.DrawCentered("読み込んでいます", View, 30, Gui.SubTextColor);
+        else if (shown.Count == 0) DrawEmpty();
+        else
+        {
+            DrawRows();
+            DrawDetail();
+        }
+        DrawFooter();
+        if (confirming) DrawConfirm();
+        if (noticeTimer > 0) Gui.Notice(notice, noticeTimer);
+    }
+
+    private void DrawHeader()
+    {
+        Raylib.DrawRectangleRec(new(0, 0, Screen.Width, HeaderHeight), Gui.PanelColor);
+        Raylib.DrawRectangleRec(new(0, HeaderHeight - 2, Screen.Width, 2), Gui.BorderColor);
+        FontManager.Draw("リプレイ", 64, 28, 44, Gui.SakuraColor);
+        if (loading == null) FontManager.Draw($"{shown.Count}件", 88 + FontManager.Measure("リプレイ", 44).X, 46, 24, Gui.SubTextColor);
+        int next = Gui.Segmented("replayTab", new(1316, 26, 540, 60), Tabs, tab);
+        if (next != tab) PickTab(next);
+    }
+
+    private void DrawEmpty()
+    {
+        var (title, text) = tab switch
+        {
+            1 => ("自己ベストのリプレイはまだありません", "自己ベストを出した演奏が、ここに表示されます"),
+            2 => ("保護中のリプレイはありません", "残しておきたいリプレイを保護すると、自動で削除されません"),
+            _ when SongHistory.IsGuest => ("ゲストのリプレイは保存されません", "データを選んで演奏すると、自動で保存されます"),
+            _ => ("リプレイはまだありません", "演奏ゲームで1曲最後まで演奏すると、自動で保存されます"),
+        };
+        Gui.DrawCentered(title, new(0, 470, Screen.Width, 60), 36, Gui.TextColor);
+        Gui.DrawCentered(text, new(0, 540, Screen.Width, 40), 26, Gui.SubTextColor);
+    }
+
+    private void DrawRows()
+    {
+        Rectangle clip = confirming || leaving ? new(0, 0, 0, 0) : View;
+        Gui.SetClip(clip);
+        // 光が左右に少しはみ出すので、切り取りは広めにする
+        Screen.BeginScissorMode((int)View.X - 16, (int)View.Y - 4, (int)View.Width + 28, (int)View.Height + 8);
+        int first = Math.Max(0, (int)(scroll / RowStep)), clicked = -1;
+        for (int i = first; i < shown.Count; i++)
+        {
+            Rectangle row = new(View.X, MathF.Round(View.Y + i * RowStep - scroll), View.Width, RowHeight);
+            if (row.Y > View.Y + View.Height) break;
+            DrawRow(shown[i], row, i == cursor);
+            if (grab < 0 && Gui.Clicked(row)) clicked = i;
+        }
+        Screen.EndScissorMode();
+        if (!confirming && !leaving) Gui.ResetClip();
+
+        if (MaxScroll > 0)
+        {
+            var (bar, thumb) = ScrollBar();
+            SmoothShapes.Rectangle(bar, 5, Gui.TrackColor);
+            SmoothShapes.Rectangle(thumb, 5, grab >= 0 || Gui.IsMouseOver(thumb) ? Gui.AccentColor : Gui.MutedTextColor);
+        }
+        // 1回押すと選ぶ、選んでいるものをもう1回押すと再生（モード選択と同じ）
+        if (clicked < 0) return;
+        if (clicked == cursor) Play();
+        else { Select(clicked); MenuSounds.Ka(); }
+    }
+
+    private void DrawRow(ReplayStore.Entry entry, Rectangle row, bool selected)
+    {
+        ReplayData data = entry.Data;
+        float hover = Gui.Approach($"replay:{entry.Path}", !selected && Gui.IsMouseOver(row) ? 1 : 0, 18);
+        if (selected) Gui.Glow(row, 14, Gui.AccentColor, 0.5f);
+        SmoothShapes.Rectangle(row, 14, selected ? Gui.BoxHoverColor : Gui.Lerp(Gui.BoxColor, Gui.BoxHoverColor, hover));
+        SmoothShapes.Border(row, 14, selected ? 3 : 1.5f, selected ? Gui.AccentColor : Gui.Lerp(Gui.BorderColor, Gui.AccentColor, hover * 0.6f));
+
+        Rectangle course = new(row.X + 24, row.Y + 34, 136, 44);
+        DrawCourse(data, course);
+
+        // 右から：点数・札
+        string score = data.Score.ToString();
+        float right = row.X + row.Width - 28;
+        FontManager.Draw(score, right - FontManager.Measure(score, 36).X, row.Y + 34, 36, Gui.TextColor);
+        right -= 172;
+        if (data.Protected) right = DrawTag("保護中", right, row.Y + 37, false);
+        if (best.Contains(entry.Path)) right = DrawTag("自己ベスト", right, row.Y + 37, true);
+
+        float x = course.X + course.Width + 24;
+        FontManager.Draw(Fit(data.Title, right - x - 20, 30), x, row.Y + 20, 30, Gui.TextColor);
+        FontManager.Draw(DateText(data.PlayedAt), x, row.Y + 64, 21, Gui.SubTextColor);
+    }
+
+    private static void DrawCourse(ReplayData data, Rectangle area)
+    {
+        SmoothShapes.Rectangle(area, 8, Raylib.ColorBrightness(SongSelectScene.CourseColor(data.Course), -0.22f));
+        Gui.DrawCentered(Chart.GetCourseName(data.Course), area, 22, Color.White);
+    }
+
+    // 札。right が右はし。次の札の右はしを返す
+    private static float DrawTag(string text, float right, float y, bool gold)
+    {
+        float width = FontManager.Measure(text, 20).X + 28;
+        Rectangle area = new(right - width, y, width, 38);
+        if (gold) SmoothShapes.Rectangle(area, 8, new Color(255, 201, 60, 255));
+        else SmoothShapes.Border(area, 8, 2, Gui.SakuraColor);
+        Gui.DrawCentered(text, area, 20, gold ? new Color(43, 26, 0, 255) : Gui.SakuraColor);
+        return area.X - 12;
+    }
+
+    private void DrawDetail()
+    {
+        if (Current is not { } entry) return;
+        ReplayData data = entry.Data;
+        UiTheme.FillPanel(Detail, 18);
+        SmoothShapes.Border(Detail, 18, 1.5f, Gui.BorderColor);
+        float x = Detail.X + 36, y = Detail.Y + 32, width = Detail.Width - 72;
+
+        FontManager.Draw(Fit(data.Title, width, 36), x, y, 36, Gui.TextColor);
+        DrawCourse(data, new(x, y + 56, 136, 40));
+        FontManager.Draw($"★{data.Level}　{DateText(data.PlayedAt)}", x + 152, y + 63, 22, Gui.SubTextColor);
+        y += 120;
+
+        FontManager.Draw(data.Score.ToString(), x, y, 68, Gui.TextColor);
+        string result = data.Result switch
+        {
+            PlayResult.DondaFullCombo => "全良", PlayResult.FullCombo => "フルコンボ", PlayResult.Clear => "クリア", _ => "クリア失敗",
+        };
+        DrawTag(result, Detail.X + Detail.Width - 36, y + 22, data.Result is PlayResult.FullCombo or PlayResult.DondaFullCombo);
+        y += 100;
+
+        // 良・可・不可／連打・最大コンボ
+        float cell = (width - 24) / 3;
+        DrawCount("良", data.Good, new(x, y, cell, 92), new Color(255, 201, 60, 255));
+        DrawCount("可", data.Ok, new(x + cell + 12, y, cell, 92), Gui.TextColor);
+        DrawCount("不可", data.Bad, new(x + (cell + 12) * 2, y, cell, 92), new Color(140, 180, 255, 255));
+        y += 104;
+        float half = (width - 12) / 2;
+        DrawCount("最大コンボ", data.MaxCombo, new(x, y, half, 92), Gui.SubTextColor);
+        DrawCount("連打数", data.Roll, new(x + half + 12, y, half, 92), Gui.SubTextColor);
+        y += 112;
+
+        FontManager.Draw("演奏オプション", x, y, 20, Gui.MutedTextColor);
+        FontManager.Draw(Fit(OptionText(data), width, 24), x, y + 28, 24, Gui.TextColor);
+
+        float bottom = Detail.Y + Detail.Height - 36;
+        if (Gui.PrimaryButton(new(x, bottom - 158, width, 78), "再生する", 32)) Play();
+        if (Gui.Button(new(x, bottom - 66, half, 66), data.Protected ? "保護を解除" : "保護する", 24)) ToggleProtect();
+        if (Gui.Button(new(x + half + 12, bottom - 66, half, 66), "削除", 24)) AskDelete();
+    }
+
+    private static void DrawCount(string name, int value, Rectangle area, Color color)
+    {
+        SmoothShapes.Rectangle(area, 12, Gui.BoxColor);
+        FontManager.Draw(name, area.X + 18, area.Y + 12, 20, color);
+        FontManager.Draw(value.ToString(), area.X + 18, area.Y + 42, 32, Gui.TextColor);
+    }
+
+    private static string OptionText(ReplayData data)
+    {
+        var parts = new List<string>();
+        if (data.PlaySpeed != 1) parts.Add($"演奏速度 {data.PlaySpeed:0.##}倍");
+        if (data.HiSpeed != 1) parts.Add($"はやさ {data.HiSpeed:0.0#}倍");
+        if (data.Doron) parts.Add("ドロン");
+        if (data.Abekobe) parts.Add("あべこべ");
+        if (data.Random != NoteRandom.Off) parts.Add(data.Random == NoteRandom.Kimagure ? "きまぐれ" : "でたらめ");
+        return parts.Count == 0 ? "なし" : string.Join("・", parts);
+    }
+
+    private static string DateText(DateTime time) => time.ToString(time.Year == DateTime.Now.Year ? "M月d日 H:mm" : "yyyy年M月d日 H:mm");
+
+    private void DrawFooter()
+    {
+        Raylib.DrawRectangleRec(new(0, FooterTop, Screen.Width, Screen.Height - FooterTop), Gui.PanelColor);
+        if (!MobileHost.Active) FontManager.Draw("カッ・↑↓：選ぶ　←→：絞り込み　ドン・Enter：再生　F2：保護　Delete：削除　Esc：戻る", 64, FooterTop + 23, 22, Gui.SubTextColor);
+        string note = $"新しい{ReplayStore.KeepCount}件を自動で保存。保護中と自己ベストは消えません";
+        FontManager.Draw(note, 1856 - FontManager.Measure(note, 20).X, FooterTop + 25, 20, Gui.MutedTextColor);
+    }
+
+    private void DrawConfirm()
+    {
+        if (Current is not { } entry) return;
+        Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, new Color(0, 0, 0, 150));
+        Gui.SetClip(Dialog);
+        UiTheme.FillPanel(Dialog, 22);
+        SmoothShapes.Border(Dialog, 22, 1.5f, Gui.BorderColor);
+        Gui.DrawCentered("このリプレイを削除しますか？", new(Dialog.X, Dialog.Y + 36, Dialog.Width, 48), 34, Gui.TextColor);
+        Gui.DrawCentered(Fit($"{entry.Data.Title}　{DateText(entry.Data.PlayedAt)}", Dialog.Width - 100, 24), new(Dialog.X, Dialog.Y + 96, Dialog.Width, 36), 24, Gui.SubTextColor);
+        Gui.DrawCentered(RecycleBin.Available ? "ごみ箱に移動します。スコアの記録は消えません" : "元に戻せません。スコアの記録は消えません",
+            new(Dialog.X, Dialog.Y + 138, Dialog.Width, 36), 22, Gui.MutedTextColor);
+        Rectangle cancel = new(Dialog.X + 60, Dialog.Y + 212, 330, 70), delete = new(Dialog.X + 410, Dialog.Y + 212, 330, 70);
+        bool no = confirmDelete ? Gui.Button(cancel, "キャンセル") : Gui.PrimaryButton(cancel, "キャンセル");
+        bool yes = confirmDelete ? Gui.PrimaryButton(delete, "削除する") : Gui.Button(delete, "削除する");
+        Gui.ResetClip();
+        if (no || yes) FinishConfirm(yes);
+    }
+
+    // 幅に入るまで後ろを切って「…」を付ける
+    private static string Fit(string text, float width, float size)
+    {
+        if (FontManager.Measure(text, size).X <= width) return text;
+        int[] at = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+        for (int i = at.Length - 1; i > 0; i--)
+            if (text[..at[i]] + "…" is var cut && FontManager.Measure(cut, size).X <= width) return cut;
+        return "…";
+    }
+}

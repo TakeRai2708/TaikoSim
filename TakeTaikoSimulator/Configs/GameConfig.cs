@@ -17,9 +17,6 @@ namespace TakeTaikoSimulator.Configs
 
     public enum RecordGroup { Easy, Normal, Hard, Oni, OniAndUra }
 
-    // リザルトを自動でスクリーンショットに残すか（12/29 たけらい）。しない／自己ベストを更新したとき／毎回
-    public enum ResultShot { Off, NewBest, Every }
-
     // 演奏オプションの「ランダム」（Charts/NoteOptions.cs）。しない／きまぐれ（21%）／でたらめ（51%）
     public enum NoteRandom { Off, Kimagure, Detarame }
 
@@ -215,7 +212,11 @@ namespace TakeTaikoSimulator.Configs
         public bool NamePlateAutoMigrated { get; set; } = false;
 
         // リザルトの自動スクリーンショット
-        public ResultShot ResultShot { get; set; } = ResultShot.NewBest;
+        //   12/30 たけらい「自己べ以外にもフルコンボ、ドンダフルコンボでとれるように設定項目増やそ」→ 1つずつオンオフ
+        public bool ResultShotBest { get; set; } = true;
+        public bool ResultShotFullCombo { get; set; } = true;
+        public bool ResultShotDonda { get; set; } = true;
+        public bool ResultShotEvery { get; set; } = false;
 
         // Discord の「プレイ中」に、今なにをしているかを出すか(11/11)
         public bool DiscordPresence { get; set; } = true;
@@ -230,7 +231,6 @@ namespace TakeTaikoSimulator.Configs
             Fast.Fix();
             SongsFolder ??= "";
             if (!Enum.IsDefined(RecordGroup)) RecordGroup = RecordGroup.OniAndUra;
-            if (!Enum.IsDefined(ResultShot)) ResultShot = ResultShot.NewBest;
             if (!Enum.IsDefined(WindowSystem)) WindowSystem = WindowSystemType.Raylib;
             if (!Enum.IsDefined(GraphicsBackend)) GraphicsBackend = Graphics.GraphicsBackendType.OpenGL;
             if (!float.IsFinite(HiSpeed) || HiSpeed < 0f) HiSpeed = 0f;

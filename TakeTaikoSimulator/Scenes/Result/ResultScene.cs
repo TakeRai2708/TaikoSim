@@ -25,6 +25,7 @@ namespace TakeTaikoSimulator.Scenes
         internal ReplayData? Replay;    // この演奏のリプレイ（F9 で見る）
         public bool IsReplay;           // リプレイを流し終わった結果（自動スクショ・やりなおしはしない）
         internal List<ResultRival>? Rivals;
+        public bool Fair;         // オートでも、1倍より遅くもない演奏（フルコンボの自動スクショは、これのときだけ）
         public bool Baton;        // バトンタッチ演奏（みんなで1つの結果）
         public bool AutoPlayed;   // オートで演奏した・ゲストだった（記録は残していない。リザルトに帯で知らせる）
     }
@@ -114,6 +115,7 @@ namespace TakeTaikoSimulator.Scenes
 
         public override bool IsOnline => Online != null;
         internal Online.IOnlineMatch? Online { get; init; }
+        internal bool FromReplayList { get; init; }   // リプレイの一覧から見たときは、一覧へ戻る
 
         private readonly string retryPath;
 
@@ -386,7 +388,7 @@ namespace TakeTaikoSimulator.Scenes
             {
                 TakeShot();
                 bgm?.Stop();
-                SceneManager.ToPlayWithLoading(PlayScene.ForReplay(own.Replay, retryPath, returnToSelect), data.Title, "");
+                SceneManager.ToPlayWithLoading(PlayScene.ForReplay(own.Replay, retryPath, returnToSelect, FromReplayList), data.Title, "");
                 return;
             }
             bool pressed = InputManager.IsDonPressed()
@@ -415,19 +417,20 @@ namespace TakeTaikoSimulator.Scenes
         private const float ShotAfterBalloon = 0.8f;
         private bool shotTaken;
 
+        // 撮るのは、どれか1つでも当てはまるとき
+        public static bool WantsShot(GameConfig config, PlayResultData data) =>
+            config.ResultShotEvery
+            // 初めて遊んだ曲は「更新」ではないので撮らない（画面の「ベストスコア更新」と同じ条件）
+            || config.ResultShotBest && data.RecordUpdate is { Saved: true, IsNewBest: true } update && update.Before.Score > 0
+            || config.ResultShotFullCombo && data.Fair && data.Result == PlayResult.FullCombo
+            || config.ResultShotDonda && data.Fair && data.Result == PlayResult.DondaFullCombo;
+
         private void TakeShot()
         {
             if (shotTaken) return;
             shotTaken = true;
             if (Platform.MobileHost.Active || own.IsReplay) return;
-            bool wanted = ConfigManager.Game.ResultShot switch
-            {
-                ResultShot.Every => true,
-                // 初めて遊んだ曲は「更新」ではないので撮らない（画面の「ベストスコア更新」と同じ条件）
-                ResultShot.NewBest => own.RecordUpdate is { Saved: true, IsNewBest: true } update && update.Before.Score > 0,
-                _ => false,
-            };
-            if (wanted) Screen.TakeScreenshotNow($"{Screen.FileNamePart(own.Title)}_{Chart.GetCourseName(own.Course)}_{own.Stats.Score}");
+            if (WantsShot(ConfigManager.Game, own)) Screen.TakeScreenshotNow($"{Screen.FileNamePart(own.Title)}_{Chart.GetCourseName(own.Course)}_{own.Stats.Score}");
         }
 
         // ===== リプレイ（右下の「リプレイを見る」。自動スクショに写らないように、撮ったあとに出す） =====
@@ -458,6 +461,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             bgm?.Stop();
             if (Online != null) SceneManager.AfterResult(Online.ReturnScene());
+            else if (FromReplayList) SceneManager.AfterResult(new ReplayListScene());
             else if (returnToSelect) SceneManager.AfterResult(new SongSelectScene(afterPlay: true));
             else SceneManager.AfterResult(new ModeSelectScene());
         }

@@ -1050,6 +1050,7 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.Event("演奏", $"演奏が終わった：{chart?.Title}　{end.Result}　スコア {stats.Score}");
             PlayResultData data = new()
             {
+                Fair = !autoPlay && !SlowPlay,
                 AutoPlayed = Replay?.NotSaved ?? (autoPlay || SongHistory.IsGuest || IsOnline || SlowPlay),   // ゲストも記録を残さない
                 Baton = Baton != null,
                 Title = chart?.Title ?? "",
@@ -1085,7 +1086,7 @@ namespace TakeTaikoSimulator.Scenes
             online?.Report(CurrentMatchStats(), CurrentMatchDetail());
             online?.Finish(CurrentMatchStats());
             sentResult = true;
-            SceneManager.ChangeScene(new ResultScene(data, returnToSelect, path) { Online = online });
+            SceneManager.ChangeScene(new ResultScene(data, returnToSelect, path) { Online = online, FromReplayList = fromReplayList });
         }
 
         // 段位道場：今の曲の成績を DanPlay に入れる(条件パネルが今の数を出せるように、毎フレーム)
@@ -1980,6 +1981,7 @@ namespace TakeTaikoSimulator.Scenes
                 SceneManager.Simple(new DanSelectScene());
             }
             else if (IsOnline) SceneManager.Simple(online?.ReturnScene() ?? Match?.ReturnScene() ?? new OnlineScene());
+            else if (fromReplayList) SceneManager.Simple(new ReplayListScene());
             else if (returnToSelect) SceneManager.Simple(new SongSelectScene(training: isTraining, afterPlay: true));
             else SceneManager.Simple(new ModeSelectScene());
         }

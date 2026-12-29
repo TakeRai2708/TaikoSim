@@ -31,6 +31,7 @@ namespace TakeTaikoSimulator.Scenes
             new("段位道場", "3曲連続して演奏しながら、\nお題の合格を目指そう!\n合格すると腕前が認定されるよ!", new Color(70, 90, 170, 255), true),
             new("オンライン", "オンラインで友達やほかの人と\n腕を競ったり、仲良く\n一緒に演奏しよう！", new Color(12, 137, 178, 255), true),
             new("特訓モード", "小節をえらんで、すきな速さで練習する", new Color(60, 150, 110, 255), true),
+            new("リプレイ", "これまでの演奏を\nもう一度見られるよ！", new Color(200, 115, 45, 255), true),   // 12/30 たけらい「モード選択にそれ追加してもいいかも」
             new("着せ替え", "どんちゃん・ぷちキャラ・ネームプレートをえらぶ", new Color(135, 90, 170, 255), true),
             new("設定", "音・キー・画面・スキンなどの設定", new Color(90, 100, 125, 255), true),
             new("フィードバック", "ご意見・不具合を GitHub で送信（ログインが必要）", new Color(170, 90, 120, 255), true),
@@ -296,7 +297,7 @@ namespace TakeTaikoSimulator.Scenes
         private void Decide()
         {
             Item item = Current;
-            if (LocalSession.Count == 2 && item.Title is "段位道場" or "特訓モード" or "オンライン")
+            if (LocalSession.Count == 2 && item.Title is "段位道場" or "特訓モード" or "リプレイ" or "オンライン")
             {
                 ShowToast("このモードは1人プレイ専用です");
                 MenuSounds.Ka();
@@ -401,6 +402,7 @@ namespace TakeTaikoSimulator.Scenes
                 case "オンライン": SceneManager.Simple(new OnlineScene()); break;
                 case "特訓モード": SceneManager.ToSongSelectFromMode(new SongSelectScene(training: true, fromMode: true)); break;
                 case "段位道場": SceneManager.ToDanSelectFromMode(new DanSelectScene(intro: true)); break;
+                case "リプレイ": SceneManager.Simple(new ReplayListScene()); break;
                 case "着せ替え": SceneManager.Simple(new DressingScene()); break;
                 case "設定": Game.OpenSettings(); break;
                 case "フィードバック": SceneManager.Simple(new FeedbackScene()); break;
