@@ -126,6 +126,59 @@ public abstract class TakeActivity : NativeActivity
         catch (Exception ex) { Log.Error(Tag, "写真に入れられない: " + ex); return false; }
     }
 
+    // 動画（mp4 のファイル）を「写真」の Movies/TakeTaiko に入れて、元のファイルを消す。返すのは、あとで開くときの名前
+    internal static string? SaveVideo(string path)
+    {
+        try
+        {
+            if (current?.ContentResolver is not { } files || MediaStore.Video.Media.ExternalContentUri is not { } where) return null;
+            bool pending = OperatingSystem.IsAndroidVersionAtLeast(29);
+            using var about = new ContentValues();
+            about.Put("_display_name", Path.GetFileName(path));
+            about.Put("mime_type", "video/mp4");
+            if (pending) { about.Put("relative_path", "Movies/TakeTaiko"); about.Put("is_pending", 1); }   // 写し終わるまで、ほかのアプリに見せない
+            if (files.Insert(where, about) is not { } uri) return null;
+            try
+            {
+                using (Stream to = files.OpenOutputStream(uri) ?? throw new IOException("書く所を開けない"))
+                using (FileStream from = File.OpenRead(path)) from.CopyTo(to, 1 << 20);
+                if (pending)
+                {
+                    using var done = new ContentValues();
+                    done.Put("is_pending", 0);
+                    files.Update(uri, done, null, null);
+                }
+            }
+            catch { files.Delete(uri, null, null); throw; }
+            File.Delete(path);
+            Log.Info(Tag, "[Android] 動画を写真に入れた");
+            return uri.ToString();
+        }
+        catch (Exception ex) { Log.Error(Tag, "動画を写真に入れられない: " + ex); return null; }
+    }
+
+    // 「写真」に入れた動画を見る・ほかのアプリに送る
+    internal static void OpenVideo(string name, bool share)
+    {
+        if (current is not TakeActivity me) return;
+        me.RunOnUiThread(() =>
+        {
+            try
+            {
+                Android.Net.Uri uri = Android.Net.Uri.Parse(name)!;
+                Intent open = share ? new Intent(Intent.ActionSend).SetType("video/mp4") : new Intent(Intent.ActionView).SetDataAndType(uri, "video/mp4");
+                if (share) { open.PutExtra(Intent.ExtraStream, uri); open.ClipData = ClipData.NewRawUri("", uri); }
+                open.AddFlags(ActivityFlags.GrantReadUriPermission);
+                me.StartActivity(share ? Intent.CreateChooser(open, "動画を共有") : open);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag, "動画を開けない: " + ex);
+                Android.Widget.Toast.MakeText(me, "動画を開けませんでした", Android.Widget.ToastLength.Short)?.Show();
+            }
+        });
+    }
+
     // ログを、ダウンロードに保存・コピー・共有画面を開く。保存できたら true
     internal static bool ShareLog()
     {

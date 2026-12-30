@@ -173,4 +173,4 @@ internal sealed unsafe class MediaFoundationWriter : IVideoWriter
     [DllImport("mfreadwrite.dll")] private static extern int MFCreateSinkWriterFromURL(char* url, nint stream, nint attributes, nint* writer);
 }
 
-internal sealed class VideoException(string message) : Exception(message);
+internal sealed class VideoException(string message, Exception? inner = null) : Exception(message, inner);

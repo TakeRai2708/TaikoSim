@@ -6,6 +6,7 @@ using Raylib_cs;
 using TakeTaikoSimulator.Charts;
 using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
+using TakeTaikoSimulator.Platform;
 using TakeTaikoSimulator.Scenes;
 using TakeTaikoSimulator.UI;
 
@@ -29,7 +30,8 @@ internal sealed class VideoJob
     public double ExpectedSeconds { get; internal set; }
     public double? RemainingSeconds { get; internal set; }
     public string Error { get; internal set; } = "";
-    public string? FilePath { get; internal set; }
+    public string? FilePath { get; internal set; }   // スマホでは、「写真」の中の名前（content://…）
+    public string FileName { get; internal set; } = "";
     public long FileBytes { get; internal set; }
     internal string TemporaryFile = "";
 
@@ -50,6 +52,7 @@ internal sealed class VideoJob
 //   ・1本ずつ、頼まれた順に作る
 //   ・演奏・タイミング調整の間は止める（グラフィックボードと CPU を演奏に使う）
 //   ・本体を閉じるときは、最後まで待つか、やめるかを聞く（Overlays/VideoExitPrompt.cs）
+//   ・スマホは、もう1つ起動できないので、このアプリの中で作る（inside）。リプレイの一覧のポップアップを開いている間だけ進む
 //   呼ぶのは全部メインのスレッドから。裏の TakeTaiko からの行だけ、別のスレッドで受けて inbox に入れる
 internal static class VideoQueue
 {
@@ -71,7 +74,11 @@ internal static class VideoQueue
     internal const string ReplayPrefix = "TakeTaiko_";
     private static float previewWanted;     // ポップアップが見ている間だけ、絵を送ってもらう
 
+    private static ReplayVideo? inside;     // スマホ：このアプリの中で作っているもの（できたあとも、絵を出すために残す）
+
     public static bool Available => ReplayVideo.Available;
+    /// <summary>このアプリの中で作るか（スマホ）</summary>
+    public static bool Inside => MobileHost.Active;
     public static VideoJob? Current => current;
     public static bool Busy => jobs.Any(j => !j.Finished);
     public static int WaitingCount => jobs.Count(j => j.State == VideoJobState.Waiting);
@@ -114,6 +121,7 @@ internal static class VideoQueue
     public static void Update(float dt, bool playing)
     {
         if (LastFinished != null) SinceFinished += playing ? 0 : dt;   // 演奏中に数えない（終わったのを見のがさないように）
+        if (Inside && current is { } mine && inside != null && !playing) StepInside(mine, inside);
         while (inbox.TryDequeue(out var item)) if (item.Job == current) Receive(item.Job, item.Line);
         if (current is { } job && process is { } running)
         {
@@ -134,6 +142,7 @@ internal static class VideoQueue
     public static unsafe Texture2D? Preview(VideoJob job)
     {
         if (job != previewOf) return null;
+        if (inside != null) return inside.Preview;
         if (job == current) previewWanted = 0.5f;
         if (Interlocked.Exchange(ref previewPixels, null) is { } pixels)
             fixed (byte* data = pixels)
@@ -159,6 +168,12 @@ internal static class VideoQueue
         previewPixels = null;
         if (preview.Id != 0) Raylib.UnloadTexture(preview);
         (preview, previewOf) = (default, job);
+        if (Inside)
+        {
+            inside?.Dispose();
+            inside = new ReplayVideo(job.Replay, job.Song);
+            return;
+        }
         try
         {
             // 今の設定（スキン・音量・着せ替え）で作るように、先に保存しておく。リプレイは、途中で消されてもいいように写しを渡す
@@ -190,6 +205,31 @@ internal static class VideoQueue
         }
     }
 
+    private static void StepInside(VideoJob job, ReplayVideo video)
+    {
+        video.Step();
+        (job.Progress, job.VideoSeconds, job.ExpectedSeconds, job.RemainingSeconds) = (video.Progress, video.VideoSeconds, video.ExpectedSeconds, video.RemainingSeconds);
+        switch (video.State)
+        {
+            case ReplayVideo.Phase.Done:
+                (job.FilePath, job.FileName, job.FileBytes, job.Progress) = (video.FilePath, video.FileName, video.FileBytes, 1f);
+                Finish(job, VideoJobState.Done);
+                break;
+            case ReplayVideo.Phase.Failed: Fail(job, video.Error); break;
+            case ReplayVideo.Phase.Rendering: job.State = VideoJobState.Rendering; break;
+            case ReplayVideo.Phase.Finishing: job.State = VideoJobState.Finishing; break;
+        }
+    }
+
+    /// <summary>スマホ：ポップアップを閉じた。まだ途中ならやめて、作っていたものを片付ける</summary>
+    public static void CloseInside()
+    {
+        if (!Inside) return;
+        CancelAll();
+        inside?.Dispose();
+        (inside, previewOf) = (null, null);
+    }
+
     // 裏の TakeTaiko から1行届いた（別のスレッド）
     private static void Take(VideoJob job, string? line)
     {
@@ -217,7 +257,7 @@ internal static class VideoQueue
                 job.TemporaryFile = f[6];
                 break;
             case "D" when f.Length >= 4:
-                (job.FilePath, job.FileBytes, job.VideoSeconds, job.Progress, job.TemporaryFile) = (f[1], (long)Number(2), Number(3), 1f, "");
+                (job.FilePath, job.FileName, job.FileBytes, job.VideoSeconds, job.Progress, job.TemporaryFile) = (f[1], Path.GetFileName(f[1]), (long)Number(2), Number(3), 1f, "");
                 Finish(job, VideoJobState.Done);
                 break;
             case "F":
@@ -278,6 +318,7 @@ internal static class VideoQueue
     public static void Shutdown()
     {
         CancelAll();
+        CloseInside();
         if (preview.Id != 0) Raylib.UnloadTexture(preview);
         preview = default;
         cleaning.Wait(12000);

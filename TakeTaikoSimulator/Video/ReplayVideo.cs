@@ -22,12 +22,13 @@ internal sealed class ReplayVideo : IDisposable
     private const float FadeInSeconds = 0.4f;
     private const double ResultSeconds = 8.6;      // リザルトのだいたいの長さ（進み具合の計算だけに使う）
 
-    /// <summary>動画を作れるか（今は Windows だけ）</summary>
+    /// <summary>動画を作れるか（Windows と Android。Android は、始まるときに CreateWriter を入れる）</summary>
     public static bool Available => CreateWriter != null || OperatingSystem.IsWindows() && !MobileHost.Active;
-    /// <summary>試験用：mp4 を書く係を差しかえる</summary>
+    /// <summary>mp4 を書く係を差しかえる（Android の MediaCodecWriter・試験）</summary>
     internal static Func<string, bool, IVideoWriter>? CreateWriter;
-    internal static string? TestFolder;
-    public static string Folder => TestFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "TakeTaiko");
+    /// <summary>作る場所を差しかえる（Android は、アプリの中の一時の場所。できたら「写真」へ移す）</summary>
+    internal static string? OtherFolder;
+    public static string Folder => OtherFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "TakeTaiko");
 
     private readonly ReplayData replay;
     private readonly string song;
@@ -45,6 +46,7 @@ internal sealed class ReplayVideo : IDisposable
     private sealed record Item(Image Picture, long Frame, short[] Sound, long FirstSound);
     private BlockingCollection<Item>? queue;
     private Task? writing;
+    private Task<string?>? saving;   // スマホ：「写真」に入れている所
     private volatile Exception? writeError;
     private volatile bool cancelled;
     private bool hardware = true, usedHardware;
@@ -52,6 +54,7 @@ internal sealed class ReplayVideo : IDisposable
     public Phase State { get; private set; }
     public string Error { get; private set; } = "";
     public string? FilePath { get; private set; }
+    public string FileName { get; private set; } = "";
     public long FileBytes { get; private set; }
     public float Progress => State == Phase.Done ? 1f : shownProgress;
     public double VideoSeconds => frame / (double)VideoClock.Fps;
@@ -103,8 +106,8 @@ internal sealed class ReplayVideo : IDisposable
                     while (State == Phase.Rendering && queue!.Count < QueueFrames && watch.Elapsed.TotalMilliseconds < StepMs) RenderFrame();
                     shownProgress = Math.Max(shownProgress, (float)Math.Clamp(VideoSeconds / ExpectedSeconds, 0, 0.99));
                     break;
-                case Phase.Finishing when writing!.IsCompleted:
-                    Complete();
+                case Phase.Finishing when saving != null ? saving.IsCompleted : writing!.IsCompleted:
+                    if (saving != null) Saved(); else Complete();
                     break;
             }
         }
@@ -158,8 +161,9 @@ internal sealed class ReplayVideo : IDisposable
     {
         try
         {
-            if (Path.GetPathRoot(Path.GetFullPath(Folder)) is { Length: > 0 } root
-                && new DriveInfo(root).AvailableFreeSpace < (long)(expectedSeconds * 1_600_000) + 200_000_000)
+            string full = Path.GetFullPath(Folder);
+            if ((OperatingSystem.IsWindows() ? Path.GetPathRoot(full) : full) is { Length: > 0 } root   // Windows 以外は、その場所そのものの空きを見る
+                && new DriveInfo(root).AvailableFreeSpace < (long)(expectedSeconds * 1_600_000) * (MobileHost.SaveVideo != null ? 2 : 1) + 200_000_000)
                 throw new VideoException("保存先の空き容量が足りません");
         }
         catch (ArgumentException) { }   // ネットワークの場所など、空きが分からないときは、そのまま進める
@@ -272,11 +276,27 @@ internal sealed class ReplayVideo : IDisposable
         string name = $"{Screen.FileNamePart(replay.Title)}_{Chart.GetCourseName(replay.Course)}_{replay.Score}", to = Path.Combine(Folder, name + ".mp4");
         for (int i = 2; File.Exists(to); i++) to = Path.Combine(Folder, $"{name} ({i}).mp4");
         File.Move(temporary, to);
+        temporary = to;
+        FileName = Path.GetFileName(to);
+        FileBytes = new FileInfo(to).Length;
+        if (MobileHost.SaveVideo is { } save) { saving = Task.Run(() => save(to)); return; }   // 大きいファイルを写すので、裏で
+        Finished(to);
+    }
+
+    private void Saved()
+    {
+        string? to = saving!.IsCompletedSuccessfully ? saving.Result : null;
+        saving = null;
+        if (to == null) { Fall(new VideoException("動画を「写真」に保存できませんでした")); return; }
+        Finished(to);
+    }
+
+    private void Finished(string to)
+    {
         temporary = "";
         FilePath = to;
-        FileBytes = new FileInfo(to).Length;
         State = Phase.Done;
-        Console.WriteLine($"[動画] {Path.GetFileName(to)}　{VideoSeconds:0.0}秒・{FileBytes / 1048576.0:0.0}MB を {clock.Elapsed.TotalSeconds:0.0}秒で作りました");
+        Console.WriteLine($"[動画] {FileName}　{VideoSeconds:0.0}秒・{FileBytes / 1048576.0:0.0}MB を {clock.Elapsed.TotalSeconds:0.0}秒で作りました");
     }
 
     // だめだったとき。グラフィックボードを使っていたら、CPU だけで最初から1回だけやり直す
@@ -328,6 +348,8 @@ internal sealed class ReplayVideo : IDisposable
         cancelled = true;
         ReleaseWriter();
         cancelled = false;
+        saving?.ContinueWith(_ => { }).Wait();   // 「写真」に入れている途中なら、終わるまで待つ
+        saving = null;
         ReleaseScene();
         if (temporary.Length == 0) return;
         try { File.Delete(temporary); }

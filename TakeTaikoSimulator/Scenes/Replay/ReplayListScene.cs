@@ -478,7 +478,7 @@ public sealed partial class ReplayListScene : Scene
         bool canVideo = Video.VideoQueue.Available;
         float play = canVideo ? width * 0.6f : width;
         if (Gui.PrimaryButton(new(x, bottom - low - 14 - big, play, big), "再生する", Phone ? 42 : 32)) Play();
-        if (canVideo && Gui.Button(new(x + play + 12, bottom - low - 14 - big, width - play - 12, big), VideoButtonText(data), 28)) MakeVideo();
+        if (canVideo && Gui.Button(new(x + play + 12, bottom - low - 14 - big, width - play - 12, big), VideoButtonText(data), Phone ? 36 : 28)) MakeVideo();
         if (Gui.Button(new(x, bottom - low, half, low), data.Protected ? "保護を解除" : "保護する", text)) ToggleProtect();
         if (Gui.Button(new(x + half + 12, bottom - low, half, low), "削除", text)) AskDelete();
     }
