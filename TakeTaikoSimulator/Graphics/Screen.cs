@@ -360,6 +360,12 @@ namespace TakeTaikoSimulator.Graphics
                     file.Write(new ReadOnlySpan<byte>(png, size));
                 }
                 finally { Raylib.MemFree(png); }
+                if (Platform.MobileHost.SavePicture is { } save)   // スマホ：「写真」に入れて、元のファイルは消す
+                {
+                    string full = Path.Combine(ScreenshotFolder, fileName);
+                    if (!save(full)) return "スクリーンショットを「写真」に保存できませんでした";
+                    return "結果の画面を「写真」に保存しました";
+                }
                 return $"スクリーンショットを保存しました：{fileName}";
             }
             // 書けない場所・いっぱいのディスクでも、ゲームは続ける

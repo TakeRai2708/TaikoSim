@@ -5,6 +5,7 @@ using CoreGraphics;
 using Foundation;
 using ManagedBass;
 using ObjCRuntime;
+using Photos;
 using UIKit;
 
 namespace TakeTaiko.Mobile;
@@ -147,6 +148,28 @@ internal static class TakeActivity
             return path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.WriteLine("ログを保存できない: " + ex.Message); return null; }
+    }
+
+    // 絵（PNG のファイル）を「写真」に入れて、元のファイルを消す。はじめの1回だけ、許可を聞かれる。裏のスレッドから呼ぶこと
+    internal static bool SavePicture(string path)
+    {
+        using var done = new ManualResetEventSlim();
+        bool saved = false;
+        PHPhotoLibrary.RequestAuthorization(PHAccessLevel.AddOnly, status =>
+        {
+            if (status is not (PHAuthorizationStatus.Authorized or PHAuthorizationStatus.Limited)) { Console.WriteLine("[iOS] 写真に入れる許可がない: " + status); done.Set(); return; }
+            PHPhotoLibrary.SharedPhotoLibrary.PerformChanges(
+                () => PHAssetCreationRequest.CreationRequestForAsset().AddResource(PHAssetResourceType.Photo, NSUrl.FromFilename(path), null),
+                (ok, error) =>
+                {
+                    if (ok) { try { File.Delete(path); } catch (IOException) { } }
+                    Console.WriteLine(ok ? "[iOS] 写真に入れた" : "[iOS] 写真に入れられない: " + error?.LocalizedDescription);
+                    saved = ok;
+                    done.Set();
+                });
+        });
+        done.Wait();   // 許可の窓を閉じるまで待つ（裏のスレッドなので、ゲームは止まらない）
+        return saved;
     }
 
     // ログを、保存・コピー・共有画面を開く。保存できたら true

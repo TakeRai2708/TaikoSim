@@ -197,7 +197,8 @@ namespace TakeTaikoSimulator.UI
             if (IsOpen && !Closing) return;
             IsOpen = true;
             // マウスで「オプション」を押して開いた（どの画面も、押したコマのうちに Open を呼ぶ）
-            wide = AppWindow.IsMouseButtonPressed(MouseButton.Left);
+            //   スマホは、いつもこっち（さわって選ぶ。12/30）
+            wide = Phone || AppWindow.IsMouseButtonPressed(MouseButton.Left);
             wideKeys = false;
             undoReset = null;
             openTime = 0f;
@@ -614,6 +615,15 @@ namespace TakeTaikoSimulator.UI
             Vector2 mouse = Screen.GetMousePosition();
             bool pressed = input && AppWindow.IsMouseButtonPressed(MouseButton.Left);
 
+            // スマホ：横長の板を 1.5倍にして、画面いっぱいに出す
+            if (Phone)
+            {
+                mouse = (mouse - PhoneShift) / PhoneScale;
+                Rlgl.PushMatrix();
+                Rlgl.Translatef(PhoneShift.X, PhoneShift.Y, 0);
+                Rlgl.Scalef(PhoneScale, PhoneScale, 1);
+            }
+
             Rectangle panel = new Rectangle(px, py, wide ? WideWidth : PanelWidth, PanelHeight);
             // 板の外をクリックしたら閉じる（数字を入力中なら、決定してから）
             if (pressed && !Raylib.CheckCollisionPointRec(mouse, panel))
@@ -623,11 +633,12 @@ namespace TakeTaikoSimulator.UI
             }
             if (wide) DrawWide(panel, mouse, input, pressed);
             else DrawTall(panel, input, mouse, pressed);
+            if (Phone) Rlgl.PopMatrix();
 
             // オートプレイを「する」にしたときのお知らせ。
             // 11/22 たけらいの指定：難易度の板のすぐ下（えらぶ／決定の案内にかぶらない所）。
             // 帯の見えている部分のまん中が、難易度の板のまん中 x≈956・y≈887 に来るようにする
-            InfoBar.Draw(AutoNoticeX, AutoNoticeY, noticeText, InfoBar.AlphaAt(autoNoticeAge, AutoNoticeSeconds));
+            InfoBar.Draw(AutoNoticeX, Phone ? 962f : AutoNoticeY, noticeText, InfoBar.AlphaAt(autoNoticeAge, AutoNoticeSeconds));
         }
 
         // ----- 板と、左上の 1P の印 -----

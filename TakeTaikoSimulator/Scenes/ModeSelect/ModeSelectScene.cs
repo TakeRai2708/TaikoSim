@@ -212,6 +212,7 @@ namespace TakeTaikoSimulator.Scenes
         public override void Update(float dt)
         {
             backgroundTime = (backgroundTime + dt) % 3.2f;
+            SongSelectScene.PrepareListText();
             chara.Update(dt);
             if (toastTimer > 0f) toastTimer -= dt;
             list.Update(dt, cursor);

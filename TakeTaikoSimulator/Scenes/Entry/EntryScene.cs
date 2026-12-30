@@ -185,6 +185,7 @@ public sealed class EntryScene : Scene
     public override void Update(float dt)
     {
         elapsed += dt;
+        SongSelectScene.PrepareListText();
         // 「太鼓をたたいてスタート」は 5秒おきにくり返す（データえらびなど、次の声が鳴ったら止まる）
         if (startVoicePending)
         {
@@ -217,6 +218,9 @@ public sealed class EntryScene : Scene
         if (InputManager.IsKeySetDonPressed(0) || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)) OpenData(0);
         else if (InputManager.IsKeySetDonPressed(1)) OpenData(1);
     }
+
+    // スマホ：終了の確認は、ボタンを直接さわる
+    public override bool TouchDrumHidden => exitOpen;
 
     // さわらないまま 60秒たったら、デモ画面へ。ほかのウィンドウを使っている間は数えない
     private bool UpdateIdle(float dt)
@@ -494,7 +498,7 @@ public sealed class EntryScene : Scene
     {
         if (fade <= 0f) return;
         // 20秒の動画とCreditBarの静止部分を照合：原寸、左上(380,404)。
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < (Platform.MobileHost.Active ? 1 : 2); i++)   // スマホの太鼓は1人分なので、2人プレイの板は出さない
         {
             Rectangle row = new(Layout.StartRow.X, Layout.StartRow.Y + i * Layout.StartRowSpacing, Layout.StartRow.Width, Layout.StartRow.Height);
             bool baked = MenuSkin.Cell(Folder + "CreditBar.png", i, 1, 2, row, MenuSkin.White(fade));

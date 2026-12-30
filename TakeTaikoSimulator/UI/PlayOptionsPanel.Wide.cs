@@ -24,6 +24,11 @@ namespace TakeTaikoSimulator.UI
         private static readonly Rectangle WideLeftArrow = new(318, 12, 32, 36), WideValue = new(364, 10, 140, 40), WideRightArrow = new(518, 12, 32, 36);
         private const int WideMaxChoices = 3;   // 選ぶものがこれより多いときは、◀ 値 ▶
 
+        // スマホ：板のまん中が、画面のまん中の少し上に来るように 1.5倍にする。押せる所は、帯の高さいっぱいに広げる
+        private static bool Phone => Platform.MobileHost.Active;
+        private const float PhoneScale = 1.5f;
+        private static readonly Vector2 PhoneShift = new(960 - (WideX + WideWidth / 2) * PhoneScale, 510 - (WideTop + WideHeight / 2) * PhoneScale);
+
         private bool wide;             // クリック用の板か
         private bool wideKeys;         // キーか太鼓を使った（選んでいる帯に枠を出す）
         private Action<GameConfig>? undoReset;   // 「最初に戻す」の前の値（ほかの所を変えるまで、取り消せる）
@@ -59,8 +64,9 @@ namespace TakeTaikoSimulator.UI
             if (pressed && editRow >= 0 && !Raylib.CheckCollisionPointRec(mouse, Offset(WideValue, WideRow(Array.IndexOf(WideOrder, editRow), panel))))
                 FinishEdit();
 
-            if (Click(close)) { Close(); return; }
-            if (Click(reset)) ResetOptions();
+            Rectangle Finger(Rectangle r, float y, float height) => Phone ? new(r.X - 3f, y, r.Width + 6f, height) : r;
+            if (Click(Finger(close, panel.Y + 8f, 92f))) { Close(); return; }
+            if (Click(Finger(reset, panel.Y + 8f, 92f))) ResetOptions();
 
             for (int place = 0; place < WideOrder.Length; place++)
             {
@@ -92,7 +98,7 @@ namespace TakeTaikoSimulator.UI
                     {
                         Rectangle box = new(x + k * (width + Gap), row.Y + 10f, width, 40f);
                         WideButton(box, choices[k], k == now, Over(box));
-                        if (!Click(box)) continue;
+                        if (!Click(Finger(box, row.Y - 5f, row.Height + 10f))) continue;
                         cursor = i;
                         Choose(i, k);
                     }
@@ -110,11 +116,11 @@ namespace TakeTaikoSimulator.UI
                 // 矢印は、絵より少し広い所を押せる
                 if (Click(new(left.X - 8, row.Y, left.Width + 18, row.Height))) { cursor = i; Change(i, -1); }
                 else if (Click(new(right.X - 10, row.Y, right.Width + 18, row.Height))) { cursor = i; Change(i, +1); }
-                else if (Click(value))
+                else if (Click(Finger(value, row.Y - 5f, row.Height + 10f)))
                 {
                     cursor = i;
                     if (editing) MoveCaret(value, text, mouse.X);
-                    else if (NoTyping(item.Kind)) Change(i, +1);
+                    else if (Phone || NoTyping(item.Kind)) Change(i, +1);   // スマホは、数字を打たずに1つずつ変える
                     else BeginEdit(i, selectAll: true);
                 }
             }

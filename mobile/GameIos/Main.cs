@@ -20,6 +20,7 @@ internal static class IosMain
         {
             MobileHost.Version = "iOS " + Foundation.NSBundle.MainBundle.InfoDictionary["CFBundleShortVersionString"];
             MobileHost.SaveLog = TakeActivity.ShareLog;
+            MobileHost.SavePicture = TakeActivity.SavePicture;
             MobileHost.CanVibrate = TakeActivity.IsPhone;
             MobileHost.ConfigLoaded = TouchDrum.FixConfig;
             MobileHost.BeforeUpdate = TouchDrum.Update;

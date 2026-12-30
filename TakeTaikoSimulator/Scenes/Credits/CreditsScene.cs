@@ -101,7 +101,7 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             FontManager.Draw(Platform.MobileHost.Active ? "なぞる：スクロール　ドン：戻る" : "↑↓・ホイール・PageUp/Down：スクロール　Esc・Enter・ドン：戻る", Left, Screen.Height - 70, 24, Color.SkyBlue);
-            if (Gui.Button(new Rectangle(Screen.Width - 270, Screen.Height - 90, 190, 56), "戻る")) OnBack();
+            if (!Platform.MobileHost.Active && Gui.Button(new Rectangle(Screen.Width - 270, Screen.Height - 90, 190, 56), "戻る")) OnBack();
         }
     }
 }

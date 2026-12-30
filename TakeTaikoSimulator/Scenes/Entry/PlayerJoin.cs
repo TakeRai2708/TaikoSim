@@ -399,8 +399,9 @@ public sealed class PlayerJoin
         else
         {
             SmoothShapes.Rounded(new(777, 812, 366, 90), .25f, 12, Fade(Color.White, alpha));
-            Centered("← → 選択", new(790, 830, 150, 50), 27, Fade(Color.Black, alpha));
-            Centered("決定", new(960, 830, 170, 50), 30, Fade(Color.Black, alpha));
+            bool phone = Platform.MobileHost.Active;
+            Centered(phone ? "カッ：選択" : "← → 選択", new(790, 830, 150, 50), 27, Fade(Color.Black, alpha));
+            Centered(phone ? "ドン：決定" : "決定", new(960, 830, 170, 50), phone ? 27 : 30, Fade(Color.Black, alpha));
         }
     }
 

@@ -69,10 +69,12 @@ tap 165 110; sleep 1; tap 1645 160; sleep 1; tap 1645 160; sleep 1; tap 1650 970
 tap 165 545; sleep 1; tap 1700 740; sleep 2; shot 1b-settings
 drag() { adb shell input swipe $((L / 2 - 200)) $((S * $1 / 100)) $((L / 2 - 200)) $((S * $2 / 100)) 300; sleep 2; }
 drag 80 30; shot 1c-scrolled; drag 30 80; drag 30 80; tap 1700 740; sleep 1
+# 「画面」：結果を全部スクショする（いちばん下の行）を ON にする
+tap 165 255; sleep 1; drag 80 20; tap 1700 985; sleep 1; shot 1d-shot
 notes | grep -q '設定.* FPS' || bad '設定が開いていない'
 back; sleep 2
 CONFIG="$(adb shell "cat $DIR/Config/GameConfig.json" | tr -d ' \r')"
-for want in '"TouchDrumSize":110' '"TouchVibration":true' '"DopagakiMode":false'; do echo "$CONFIG" | grep -q "$want" || bad "設定が保存されていない：$want"; done
+for want in '"TouchDrumSize":110' '"TouchVibration":true' '"DopagakiMode":false' '"ResultShotEvery":true'; do echo "$CONFIG" | grep -q "$want" || bad "設定が保存されていない：$want"; done
 to_mode
 sleep 3; shot 3-mode; don
 wait_scene SongSelectScene 30 || bad '選曲まで行かない'
@@ -105,6 +107,10 @@ hold 2025 100 1200; sleep 2; pressed Retry
 for n in $(seq 1 60); do if [ $((n % 2)) = 1 ]; then don; else ka_right; fi; [ $n = 12 ] && shot 6-play; [ "$(scene)" = PlayScene ] || break; done
 wait_scene ResultScene 60 || bad '結果まで行かない'
 sleep 5; shot 7-result
+# 結果の画面が「写真」に入る →「リプレイ」→「戻る」→「もう一度」で同じ曲がまた始まる
+for _ in $(seq 1 30); do adb shell ls /sdcard/Pictures/TakeTaiko 2>/dev/null | grep -q png && break; sleep 1; done
+adb shell ls -l /sdcard/Pictures/TakeTaiko | tail -2; adb shell ls /sdcard/Pictures/TakeTaiko | grep -q png || bad '結果の画面が「写真」に入っていない'
+shot 7-result2; tap 2025 100; wait_scene PlayScene 30 || bad '「もう一度」で始まらない'; pressed Extra0; sleep 2; shot 7-again
 
 # 音だけ軽くした同じ曲の zip を送っても、記録が残るか（曲の見分け方は .tja の場所なので、残るはず）
 records() { adb shell "find $DIR/Config -name SongHistory.json -exec cat {} \\;" | python3 -c 'import json,sys; d=json.JSONDecoder(); s=sys.stdin.read().lstrip("\ufeff"); print(json.dumps(d.raw_decode(s)[0].get("Records"), ensure_ascii=False) if s.strip() else "")'; }
@@ -162,6 +168,9 @@ tap 1141 116; sleep 4; adb shell input text Taro; sleep 1; adb shell input keyev
 tap 2025 150; sleep 3; pressed Apply; shot 10b-applied
 adb shell "find $DIR -name NamePlateConfig.json -exec grep -H '\"name\"' {} \;" > names.txt; cat names.txt; grep -q '"Taro"' names.txt || bad '着せ替えの名前が保存されていない'
 back; wait_scene ModeSelectScene 20 || bad '着せ替えから戻れない'
+# タイミング調整：太鼓を出さないで「はじめる」をさわれる → 測っている間は太鼓が出る →「戻る」
+sleep 2; tap 2025 100; sleep 3; tap 165 545; sleep 1; tap 1700 65; wait_scene TimingCalibrationScene 20 || bad 'タイミング調整に入れない'
+sleep 3; shot 11-timing; tap 1330 848; sleep 4; shot 11a-timing; back; wait_scene ModeSelectScene 20 || bad 'タイミング調整から戻れない'
 
 notes | grep -E '振動' || bad '振動の準備をしていない'
 adb shell dumpsys vibrator_manager 2>/dev/null | grep -i takerai | tail -3

@@ -384,6 +384,13 @@ namespace TakeTaikoSimulator.Scenes
                 if (step != 0) { SwitchView(step); return; }
                 if (RankingClicked() is int clicked) { if (clicked != viewing) ShowPlayer(clicked); return; }
             }
+            if (Platform.MobileHost.Active && Online == null && !own.IsReplay && KeyPresses.IsPressed(AgainKey) && File.Exists(retryPath))
+            {
+                TakeShot();
+                bgm?.Stop();
+                SceneManager.ToPlayWithLoading(new PlayScene(retryPath, data.Course, returnToSelect), data.Title, "");
+                return;
+            }
             if (own.Replay != null && (replayClicked || KeyPresses.IsPressed(ReplayKey)) && File.Exists(retryPath))
             {
                 TakeShot();
@@ -413,7 +420,7 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // ===== 自動スクリーンショット（12/29 たけらい「自己べ行った時のリザルトを自動でスクショとかどう？」） =====
-        //   吹き出しの動きも終わって、全部そろったところを1枚だけ。先に戻ったら、戻る直前の絵。スマホでは撮らない
+        //   吹き出しの動きも終わって、全部そろったところを1枚だけ。先に戻ったら、戻る直前の絵。スマホでは「写真」に入れる
         private const float ShotAfterBalloon = 0.8f;
         private bool shotTaken;
 
@@ -429,30 +436,39 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (shotTaken) return;
             shotTaken = true;
-            if (Platform.MobileHost.Active || own.IsReplay) return;
+            if (own.IsReplay) return;
             if (WantsShot(ConfigManager.Game, own)) Screen.TakeScreenshotNow($"{Screen.FileNamePart(own.Title)}_{Chart.GetCourseName(own.Course)}_{own.Stats.Score}");
         }
 
         // ===== リプレイ（右下の「リプレイを見る」。自動スクショに写らないように、撮ったあとに出す） =====
-        private const KeyboardKey ReplayKey = KeyboardKey.F9;
+        private const KeyboardKey ReplayKey = KeyboardKey.F9, AgainKey = KeyboardKey.F10;
+
+        // スマホ：右の黒い所に「もう一度」と「リプレイ」を出す（12/30。画面の中の「リプレイを見る」は、太鼓に取られて押せなかった）
+        private bool? canAgain;
+        public override (string Text, KeyboardKey Key)[] TouchKeys
+        {
+            get
+            {
+                if (!Platform.MobileHost.Active || !shotTaken || exitElapsed >= 0f || elapsed < BalloonTime + AcceptAfterBalloon) return [];
+                if (!(canAgain ??= Online == null && File.Exists(retryPath))) return [];
+                if (own.IsReplay) return [("もう一度見る", ReplayKey)];
+                return own.Replay == null ? [("もう一度", AgainKey)] : [("もう一度", AgainKey), ("リプレイ", ReplayKey)];
+            }
+        }
         private bool replayClicked;
 
         private void DrawReplayButton()
         {
             replayClicked = false;
-            if (own.Replay == null || Online != null || !shotTaken || exitElapsed >= 0f || elapsed < BalloonTime + AcceptAfterBalloon) return;
+            if (Platform.MobileHost.Active || own.Replay == null || Online != null || !shotTaken || exitElapsed >= 0f || elapsed < BalloonTime + AcceptAfterBalloon) return;
             UI.Gui.BeginFrame();
             Rectangle area = new(1560, 976, 320, 68);
             UI.UiTheme.FillPanel(area, 18, 0.94f);
             SmoothShapes.Border(area, 18, 2f, UI.Gui.IsMouseOver(area) ? UI.Gui.AccentColor : UI.Gui.BorderColor);
-            bool key = !Platform.MobileHost.Active;
-            if (key)
-            {
-                Rectangle cap = new(area.X + 20, area.Y + 14, 60, 40);
-                SmoothShapes.Rectangle(cap, 8, UI.Gui.TextColor);
-                UI.Gui.DrawCentered("F9", cap, 24, UI.Gui.PanelColor);
-            }
-            float left = key ? 92 : 12;
+            Rectangle cap = new(area.X + 20, area.Y + 14, 60, 40);
+            SmoothShapes.Rectangle(cap, 8, UI.Gui.TextColor);
+            UI.Gui.DrawCentered("F9", cap, 24, UI.Gui.PanelColor);
+            const float left = 92;
             UI.Gui.DrawCentered(own.IsReplay ? "もう一度見る" : "リプレイを見る", new(area.X + left, area.Y, area.Width - left - 16, area.Height), 26, UI.Gui.TextColor);
             replayClicked = UI.Gui.Clicked(area);
         }

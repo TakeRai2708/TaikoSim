@@ -101,6 +101,31 @@ public abstract class TakeActivity : NativeActivity
         catch (Exception ex) { Log.Error(Tag, "ログを保存できない: " + ex); return null; }
     }
 
+    // 絵（PNG のファイル）を「写真」の Pictures/TakeTaiko に入れて、元のファイルを消す。入れられたら true
+    internal static bool SavePicture(string path)
+    {
+        try
+        {
+            if (current?.ContentResolver is not { } files || MediaStore.Images.Media.ExternalContentUri is not { } where) return false;
+            using var about = new ContentValues();
+            about.Put("_display_name", Path.GetFileName(path));
+            about.Put("mime_type", "image/png");
+            if (OperatingSystem.IsAndroidVersionAtLeast(29)) about.Put("relative_path", "Pictures/TakeTaiko");
+            if (files.Insert(where, about) is not { } uri) return false;
+            try
+            {
+                using Stream to = files.OpenOutputStream(uri) ?? throw new IOException("書く所を開けない");
+                using FileStream from = File.OpenRead(path);
+                from.CopyTo(to);
+            }
+            catch { files.Delete(uri, null, null); throw; }   // 途中までの絵を残さない
+            File.Delete(path);
+            Log.Info(Tag, "[Android] 写真に入れた");
+            return true;
+        }
+        catch (Exception ex) { Log.Error(Tag, "写真に入れられない: " + ex); return false; }
+    }
+
     // ログを、ダウンロードに保存・コピー・共有画面を開く。保存できたら true
     internal static bool ShareLog()
     {

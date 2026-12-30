@@ -200,6 +200,9 @@ namespace TakeTaikoSimulator.Scenes
         public override bool CanOpenSettings => !join.Naming && !join.Busy;
         public override (string Text, KeyboardKey Key)[] TouchKeys => CanTouchOption && diffCursor == 5 && HasCourse(CourseType.Oni) && HasCourse(CourseType.Edit)
             ? [(ura ? "おにへ" : "裏へ", KeyboardKey.Tab)] : [];
+        public override bool TouchDrumHidden => options.IsOpen;
+        // 難易度の札は、太鼓にかかっている下の方も押せる
+        public override bool TouchHit(Vector2 at) => diffOpen && Enumerable.Range(0, 6).Any(i => Raylib.CheckCollisionPointRec(at, DiffBoxArea(i)));
         public override bool IsOnline => Sharing != null || RoomSong != null || Duel != null;
         public bool InRoom => Sharing != null;
         // 設定を開いている間も、ルームの通信は続ける(曲が変わった・始まったときは、ルームの画面に戻る)
@@ -1601,8 +1604,26 @@ namespace TakeTaikoSimulator.Scenes
             if (SongList.IsScanning) return;
             if (ReferenceEquals(categories, preloadedCategories) && preloadedFont == FontManager.SkinMainGeneration) return;
 
-            IEnumerable<string> Texts()
-            {
+            FontManager.PreloadSkinMain(ListTexts(categories)); // 文字はスキンの太字フォントで描く
+            preloadedCategories = categories;
+            preloadedFont = FontManager.SkinMainGeneration;
+        }
+
+        // スマホ：エントリー・モード選択にいる間に、上の文字を裏で計算しておく（S25 で、選曲に入るときに 1.6 秒止まっていた。12/30）
+        private static List<SongCategory>? preparedCategories;
+        private static int preparedFont = -1;
+        internal static void PrepareListText()
+        {
+            List<SongCategory> categories = SongList.Categories;
+            if (!Platform.MobileHost.Active || SongList.IsScanning || categories.Count == 0) return;
+            if (ReferenceEquals(categories, preparedCategories) && preparedFont == FontManager.SkinMainGeneration) return;
+            preparedCategories = categories;
+            preparedFont = FontManager.SkinMainGeneration;
+            FontManager.PrepareSkinMainAhead(() => ListTexts(categories));
+        }
+
+        private static IEnumerable<string> ListTexts(List<SongCategory> categories)
+        {
                 yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶ全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストNEWDCBASかんたんふつうむずかしいおに";
                 foreach (SongCategory category in categories)
                 {
@@ -1614,10 +1635,6 @@ namespace TakeTaikoSimulator.Scenes
                         yield return song.Error;
                     }
                 }
-            }
-            FontManager.PreloadSkinMain(Texts()); // 文字はスキンの太字フォントで描く
-            preloadedCategories = categories;
-            preloadedFont = FontManager.SkinMainGeneration;
         }
 
         // ===== TaikøNauts のスキン(02.SongSelect の Bar/番号.png など) =====
@@ -2810,12 +2827,19 @@ namespace TakeTaikoSimulator.Scenes
         private static void DrawEmpty()
         {
             Text("曲がありません", 160, 360, 40, ErrorColor);
-            Text(OperatingSystem.IsIOS() ? "「ファイル」アプリの TakeTaiko に曲の zip またはフォルダを追加して、TakeTaiko を再起動してください。"
-                : "次のフォルダに、曲のフォルダ（.tja と .ogg が入ったもの）を追加してください。", 160, 430, 28, Color.White);
+            if (Platform.MobileHost.Active)
+            {
+                string[] add = Platform.MobileHost.AddSongs.Split("、zip を", 2);   // 1行だと右にはみ出す
+                Text(add[0] + (add.Length > 1 ? "、" : "。"), 160, 430, 28, Color.White);
+                if (add.Length > 1) Text("zip を" + add[1] + "。", 160, 472, 28, Color.White);
+                Text("ジャンル別に表示する場合は、box.def が入ったフォルダの中に追加してください。", 160, 530, 28, Color.White);
+                return;
+            }
+            Text("次のフォルダに、曲のフォルダ（.tja と .ogg が入ったもの）を追加してください。", 160, 430, 28, Color.White);
             // フォルダのパスは薄い灰色だと読めないので、うすい黄色にする
             Text(SongList.SongsFolder, 160, 480, 24, new Color(255, 236, 160, 255));
             Text("ジャンル別に表示する場合は、box.def が入ったフォルダの中に追加してください。", 160, 530, 28, Color.White);
-            Text(Platform.MobileHost.Hint("追加したら、設定（F1）の「一般」→［曲の一覧を再読み込み］を押してください。"), 160, 580, 28, Color.White);
+            Text("追加したら、設定（F1）の「一般」→［曲の一覧を再読み込み］を押してください。", 160, 580, 28, Color.White);
         }
     }
 }

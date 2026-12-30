@@ -213,6 +213,9 @@ namespace TakeTaikoSimulator.Graphics
             else Preload(texts);
         }
 
+        /// <summary>スマホ：これから使う文字を、裏で用意しておく（Graphics/GlyphStore.cs）。PC では何もしない</summary>
+        public static void PrepareSkinMainAhead(Func<IEnumerable<string>> texts) => (skinMainFont ?? systemFont)?.PrepareAhead(texts);
+
         // ===== スキンの細かい字（detail） =====
 
         /// <summary>スキンを読んだときに呼ぶ。SkinConfig.json の detailFontPath、無ければ Font/Default2.ttf か .otf</summary>

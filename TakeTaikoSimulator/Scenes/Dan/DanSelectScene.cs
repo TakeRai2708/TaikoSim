@@ -89,6 +89,9 @@ namespace TakeTaikoSimulator.Scenes
         // 確認ポップアップ
         private DanCourse? confirming;
         public override (string Text, KeyboardKey Key)[] TouchKeys => confirming == null ? [("読み直し", KeyboardKey.F2)] : [];
+        public override bool TouchDrumHidden => options.IsOpen;
+        public override bool TouchHit(Vector2 at) => confirming != null && (ThreeButtons ? DanSelectAStyle.ButtonAt(at) >= 0
+            : (bool)Raylib.CheckCollisionPointRec(at, new Rectangle(640, 560, 640, 120)));   // 「挑戦する」「挑戦しない」
         private int confirmChoice = 1;   // 0＝スパナ（演奏オプション。A-Style のときだけ）・1＝挑戦する・2＝挑戦しない
         private float confirmAge;
         public override bool IsWaitingKey => options.IsTyping;
@@ -870,11 +873,19 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawEmpty()
         {
             Text("段位がありません", 160, 360, 40, new Color(255, 120, 120, 255));
+            if (Platform.MobileHost.Active)
+            {
+                string[] add = Platform.MobileHost.AddSongs.Split("、zip を", 2);   // 1行だと右にはみ出す
+                Text(add[0] + (add.Length > 1 ? "、" : "。"), 160, 430, 28, Color.White);
+                if (add.Length > 1) Text("zip を" + add[1] + "。", 160, 472, 28, Color.White);
+                Text("段位のフォルダには dan.def を、その中の段位ごとのフォルダには dan.json・譜面・音源を入れます。", 160, 530, 28, Color.White);
+                return;
+            }
             Text("Songs フォルダに、段位のフォルダを追加してください。", 160, 430, 28, Color.White);
             Text(SongList.SongsFolder, 160, 480, 24, new Color(255, 236, 160, 255));
             Text("段位をまとめるフォルダに dan.def（中に #TITLE:名前）を置き、", 160, 540, 28, Color.White);
             Text("その中の段位ごとのフォルダに、dan.json・譜面・音源を入れます。", 160, 582, 28, Color.White);
-            Text(Platform.MobileHost.Active ? "追加したら、アプリを再起動してください。" : "追加したら、F2 で再読み込みしてください。", 160, 640, 28, Color.White);
+            Text("追加したら、F2 で再読み込みしてください。", 160, 640, 28, Color.White);
         }
 
         private Texture2D? Plate(DanCourse course)
