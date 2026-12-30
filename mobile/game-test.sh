@@ -170,7 +170,9 @@ adb shell "find $DIR -name NamePlateConfig.json -exec grep -H '\"name\"' {} \;" 
 back; wait_scene ModeSelectScene 20 || bad '着せ替えから戻れない'
 # タイミング調整：太鼓を出さないで「はじめる」をさわれる → 測っている間は太鼓が出る →「戻る」
 sleep 2; tap 2025 100; sleep 3; tap 165 545; sleep 1; tap 1700 65; wait_scene TimingCalibrationScene 20 || bad 'タイミング調整に入れない'
-sleep 3; shot 11-timing; tap 1330 848; sleep 4; shot 11a-timing; back; wait_scene ModeSelectScene 20 || bad 'タイミング調整から戻れない'
+sleep 3; shot 11-timing; tap 1330 848; sleep 4; shot 11a-timing
+back; sleep 3; [ "$(scene)" = TimingCalibrationScene ] || bad '「はじめる」で測り始めていない'   # 測っている間の「戻る」は、測るのをやめるだけ
+back; wait_scene ModeSelectScene 20 || bad 'タイミング調整から戻れない'
 
 notes | grep -E '振動' || bad '振動の準備をしていない'
 adb shell dumpsys vibrator_manager 2>/dev/null | grep -i takerai | tail -3
