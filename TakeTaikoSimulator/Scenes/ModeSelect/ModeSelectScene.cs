@@ -86,9 +86,19 @@ namespace TakeTaikoSimulator.Scenes
         };
 
         private bool itemVoicePending;
+        private bool enterVoiceWaiting;   // 「モードを選んでね」をまだ言っていない。暗い間は待つ（12/30 たけらい）
 
-        private static void LoopItemVoice()
+        // 画面が明るくなりきったら、「モードを選んでね」→ 選んでいる項目の声。先に操作していたら言わない
+        private void PlayEnterVoice()
         {
+            enterVoiceWaiting = false;
+            if (VoiceOf(Current) is string itemVoice) MenuVoice.PlayThenLoop(SelectModeVoice, itemVoice, MenuVoice.GuidePeriod);
+            else MenuVoice.Play(SelectModeVoice);
+        }
+
+        private void LoopItemVoice()
+        {
+            enterVoiceWaiting = false;
             if (VoiceOf(Current) is string voice) MenuVoice.Loop(voice, MenuVoice.GuidePeriod);
             else MenuVoice.Stop();
         }
@@ -160,8 +170,7 @@ namespace TakeTaikoSimulator.Scenes
             MenuSkin.Preload(EntryBarFolder, new[] { "Bar/0.png", "Bar/1.png", "Title/0.png", "Title/1.png",
                 "Overlay.png", "Selected.png", "Pop/0.png", "1POnly.png" });
             choosingCategory = false;
-            if (VoiceOf(Current) is string itemVoice) MenuVoice.PlayThenLoop(SelectModeVoice, itemVoice, MenuVoice.GuidePeriod);
-            else MenuVoice.Play(SelectModeVoice);
+            enterVoiceWaiting = true;
             itemVoicePending = false;
             // 段位のカテゴリを、決める前に読んでおく（裏で読むので止まらない）
             if (!DanList.IsScanned && !DanList.IsScanning) DanList.StartScan();
@@ -207,6 +216,7 @@ namespace TakeTaikoSimulator.Scenes
             if (toastTimer > 0f) toastTimer -= dt;
             list.Update(dt, cursor);
             guideClock += dt;
+            if (enterVoiceWaiting && SceneManager.FullyShown && !join.Active) PlayEnterVoice();
             if (introTime >= 0f)
             {
                 // 入ってくる動きの間は、何もできない
@@ -291,6 +301,7 @@ namespace TakeTaikoSimulator.Scenes
             list.Collapse();
             MenuSounds.Ka();
             MenuVoice.Stop();
+            enterVoiceWaiting = false;
             itemVoicePending = true;
         }
 
@@ -317,6 +328,7 @@ namespace TakeTaikoSimulator.Scenes
                 choosingCategory = true;
                 categoryChoice = Math.Clamp(DanSelectScene.CategoryIndex, 0, DanList.Categories.Count - 1);
                 popupAge = 0f;
+                enterVoiceWaiting = false;
                 MenuVoice.StopLoop();   // 本家：カテゴリの吹き出しが出たら、段位道場の声のくり返しが止まった
                 return;
             }
@@ -329,6 +341,7 @@ namespace TakeTaikoSimulator.Scenes
             hideDecidedList = false;
             deciding = item;
             list.StartDecide();
+            enterVoiceWaiting = false;
             MenuVoice.Play(ModeSelectedVoice);
             // どんちゃんがくるっと1回転して、ポーズで止まる（12/25 の TaikøNauts の録画。CharaBaker.DecideAnim）。
             //   1回転のアニメが無いキャラは、難易度を決めたときと同じジャンプ
@@ -611,6 +624,7 @@ namespace TakeTaikoSimulator.Scenes
                         list.Collapse();
                         MenuSounds.Ka();
                         MenuVoice.Stop();          // キーで動かしたとき（Move）と同じ。前の項目の案内が鳴り続けていた
+                        enterVoiceWaiting = false;
                         itemVoicePending = true;
                     }
                 }
