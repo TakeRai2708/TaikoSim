@@ -77,7 +77,7 @@ public sealed unsafe class AAudioEngine : CallbackEngine
             WaitFirstBlocks(cancellation);
             Publish(AAudioStream_getSharingMode(stream) == 0 ? "AAudio（独り占め）" : "AAudio（共有）", "AAudio", () => 0);
 
-            int retries = 0;
+            int retries = 0, staleReopens = 0;
             long openedTicks = Stopwatch.GetTimestamp();
             WaitHandle[] signals = [cancellation.WaitHandle, check];
             while (WaitHandle.WaitAny(signals, 200) != 0)
@@ -87,11 +87,17 @@ public sealed unsafe class AAudioEngine : CallbackEngine
                 long last = Math.Max(Volatile.Read(ref lastCallTicks), openedTicks);
                 if (Volatile.Read(ref disconnected) != 0) { if (reason.Length == 0) reason = "音の行き先が変わった"; }
                 else if (Stopwatch.GetElapsedTime(last).TotalMilliseconds > SilentMs) reason = "Android が音を取りに来ない";
-                else if (Volatile.Read(ref stale) != 0) reason = "再生位置が進まない";
-                else { if (Stopwatch.GetElapsedTime(openedTicks).TotalSeconds > 10) retries = 0; continue; }
+                // 2回開き直しても位置が進まない端末では、開き直さない（音が何度も切れるので）。見積もりの時計で進める
+                else if (Volatile.Read(ref stale) != 0 && staleReopens < 2)
+                {
+                    reason = "再生位置が進まない";
+                    if (++staleReopens == 2) Console.WriteLine("[音] 再生位置が2回止まったので、これからは見積もりで進めます");
+                }
+                else { if (Stopwatch.GetElapsedTime(openedTicks).TotalSeconds > 10) { retries = 0; if (stale == 0) staleReopens = 0; } continue; }
 
                 // 出口が使えなくなった。開き直して続ける。続けてだめなら、独り占めをやめて共有で開く
                 string why = reason;
+                if (Volatile.Read(ref disconnected) != 0) staleReopens = 0;   // 行き先が変わった・裏から戻ったなら、数え直す
                 bool returned = why == Returned;   // 裏から戻っただけなら、こわれたとは数えない
                 reason = "";
                 Close();

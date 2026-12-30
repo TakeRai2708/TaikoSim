@@ -25,11 +25,12 @@ static void* loop(void* p)
         if (s->broken >= 2) continue;
         s->b.data(s, s->b.context, buffer, 96);
         s->frames += 96;
-        if (s->broken != 1) { s->stampFrame = s->frames - 96 * 3; s->stampTime = nano(); }
+        if (s->broken != 1 || !s->stampTime) { s->stampFrame = s->frames - 96 * 3; s->stampTime = nano(); }
     }
     return 0;
 }
 EXPORT void fake_break(int mode) { if (now) now->broken = mode; }
+EXPORT void fake_next(int mode) { nextMode = mode; }   // これから開く出口も、はじめからこわれている
 EXPORT int fake_opened(void) { return opened; }
 EXPORT int fake_shared(void) { return sharedOpened; }
 EXPORT int AAudio_createStreamBuilder(Builder** b) { *b = calloc(1, sizeof(Builder)); return 0; }
@@ -44,7 +45,7 @@ EXPORT void AAudioStreamBuilder_setDataCallback(Builder* b, Data f, void* c) { b
 EXPORT void AAudioStreamBuilder_setErrorCallback(Builder* b, Error f, void* c) { b->error = f; }
 EXPORT int AAudioStreamBuilder_openStream(Builder* b, Stream** out)
 {
-    Stream* s = calloc(1, sizeof(Stream)); s->b = *b; s->alive = 1; opened++; sharedOpened += b->sharing;
+    Stream* s = calloc(1, sizeof(Stream)); s->b = *b; s->alive = 1; opened++; sharedOpened += b->sharing; s->broken = nextMode;
     pthread_create(&s->thread, 0, loop, s); now = s; *out = s; return 0;
 }
 EXPORT int AAudioStream_requestStart(Stream* s) { s->run = 1; return 0; }

@@ -11,6 +11,7 @@ NativeLibrary.SetDllImportResolver(typeof(AAudioEngine).Assembly, (name, _, _) =
     name == "aaudio" ? NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "libaaudio.so")) : IntPtr.Zero);
 IntPtr fake = NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "libaaudio.so"));
 var Break = Marshal.GetDelegateForFunctionPointer<Action1>(NativeLibrary.GetExport(fake, "fake_break"));
+var Next = Marshal.GetDelegateForFunctionPointer<Action1>(NativeLibrary.GetExport(fake, "fake_next"));
 var Opened = Marshal.GetDelegateForFunctionPointer<Func0>(NativeLibrary.GetExport(fake, "fake_opened"));
 var Shared = Marshal.GetDelegateForFunctionPointer<Func0>(NativeLibrary.GetExport(fake, "fake_shared"));
 
@@ -77,6 +78,14 @@ Check(Opened() == count + 1, "もう動いているときは、何もしない")
 Thread.Sleep(11000);
 int calm = Opened();
 Check(calm == count + 1, "ふつうに動いている間は、開き直さない");
+
+// 開き直しても、ずっと位置が進まない端末（音が何度も切れないように、2回であきらめる）
+Next(1); Break(1);
+Thread.Sleep(7000);
+Check(Opened() == calm + 2, $"何度開き直しても位置が進まないなら、2回でやめる（{Opened() - calm}回）");
+d = Drift(5);
+Check(d < 25 && Opened() == calm + 2, $"そのままでも、時計は進む：ずれ {d:0.0}ms");
+Next(0);
 stop.Cancel();
 Check(thread.Join(2000), "終われる");
 Console.WriteLine(bad == 0 ? "全部PASS" : $"FAIL {bad}個");
