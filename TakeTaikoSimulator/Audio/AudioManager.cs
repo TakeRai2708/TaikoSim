@@ -601,9 +601,15 @@ namespace TakeTaikoSimulator.Audio
             return text;
         }
 
+        // 出口の様子（携帯のログ用）
+        public static string OutputHealth => TakeAudioOutput.Engine is TakeAudio.AAudioEngine { } output ? $"・{output.Health}・開き直し {output.Reopened}回" : "";
+
         // アプリが裏に回った・戻った（携帯だけ。画面のスレッドから呼ばれる）
+        private static bool inBackground;
         public static void SetBackground(bool hidden)
         {
+            if (hidden == inBackground) return;
+            inBackground = hidden;
             if (hidden) { TakeAudioOutput.SetBackground(true); Bass.Pause(); }
             else { Bass.Start(); TakeAudioOutput.SetBackground(false); }
         }

@@ -254,7 +254,10 @@ public abstract class TakeActivity : NativeActivity
     }
 
     // ほかのアプリに切り替えている間は音を止める
-    protected override void OnPause() { Background(true); base.OnPause(); }
+    //   OnPause ではなく OnStop：手前に小さい窓が出ただけ（Discord の画面共有など）でも OnPause は来る。
+    //   画面はまだ見えていてゲームも動いているのに、音だけ止まって、曲に合わせている譜面も止まっていた（12/31）
+    protected override void OnStop() { Background(true); base.OnStop(); }
+    protected override void OnStart() { base.OnStart(); Background(false); }
     protected override void OnResume() { base.OnResume(); Background(false); }
     internal static Action<bool> Background = hidden => { if (hidden) Bass.Pause(); else Bass.Start(); };
 }
