@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using Raylib_cs;
 using TakeTaikoSimulator.Configs;
@@ -59,6 +60,8 @@ namespace TakeTaikoSimulator.Graphics
         }
         private static readonly ConcurrentDictionary<string, object> building = new();
 
+        private static long? waitFrom;   // 裏で動画を作る方：待ち始めた時刻
+
         private static bool Build(string sourceFolder, string cacheFolder, string animName,
                                   float scale, int loopMs, Func<bool>? cancel, Action<float>? progress)
         {
@@ -77,6 +80,15 @@ namespace TakeTaikoSimulator.Graphics
                 && have.SourceStamp == stamp && Math.Abs(have.Scale - scale) < 0.0001f
                 && have.FrameCount == keep && AllFramesExist(cacheFolder, animName, have.FrameCount))
                 return true;
+
+            // 裏で動画を作る方は、作らない（本体と同じ所に書くと、こわれる）。本体が作り終わるのを待つ
+            if (Video.VideoWorker.Active)
+            {
+                if (cancel?.Invoke() == true) return false;
+                if (Stopwatch.GetElapsedTime(waitFrom ??= Stopwatch.GetTimestamp()).TotalSeconds > 60) return false;
+                Thread.Sleep(200);
+                return Build(sourceFolder, cacheFolder, animName, scale, loopMs, cancel, progress);
+            }
 
             // 作り直すときは、古いメタを先に消す（途中でやめたら「焼けていない」になるように。メタは最後に書く）
             try { if (File.Exists(metaPath)) File.Delete(metaPath); } catch { }
@@ -338,6 +350,9 @@ namespace TakeTaikoSimulator.Graphics
             ready[cache + "/" + anim] = true;
             return (cache, Math.Max(.05, config.SongSelectLoopTime / 1000.0));
         }
+
+        /// <summary>まだ用意している途中か</summary>
+        public static bool IsWorking => worker?.IsAlive == true;
 
         public static void Stop()
         {

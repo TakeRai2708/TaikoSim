@@ -71,7 +71,7 @@ namespace TakeTaikoSimulator.Charts
             catch (JsonException) when (ReadGood(path) is { } good)
             {
                 // 壊れていたら、前に起動したときの控えから戻す。壊れたほうは .bak に残す（12/22）
-                File.Copy(path, SafeFile.BrokenPath(path), overwrite: true);
+                if (!SafeFile.ReadOnly) File.Copy(path, SafeFile.BrokenPath(path), overwrite: true);
                 SafeFile.Write(path, good.Text, flush: true);
                 SafeFile.Tell($"データ{slot} の記録ファイルが破損していたため、前回起動時のバックアップから復元しました");
                 return good.File;

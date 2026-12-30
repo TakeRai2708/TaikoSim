@@ -214,6 +214,7 @@ namespace TakeTaikoSimulator.UI
         /// <summary>ジャンル名と、そのジャンルの色（選曲の板の絵の色）</summary>
         public static (string Name, Color Color) GenreInfo(string tjaPath)
         {
+            if (Video.VideoWorker.Active) return Video.VideoWorker.Genre;   // 裏で動画を作る方は、曲の一覧を読まない
             foreach (SongCategory category in SongList.Categories)
                 foreach (SongEntry song in category.Songs)
                     if (string.Equals(song.TjaPath, tjaPath, StringComparison.OrdinalIgnoreCase))

@@ -9,6 +9,9 @@ public static class SafeFile
     private const int Tries = 5, WaitMs = 60;
     private static string? message;
 
+    /// <summary>何も書かない（裏で動画を作る TakeTaiko。本体と同時に動くので、設定も記録も読むだけ）</summary>
+    public static bool ReadOnly { get; set; }
+
     public static string GoodPath(string path) => path + ".good";
     public static string BrokenPath(string path) => path + ".bak";
 
@@ -22,6 +25,7 @@ public static class SafeFile
     /// <param name="flush">ディスクに届くまで待つか（記録用。停電でも残りやすいが、少し時間がかかる）</param>
     public static void Write(string path, string text, bool flush = false)
     {
+        if (ReadOnly) return;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = path + ".tmp";
         Retry(() =>
@@ -76,7 +80,7 @@ public static class SafeFile
                 Console.WriteLine($"[控え] {Path.GetFileName(path)} の控えを読めませんでした: {ex.Message}");
                 throw new System.Text.Json.JsonException($"{what}が壊れていて、控えも読めませんでした", ex);
             }
-            File.Copy(path, BrokenPath(path), overwrite: true);
+            if (!ReadOnly) File.Copy(path, BrokenPath(path), overwrite: true);
             Write(path, goodText, flush: true);
             Tell($"{what}が破損していたため、前回起動時のバックアップから復元しました");
             return good;
@@ -86,6 +90,7 @@ public static class SafeFile
     /// <summary>控えごと消す（初期化したデータが、控えから戻ってこないように）</summary>
     public static void Delete(string path)
     {
+        if (ReadOnly) return;
         if (File.Exists(path)) File.Delete(path);
         if (File.Exists(GoodPath(path))) File.Delete(GoodPath(path));
         kept.Remove(path);

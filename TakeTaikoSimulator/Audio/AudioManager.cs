@@ -182,6 +182,20 @@ namespace TakeTaikoSimulator.Audio
             Console.WriteLine($"[音] {Status}");
         }
 
+        // 音を鳴らさずに、ファイルを読むだけの準備（裏で動画を作る TakeTaiko。Video/VideoWorker.cs）
+        internal static void InitSilent()
+        {
+            Generation++;
+            try
+            {
+                bassInitialized = Bass.Init(0, 48000);   // 0 ＝ 音の出ない機器
+                IsAvailable = bassInitialized;
+                Status = bassInitialized ? "動画用（音は鳴らしません）" : $"音声の初期化に失敗しました（{Bass.LastError}）";
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException) { Status = $"音声の初期化に失敗しました（{ex.Message}）"; }
+            Console.WriteLine($"[音] {Status}");
+        }
+
         // 設定パネルの［適用］で呼ぶ。片付けてから、今の設定で準備し直す
         // ※ 曲や効果音を読み込んでいる画面(演奏中)では呼ばないこと(読み込んだ音が使えなくなる)
         public static void Restart()

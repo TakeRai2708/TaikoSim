@@ -12,7 +12,7 @@ jobs:
   build:
     name: Windows 版
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -60,6 +60,14 @@ jobs:
           exit $LASTEXITCODE
       - name: 配る形（Native AOT）で作れるか
         run: dotnet publish TakeTaikoSimulator/TakeTaikoSimulator.csproj -c Release -r win-x64 -o work/win-aot
+      - name: 裏の動画作りの試験（配る形の exe）
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $ff = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          python tools/video-check/worker_test.py work/win-aot/TakeTaiko.exe $ff
+          exit $LASTEXITCODE
       - name: 大きさ
         shell: pwsh
         run: Get-Item work/win-aot/TakeTaiko.exe | Format-List Name, Length

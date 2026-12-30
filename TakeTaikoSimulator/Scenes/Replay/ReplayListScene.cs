@@ -475,10 +475,10 @@ public sealed partial class ReplayListScene : Scene
         if (OptionBadges.DrawGrid(options!, x, y + (Phone ? 38 : 32), 1.5f, int.MaxValue) == 0) FontManager.Draw("なし", x, y + (Phone ? 38 : 32), Phone ? 32 : 24, Gui.TextColor);
 
         float bottom = Detail.Y + Detail.Height - (Phone ? 26 : 36), low = Phone ? 92 : 66, big = Phone ? 104 : 78, text = Phone ? 34 : 24;
-        bool canVideo = Video.ReplayVideo.Available;
+        bool canVideo = Video.VideoQueue.Available;
         float play = canVideo ? width * 0.6f : width;
         if (Gui.PrimaryButton(new(x, bottom - low - 14 - big, play, big), "再生する", Phone ? 42 : 32)) Play();
-        if (canVideo && Gui.Button(new(x + play + 12, bottom - low - 14 - big, width - play - 12, big), "動画にする", 28)) MakeVideo();
+        if (canVideo && Gui.Button(new(x + play + 12, bottom - low - 14 - big, width - play - 12, big), VideoButtonText(data), 28)) MakeVideo();
         if (Gui.Button(new(x, bottom - low, half, low), data.Protected ? "保護を解除" : "保護する", text)) ToggleProtect();
         if (Gui.Button(new(x + half + 12, bottom - low, half, low), "削除", text)) AskDelete();
     }
@@ -496,7 +496,7 @@ public sealed partial class ReplayListScene : Scene
     {
         if (Phone) return;   // 下の帯をやめて、その分、一覧と右の板を大きくする
         Raylib.DrawRectangleRec(new(0, FooterTop, Screen.Width, Screen.Height - FooterTop), Gui.PanelColor);
-        FontManager.Draw($"カッ・↑↓：選ぶ　←→：絞り込み　ドン・Enter：再生　F2：保護　{(Video.ReplayVideo.Available ? "F3：動画にする　" : "")}Delete：削除　Esc：戻る", 64, FooterTop + 23, 22, Gui.SubTextColor);
+        FontManager.Draw($"カッ・↑↓：選ぶ　←→：絞り込み　ドン・Enter：再生　F2：保護　{(Video.VideoQueue.Available ? "F3：動画にする　" : "")}Delete：削除　Esc：戻る", 64, FooterTop + 23, 22, Gui.SubTextColor);
         string note = $"新しい{ReplayStore.KeepCount}件を自動で保存。保護中と自己ベストは消えません";
         FontManager.Draw(note, 1856 - FontManager.Measure(note, 20).X, FooterTop + 25, 20, Gui.MutedTextColor);
     }

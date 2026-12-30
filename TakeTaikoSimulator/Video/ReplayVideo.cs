@@ -75,6 +75,16 @@ internal sealed class ReplayVideo : IDisposable
         PlayBackground.BeginPrepare();   // 背景の絵は、裏で読み始めておく
     }
 
+    /// <summary>作りかけのファイル（無ければ空）</summary>
+    public string TemporaryFile => temporary;
+
+    /// <summary>止めている時間を、残り時間の計算に入れない</summary>
+    public void Pause(bool on)
+    {
+        if (on) clock.Stop();
+        else if (State is Phase.Rendering or Phase.Finishing && !clock.IsRunning) clock.Start();
+    }
+
     // ===== 進める =====
 
     /// <summary>描画の外（Update）で、毎フレーム呼ぶ</summary>
@@ -107,6 +117,7 @@ internal sealed class ReplayVideo : IDisposable
     private void Begin()
     {
         Directory.CreateDirectory(Folder);
+        DeleteLeftovers();
         temporary = Path.Combine(Folder, $"作成中_{Environment.ProcessId}_{Guid.NewGuid():N}.mp4");
         frame = audioFrames = 0;
         writeError = null;
@@ -126,6 +137,21 @@ internal sealed class ReplayVideo : IDisposable
         writing = Task.Factory.StartNew(() => Write(items, path, gpu), TaskCreationOptions.LongRunning);
         clock.Restart();
         State = Phase.Rendering;
+    }
+
+    // 前に作っている途中で落ちて、残っているファイルを消す（名前に、作っていたプロセスの番号が入っている）
+    private static void DeleteLeftovers()
+    {
+        try
+        {
+            foreach (string file in Directory.GetFiles(Folder, "作成中_*.mp4"))
+            {
+                if (!int.TryParse(Path.GetFileName(file).Split('_')[1], out int id) || id == Environment.ProcessId) continue;
+                try { using (Process.GetProcessById(id)) continue; }
+                catch (ArgumentException) { File.Delete(file); }   // もう動いていない
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
     }
 
     private void CheckSpace()

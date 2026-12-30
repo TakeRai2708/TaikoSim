@@ -1270,8 +1270,10 @@ namespace TakeTaikoSimulator.Scenes
                     chara.PlayThen(CharaBaker.DecideAnim, cc.SongSelectDecideTime, "songselect_loop", cc.SongSelectLoopTime);
             }
             bool hasOni = HasCourse(CourseType.Oni), hasUra = HasCourse(CourseType.Edit);
-            // おにが無くて裏だけある曲は、最初から裏(OpenTaiko と同じ)
-            ura = hasUra && (!hasOni || lastCourse == CourseType.Edit);
+            // いつも表（おに）から始める。前に裏を選んでいても、引き継がない（12/31 たけらい「絶対リセットして」）
+            //   おにが無くて裏だけある曲は、最初から裏(OpenTaiko と同じ)
+            ura = hasUra && !hasOni;
+            uraFlipTime = -1f;
 
             // 前に遊んだ難易度があればそこ、無ければ一番むずかしい難易度
             CourseType start = lastCourse == CourseType.Edit ? CourseType.Oni : lastCourse;

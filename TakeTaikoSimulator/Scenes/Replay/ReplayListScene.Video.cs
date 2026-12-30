@@ -11,10 +11,10 @@ using TakeTaikoSimulator.Video;
 namespace TakeTaikoSimulator.Scenes;
 
 // リプレイの一覧：「動画にする」と、進み具合のポップアップ（12/31）
+//   作るのは裏の TakeTaiko（Video/VideoQueue.cs）。ポップアップを閉じても、ほかの画面へ行っても、作り続ける
 public sealed partial class ReplayListScene
 {
-    private ReplayVideo? video;
-    private string videoTitle = "", videoDetail = "";
+    private VideoJob? video;         // ポップアップに出しているもの
     private bool videoStopping;      // 「やめますか？」を出している
     private bool videoStopChoice;    // true：やめる
     private float videoShown;        // ポップアップの出始め
@@ -22,42 +22,57 @@ public sealed partial class ReplayListScene
     private static readonly Rectangle VideoPanel = new(500, 150, 920, 780);
     private static readonly Rectangle VideoPicture = new(560, 262, 800, 450);
 
-    // 作っている間は、設定を開けない（スキンや音が変わると、動画の途中から変わってしまう）
-    public override bool CanOpenSettings => video == null && base.CanOpenSettings;
+    // 端の進み具合は、右上の絞り込みに重ならないように、その左に出す
+    public override Vector2? VideoBadgePlace => new(1290, 27);
+    public override bool VideoBadgeHidden => video != null;   // ポップアップに、同じことが出ている
+    public override void VideoBadgePressed() { if (video == null && !confirming && !leaving && (VideoQueue.Current ?? VideoQueue.LastFinished) is { } job) { MenuSounds.Don(); ShowVideo(job); } }
 
-    public override void Exit()
-    {
-        video?.Dispose();
-        video = null;
-    }
-
+    // 選んでいるリプレイの動画：まだなら頼む。頼んであれば、ポップアップを出す
     private void MakeVideo()
     {
-        if (!ReplayVideo.Available || video != null || OpenSelected() is not { } opened) return;
+        if (!VideoQueue.Available || video != null || Current is not { } entry) return;
+        if (VideoQueue.Find(entry.Data) is { State: not VideoJobState.Failed } made && (made.State != VideoJobState.Done || File.Exists(made.FilePath)))
+        {
+            MenuSounds.Don();
+            ShowVideo(made);
+            return;
+        }
+        if (OpenSelected() is not { } opened) return;
         MenuSounds.Don();
-        ReplayData replay = opened.Replay;
-        videoTitle = replay.Title;
-        videoDetail = $"{Chart.GetCourseName(replay.Course)}　{replay.Score}　{DateText(replay.PlayedAt)}";
-        videoStopping = false;
-        videoShown = 0f;
-        video = new ReplayVideo(replay, opened.Song);
+        bool wait = VideoQueue.Busy;
+        VideoQueue.Add(opened.Replay, opened.Song);
+        Say(wait ? "動画の順番待ちに追加しました" : "動画を作り始めました。ほかの画面に移っても続きます");
     }
 
-    // 作っている間は true（一覧は操作させない）
+    // 「動画にする」のボタンの文字
+    private string VideoButtonText(ReplayData replay) => VideoQueue.Find(replay) switch
+    {
+        { State: VideoJobState.Waiting } => "順番待ち",
+        { State: VideoJobState.Preparing or VideoJobState.Finishing } => "作成中",
+        { State: VideoJobState.Rendering } job => $"作成中 {(int)(job.Progress * 100)}%",
+        { State: VideoJobState.Done } => "動画を見る",
+        _ => "動画にする",
+    };
+
+    private void ShowVideo(VideoJob job)
+    {
+        video = job;
+        videoStopping = false;
+        videoShown = 0f;
+    }
+
+    // ポップアップが出ている間は true（一覧は操作させない）
     private bool UpdateVideo(float dt, bool decide, int side)
     {
         if (video == null) return false;
         videoShown = Math.Min(1f, videoShown + dt / 0.18f);
-        ReplayVideo.Phase before = video.State;
-        video.Step();
-        bool over = video.State is ReplayVideo.Phase.Done or ReplayVideo.Phase.Failed;
-        if (over && before != video.State) { videoStopping = false; MenuSounds.Don(); }
-        else if (over) { if (decide) CloseVideo(); }
-        else if (videoStopping)
+        if (video.Finished) videoStopping = false;
+        if (videoStopping)
         {
             if (side != 0) { videoStopChoice = side > 0; MenuSounds.Ka(); }
             else if (decide) AnswerStop(videoStopChoice);
         }
+        else if (decide) { MenuSounds.Don(); CloseVideo(); }
         return true;
     }
 
@@ -71,25 +86,21 @@ public sealed partial class ReplayListScene
     private void AnswerStop(bool stop)
     {
         videoStopping = false;
-        if (!stop) { MenuSounds.Ka(); return; }
+        if (!stop || video == null) { MenuSounds.Ka(); return; }
         MenuSounds.Don();
+        VideoQueue.Cancel(video);
         CloseVideo();
         Say("動画の作成をやめました");
     }
 
-    private void CloseVideo()
-    {
-        video?.Dispose();
-        video = null;
-    }
+    private void CloseVideo() => video = null;
 
-    // Esc：作っている間は「やめますか？」、終わっていれば閉じる
+    // Esc：「やめますか？」なら続ける。そうでなければ、ポップアップを閉じる（作るのは続く）
     private bool VideoBack()
     {
         if (video == null) return false;
-        if (video.State is ReplayVideo.Phase.Done or ReplayVideo.Phase.Failed) { MenuSounds.Ka(); CloseVideo(); }
-        else if (videoStopping) AnswerStop(false);
-        else AskStop();
+        if (videoStopping) AnswerStop(false);
+        else { MenuSounds.Ka(); CloseVideo(); }
         return true;
     }
 
@@ -106,18 +117,20 @@ public sealed partial class ReplayListScene
         UiTheme.FillPanel(VideoPanel, 22);
         SmoothShapes.Border(VideoPanel, 22, 1.5f, Gui.BorderColor);
 
-        ReplayVideo.Phase state = video.State;
+        VideoJobState state = video.State;
+        ReplayData replay = video.Replay;
         string title = state switch
         {
-            ReplayVideo.Phase.Preparing => "動画を準備しています",
-            ReplayVideo.Phase.Finishing => "動画を仕上げています",
-            ReplayVideo.Phase.Done => "動画ができました",
-            ReplayVideo.Phase.Failed => "動画を作れませんでした",
+            VideoJobState.Waiting => "順番を待っています",
+            VideoJobState.Preparing => "動画を準備しています",
+            VideoJobState.Finishing => "動画を仕上げています",
+            VideoJobState.Done => "動画ができました",
+            VideoJobState.Failed => "動画を作れませんでした",
             _ => "動画を作っています",
         };
         float x = VideoPicture.X, width = VideoPicture.Width;
-        FontManager.Draw(title, x, VideoPanel.Y + 28, 36, state == ReplayVideo.Phase.Failed ? Gui.TextColor : Gui.SakuraColor);
-        FontManager.Draw(Fit($"{videoTitle}　{videoDetail}", width, 22), x, VideoPanel.Y + 74, 22, Gui.SubTextColor);
+        FontManager.Draw(title, x, VideoPanel.Y + 28, 36, state == VideoJobState.Failed ? Gui.TextColor : Gui.SakuraColor);
+        FontManager.Draw(Fit($"{replay.Title}　{Chart.GetCourseName(replay.Course)}　{replay.Score}　{DateText(replay.PlayedAt)}", width, 22), x, VideoPanel.Y + 74, 22, Gui.SubTextColor);
 
         DrawVideoPicture();
         DrawVideoProgress(x, VideoPicture.Y + VideoPicture.Height + 22, width);
@@ -130,15 +143,14 @@ public sealed partial class ReplayListScene
     private void DrawVideoPicture()
     {
         Raylib.DrawRectangleRec(VideoPicture, Color.Black);
-        if (video!.Preview is { } picture)
+        if (VideoQueue.Preview(video!) is { } picture) Raylib.DrawTexturePro(picture, new(0, 0, picture.Width, picture.Height), VideoPicture, Vector2.Zero, 0f, Color.White);
+        else Gui.DrawCentered(video!.State switch
         {
-            // 描く先の絵は上下が逆で、透明度も 1 とは限らないので、色だけを写す（Screen.DrawToWindow と同じ）
-            Rlgl.SetBlendFactorsSeparate(Rlgl.ONE, 0, 0, Rlgl.ONE, Rlgl.FUNC_ADD, Rlgl.FUNC_ADD);
-            Raylib.BeginBlendMode(BlendMode.CustomSeparate);
-            Raylib.DrawTexturePro(picture, new(0, 0, picture.Width, -picture.Height), VideoPicture, Vector2.Zero, 0f, Color.White);
-            Raylib.EndBlendMode();
-        }
-        else Gui.DrawCentered("準備しています", VideoPicture, 26, Gui.MutedTextColor);
+            VideoJobState.Waiting => "前の動画ができたら、作り始めます",
+            VideoJobState.Done => "動画ができました",
+            VideoJobState.Failed => "",
+            _ => "準備しています",
+        }, VideoPicture, 26, Gui.MutedTextColor);
         SmoothShapes.Border(new(VideoPicture.X - 1, VideoPicture.Y - 1, VideoPicture.Width + 2, VideoPicture.Height + 2), 2, 1.5f, Gui.BorderColor);
 
         if (!videoStopping) return;
@@ -151,10 +163,10 @@ public sealed partial class ReplayListScene
     {
         switch (video!.State)
         {
-            case ReplayVideo.Phase.Failed:
+            case VideoJobState.Failed:
                 FontManager.Draw(Fit(video.Error, width, 24), x, y + 8, 24, Gui.TextColor);
                 return;
-            case ReplayVideo.Phase.Done:
+            case VideoJobState.Done:
                 FontManager.Draw(Fit(Path.GetFileName(video.FilePath)!, width, 24), x, y, 24, Gui.TextColor);
                 FontManager.Draw($"{VideoTime(video.VideoSeconds)}　{video.FileBytes / 1048576.0:0} MB　「ビデオ」の TakeTaiko フォルダに保存しました", x, y + 34, 20, Gui.SubTextColor);
                 return;
@@ -169,14 +181,8 @@ public sealed partial class ReplayListScene
         }
         string percent = $"{(int)(video.Progress * 100)}%";
         FontManager.Draw(percent, x + width - FontManager.Measure(percent, 32).X, y - 6, 32, Gui.TextColor);
-        FontManager.Draw($"{VideoTime(video.VideoSeconds)} / {VideoTime(video.ExpectedSeconds)}", x, y + 32, 22, Gui.SubTextColor);
-        string left = video.RemainingSeconds switch
-        {
-            null => "",
-            < 10 => "残り 約10秒以内",
-            < 60 and double s => $"残り 約{Math.Ceiling(s / 10) * 10:0}秒",
-            double s => $"残り 約{Math.Ceiling(s / 60):0}分",
-        };
+        if (video.ExpectedSeconds > 0) FontManager.Draw($"{VideoTime(video.VideoSeconds)} / {VideoTime(video.ExpectedSeconds)}", x, y + 32, 22, Gui.SubTextColor);
+        string left = video.RemainingText;
         FontManager.Draw(left, x + track.Width - FontManager.Measure(left, 22).X, y + 32, 22, Gui.SubTextColor);
     }
 
@@ -186,12 +192,12 @@ public sealed partial class ReplayListScene
         float half = (width - gap) / 2, third = (width - gap * 2) / 3;
         switch (video!.State)
         {
-            case ReplayVideo.Phase.Done:
+            case VideoJobState.Done:
                 if (Gui.PrimaryButton(new(x, y, third, height), "動画を見る", 26)) OpenVideo(select: false);
                 if (Gui.Button(new(x + third + gap, y, third, height), "フォルダを開く", 26)) OpenVideo(select: true);
                 if (Gui.Button(new(x + (third + gap) * 2, y, third, height), "閉じる", 26)) { MenuSounds.Ka(); CloseVideo(); }
                 return;
-            case ReplayVideo.Phase.Failed:
+            case VideoJobState.Failed:
                 if (Gui.PrimaryButton(new(x + width / 4, y, width / 2, height), "閉じる", 26)) { MenuSounds.Ka(); CloseVideo(); }
                 return;
         }
@@ -202,7 +208,11 @@ public sealed partial class ReplayListScene
             bool quit = videoStopChoice ? Gui.PrimaryButton(stop, "やめる", 26) : Gui.Button(stop, "やめる", 26);
             if (keep || quit) AnswerStop(quit);
         }
-        else if (Gui.Button(new(x + width / 4, y, width / 2, height), "やめる（Esc）", 26)) AskStop();
+        else
+        {
+            if (Gui.PrimaryButton(new(x, y, half, height), "裏で続ける", 26)) { MenuSounds.Ka(); CloseVideo(); }
+            if (Gui.Button(new(x + half + gap, y, half, height), "やめる", 26)) AskStop();
+        }
     }
 
     private static string VideoTime(double seconds) => $"{(int)seconds / 60}:{(int)seconds % 60:00}";
