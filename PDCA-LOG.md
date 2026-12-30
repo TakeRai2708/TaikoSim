@@ -2871,4 +2871,4 @@
 - 確認：T-Style の素材で4本を通して再生（25周年のロゴは手元に無いコマを近いコマで代用）・始まる／戻る／始まらない条件15項目 PASS・run-checks 14/14
 - NOT RUN：Windows 実機、デモの音（こちらは音なし）、R-Style のデモの見た目
 - お知らせの板（`00.Demo/Banner.png`）：たけらい「これは左上にあるやつ」→ 上の帯（Header.png）が出ている間、左上に出す。細かい位置（8, 19）は推測
-- 気づいたこと：たけらいの設定のスキンの場所は `TaikoNauts-latest/Skins`。R-Style の描き直したデモの絵は `TakeTaiko/Skins/R-Style` にだけ入っているので、ゲームでは元の絵が出る。写すかは、たけらいに聞く
+- 気づいたこと：たけらいの設定のスキンの場所は `TaikoNauts-latest/Skins`。R-Style の描き直したデモの絵は `TakeTaiko/Skins/R-Style` にだけ入っていて、ゲームでは元の絵が出ていた → たけらい「いいよぜんぜん」で、10枚を `TaikoNauts-latest/Skins/R-Style` にも写した（元の絵は TakeTaiko/SkinBackup/R-Style にあるものと同じ）。2本目のデモを動かして見た目を確認
