@@ -20,6 +20,13 @@ jobs:
         with: { dotnet-version: 10.0.x }
       - name: 本体のビルド
         run: dotnet build TakeTaikoSimulator -c Release -o work/win-out
+      - name: 軽いスキン作りの試験
+        shell: pwsh
+        run: |
+          pip download pngquant-cli==3.0.3 --no-deps -d work/pq
+          Expand-Archive (Rename-Item (Get-Item work/pq/*.whl) pq.zip -PassThru) work/pq/x
+          ./tools/skin-lite/Test-LiteSkin.ps1 -Tool (Get-Item work/pq/x/*/scripts/pngquant.exe).FullName
+          exit $LASTEXITCODE
       - name: 管理画面の試験（本物のごみ箱）
         shell: pwsh
         run: |
