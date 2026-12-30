@@ -228,6 +228,13 @@ public partial class SettingsOverlay
         }
         if (PhoneButton("スキンの一覧", "再読み込み", $"{visibleSkinNames.Count}件")) { RefreshSkins(); return; }
         if (SkinManager.SystemSkin || SkinManager.CurrentPath == null) return;
+        List<NoteImages.Choice> notes = NoteImages.Choices(SkinManager.CurrentPath);
+        if (notes.Count > 1)
+        {
+            int now = Math.Max(0, notes.FindIndex(c => c.Key == skin.NoteImage));
+            int picked = PhoneChoice("ノーツの絵", notes.Select(c => c.Name).ToArray(), now, tall: true);
+            if (picked != now && picked >= 0) PickNoteImage(skin, notes[picked]);
+        }
         if (PhoneButton("キャラクターの位置", "おすすめ", "キャラクターの位置と大きさを、おすすめの値に調整します")) RunCharaPositionPreset(apply: true);
         if (PhoneButton("キャラクターの位置を元に戻す", "元に戻す")) RunCharaPositionPreset(apply: false);
     }

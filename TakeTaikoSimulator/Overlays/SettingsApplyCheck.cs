@@ -180,7 +180,8 @@ namespace TakeTaikoSimulator.Overlays
 
                 if (draftSkin.SkinName != savedSkin.SkinName)
                     lines.Add($"スキン：{savedSkin.SkinName} → {draftSkin.SkinName}");
-                else if (!ConfigManager.Same(draftSkin, savedSkin)) lines.Add("スキンフォルダ");
+                else if (draftSkin.SkinsFolder != savedSkin.SkinsFolder) lines.Add("スキンフォルダ");
+                if (draftSkin.NoteImage != savedSkin.NoteImage) lines.Add("ノーツの絵");
             }
             else
             {

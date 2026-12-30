@@ -16,24 +16,26 @@ namespace TakeTaikoSimulator.UI
         private static readonly string[] NoteFiles = { "0.png", "1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "10.png" }; // ドン・カッ・大ドン・大カッ・連打(頭・胴・おわり)・風船
 
         private string? loadedPath;
+        private string loadedNotes = "";
         private readonly Dictionary<string, Texture2D> textures = new();
 
         public string DisplayName { get; private set; } = "";
         public string Version { get; private set; } = "";
         public string Description { get; private set; } = "";
 
-        // skinPath のスキンを読む(前と同じなら何もしない)
-        public void Load(string? skinPath)
+        // skinPath のスキンを読む(前と同じなら何もしない)。notes は音符の絵の種類（空ならスキンの絵）
+        public void Load(string? skinPath, string notes = "")
         {
-            if (skinPath == loadedPath) return;
+            if (skinPath == loadedPath && notes == loadedNotes) return;
             Unload();
             loadedPath = skinPath;
+            loadedNotes = notes;
             DisplayName = skinPath != null ? Path.GetFileName(skinPath) : "";
             if (skinPath == null || !Directory.Exists(skinPath)) return;
 
             void Add(string key, string rel)
             {
-                string path = Path.Combine(skinPath, rel.Replace('/', Path.DirectorySeparatorChar));
+                string path = NoteImages.Find(rel, skinPath, notes) ?? Path.Combine(skinPath, rel.Replace('/', Path.DirectorySeparatorChar));
                 if (SkinManager.LoadTextureFile(path) is Texture2D t) textures[key] = t;
             }
             Add("frame", Frame);

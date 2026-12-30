@@ -12,6 +12,9 @@
         // 使うスキンのフォルダ名。例: "A-Style"
         public string SkinName { get; set; } = "";
 
+        // 音符（ノーツ）の絵の種類。空ならスキンの絵（Graphics/NoteImages.cs）
+        public string NoteImage { get; set; } = "";
+
         // 実際に使う Skins フォルダの場所を返す
         public string GetSkinsFolderPath()
         {
@@ -67,6 +70,7 @@
         public void Fix()
         {
             SkinsFolder ??= "";
+            NoteImage ??= "";
             // exeの隣の Skins フォルダが無ければ作っておく
             if (string.IsNullOrWhiteSpace(SkinsFolder))
             {

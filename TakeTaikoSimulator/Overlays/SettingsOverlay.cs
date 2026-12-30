@@ -202,6 +202,7 @@ namespace TakeTaikoSimulator.Overlays
             scrollDragging = false;
             unsavedOpen = false;
             savedSkin = ConfigManager.Copy(ConfigManager.Skin);
+            NoteImages.Refresh();   // 開くたびに、置いてある種類を見直す
             // F1 でも控える：「適用しないで閉じる」で音の出力を戻す・［適用］で使えなかったら聞くのに使う
             //   （12/25：前は全画面のときだけで、F1 では戻らず、次の起動でその方式に変わっていた）
             savedSound = ConfigManager.Copy(ConfigManager.Sound);
@@ -322,6 +323,7 @@ namespace TakeTaikoSimulator.Overlays
                 || beforeGame.WindowSystem != draftGame.WindowSystem && draftGame.WindowSystem != AppWindow.Active;
             if ((beforeSkin.SkinsFolder != draftSkin.SkinsFolder || beforeSkin.SkinName != draftSkin.SkinName) && !InPlay)
                 SkinManager.Reload();
+            else if (beforeSkin.NoteImage != draftSkin.NoteImage && !InPlay) SkinManager.ReloadNotes();
 
             bool outputChanged = beforeSound.OutputType != draftSound.OutputType
                 || beforeSound.BassBufferMs != draftSound.BassBufferMs
@@ -1564,7 +1566,8 @@ namespace TakeTaikoSimulator.Overlays
             cursorY += 56;
 
             // ----- プレビュー(選んでいるスキンの音符。まだ切り替えていないスキンも、そのスキンの画像で見せる) -----
-            skinPreview.Load(skin.GetCurrentSkinPath());
+            NoteImageRow(skin);
+            skinPreview.Load(skin.GetCurrentSkinPath(), skin.NoteImage);
             string info = skinPreview.DisplayName;
             if (skinPreview.Version.Length > 0) info += $"　ver.{skinPreview.Version}";
             NoteRow(FitText(info, RightEdge - LabelX, 22));
@@ -1590,6 +1593,27 @@ namespace TakeTaikoSimulator.Overlays
                 cursorY += 52;
                 NoteRow("どんちゃん・かつちゃんと、ほかのキャラクターでは調整値が異なります。変更前の値は Config.json.bak に保存されます");
             }
+        }
+
+        // ノーツの絵（12/30 たけらい）。スキンの絵のほかに1種類も無いときは、項目ごと出さない
+        private void NoteImageRow(SkinConfig skin)
+        {
+            List<NoteImages.Choice> list = NoteImages.Choices(skin.GetCurrentSkinPath());
+            if (list.Count < 2) return;
+            int now = Math.Max(0, list.FindIndex(c => c.Key == skin.NoteImage));
+            int picked = DropdownRow("noteImage", "ノーツの絵", list.Select(c => c.Name).ToArray(), now);
+            if (picked != now && picked >= 0) PickNoteImage(skin, list[picked]);
+        }
+
+        // 全画面の設定では［適用］で反映する。F1 の画面とスマホでは、すぐ反映して保存する
+        private void PickNoteImage(SkinConfig skin, NoteImages.Choice choice)
+        {
+            skin.NoteImage = choice.Key;
+            if (fullScreen) return;
+            if (savedSkin != null) savedSkin.NoteImage = choice.Key;
+            ConfigManager.SaveSkin();
+            SkinManager.ReloadNotes();
+            ShowMessage($"ノーツの絵を「{choice.Name}」にしました", SuccessColor);
         }
 
         private void RunCharaPositionPreset(bool apply)
@@ -2365,6 +2389,7 @@ namespace TakeTaikoSimulator.Overlays
         // スキン一覧を読み直す
         private void RefreshSkins()
         {
+            NoteImages.Refresh();
             visibleSkinNames = ActiveSkin.GetSkinList();
             if (fullScreen)
             {

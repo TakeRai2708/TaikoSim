@@ -161,7 +161,15 @@ namespace TakeTaikoSimulator.Graphics
 
         // どのスキンに合わせた調整（風船の位置・ミニ太鼓の光・足りない音）を使うか。
         //   T-Style は A-Style の文字を TakeTaiko にしたもの（12/29 たけらい）なので、A-Style と同じにする
-        public static string StyleName => CurrentName == "T-Style" ? "A-Style" : CurrentName;
+        //   T-StyleLite のように最後が Lite のものは、絵を軽くしただけ（tools/skin-lite）なので、元のスキンと同じにする
+        public static string StyleName
+        {
+            get
+            {
+                string name = CurrentName.EndsWith("Lite", StringComparison.Ordinal) ? CurrentName[..^4] : CurrentName;
+                return name == "T-Style" ? "A-Style" : name;
+            }
+        }
 
         // スキンの SkinConfig.json に書いてある情報
         public static string DisplayName { get; private set; } = "";
@@ -278,7 +286,7 @@ namespace TakeTaikoSimulator.Graphics
                 return cached;
             }
 
-            string fullPath = Path.Combine(CurrentPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            string fullPath = FullPathOf(relativePath)!;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             Texture2D? texture = LoadTexture(fullPath);
             textures[relativePath] = texture;
@@ -301,8 +309,21 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // スキンの中の場所（区切りは「/」）を、パソコンの中の場所にする。スキンが無ければ null
+        //   音符だけは、設定で選んだ種類の絵があればそちら（Graphics/NoteImages.cs）
         internal static string? FullPathOf(string relativePath) => CurrentPath == null ? null
-            : Path.Combine(CurrentPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            : NoteImages.Find(relativePath, CurrentPath, ConfigManager.Skin.NoteImage) ?? Path.Combine(CurrentPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+
+        // 音符の絵だけ読み直す（設定で種類を変えたとき。スキン全部を読み直すより、ずっと速い）
+        public static void ReloadNotes()
+        {
+            foreach (string key in textures.Keys.Where(k => k.StartsWith(NoteImages.NotesRoot, StringComparison.Ordinal)).ToList())
+            {
+                if (textures[key] is Texture2D old) Raylib.UnloadTexture(old);
+                textures.Remove(key);
+            }
+            foreach (string path in PlayTexturePaths)
+                if (path.StartsWith(NoteImages.NotesRoot, StringComparison.Ordinal)) GetTexture(path);
+        }
 
         // 画像を真っ白にしたもの(透明なところはそのまま)。元の画像が無ければ null
         // テスト用：true の間は、スキンの画像を全部「無い」ことにする(TakeTaikoSimulator が自分で描く見た目になる)
