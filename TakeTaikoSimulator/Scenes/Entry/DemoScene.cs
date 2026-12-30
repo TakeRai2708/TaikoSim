@@ -14,12 +14,15 @@ namespace TakeTaikoSimulator.Scenes;
 //   ・エントリーの黄色い板で 60秒さわらないと始まる（EntryScene）。何か押す・クリックするとエントリーに戻る
 //   ・中身はスキンの Image/00.Demo/Animes/番号/Anime.aup2 を、番号の順にくり返す。音は aup2 に書いてあるもの
 //   ・素材が無いスキンでは始まらず、エントリーのまま（12/30 たけらい「デモの素材がない場合はもうエントリー画面」）
-//   ・00.Demo/Banner.png（お知らせの板）は、本家でどこに出るのか分からないので、まだ使っていない
+//   ・00.Demo/Banner.png（お知らせの板）は左上（12/30 たけらい「これは左上にあるやつ」）。上の帯（Header.png）が出ている間だけ一緒に出す
+//     細かい位置は推測：左上の小さいバージョンの字（y 25 まで）の下で、右の「1プレイ1曲」の札と高さの真ん中（y 91）をそろえた
 //   ・ほかのウィンドウに切り替えたらエントリーに戻る（見ていないのに音だけ鳴り続けないように）
 public sealed class DemoScene : Scene
 {
     public const float IdleSeconds = 60f;
     private const string Folder = "Image/00.Demo/Animes";
+    private const string Banner = "Image/00.Demo/Banner.png";
+    private const float BannerX = 8f, BannerCenterY = 95f;
     private const float SoundAheadFrames = 90f;   // 音は、鳴らす 1.5秒前から裏で読んでおく
 
     // 素材があるのに1つも出せなかったスキン（何度も始めて、すぐ戻るのをくり返さないため）
@@ -225,5 +228,7 @@ public sealed class DemoScene : Scene
     {
         Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, Color.Black);
         anime?.Draw(shown, new Vector2((Screen.Width - anime.Width) / 2f, (Screen.Height - anime.Height) / 2f), 1f, holdLast: true);
+        if (anime?.IsShowing("Header.png", shown) == true && SkinManager.GetTexture(Banner) is Texture2D banner)
+            Raylib.DrawTextureV(banner, new Vector2(BannerX, BannerCenterY - banner.Height / 2f), Color.White);
     }
 }

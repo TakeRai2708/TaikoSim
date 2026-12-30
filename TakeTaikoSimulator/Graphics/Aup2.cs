@@ -386,6 +386,15 @@ namespace TakeTaikoSimulator.Graphics
             textures.Clear();
         }
 
+        /// <summary>その名前の画像が、そのコマに出ているか</summary>
+        public bool IsShowing(string image, float frame)
+        {
+            int whole = (int)MathF.Floor(frame);
+            foreach (Item item in items)
+                if (whole >= item.Start && whole <= item.End && string.Equals(item.Image, image, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
         // CSS の cubic-bezier と同じ：x が時間、y が進み具合。x から t を二分探索で求めて y を返す
         private static float Bezier(Vector4 c, float x)
         {
