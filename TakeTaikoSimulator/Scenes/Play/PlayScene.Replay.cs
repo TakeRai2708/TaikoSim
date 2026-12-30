@@ -26,6 +26,10 @@ public partial class PlayScene
         new(path, replay.Course, returnToSelect) { Replay = replay, fromReplayList = fromList };
     private bool fromReplayList;   // 終わったら、リプレイの一覧へ戻る
 
+    /// <summary>動画にしたときの、演奏画面のだいたいの長さ（秒）。譜面を読めていなければ null。Enter のあとに呼ぶ</summary>
+    internal double? VideoSeconds => course == null ? null
+        : Math.Max(0, course.EndTimeMs + EndAfterChartEndMs - nowMs) / 1000 / PlaybackRate + EndFadeSeconds + EndBlackSeconds;
+
     // ===== 残す =====
 
     private readonly List<ReplayHit> recordedHits = new();
@@ -98,12 +102,15 @@ public partial class PlayScene
     private void ProcessReplay(double gameMs)
     {
         List<ReplayHit> hits = Replay!.Hits;
+        Video.VideoAudio? video = replaySilent ? null : Video.VideoClock.Audio;
         while (replayCursor < hits.Count && hits[replayCursor].AdvanceMs <= gameMs)
         {
             ReplayHit hit = hits[replayCursor++];
             AdvanceTo(hit.AdvanceMs);
+            if (video != null) video.LateSeconds = (gameMs - hit.JudgeMs) / 1000 / PlaybackRate;   // 動画の音は、叩いた時刻ちょうどに入れる
             Hit(hit.Part, KeyboardKey.Null, hit.JudgeMs);
         }
+        if (video != null) video.LateSeconds = 0;
         AdvanceTo(gameMs);
     }
 
@@ -216,6 +223,7 @@ public partial class PlayScene
         if (replaySeek is double to)
         {
             replaySeek = null;
+            replayHeadSeen = true;   // 動いた先が見えるようにする
             SeekReplay(to);
         }
         if (!replayPaused) return false;
@@ -234,6 +242,47 @@ public partial class PlayScene
     private float replayBarShown;
     private double? replayDrag;   // つまみを動かしている間の場所
 
+    // バーの拡大（12/31 たけらい「コントロール押しながらマウスのスクロールしたらズームの倍率変えれるように」）
+    //   Ctrl＋ホイール：マウスの所を中心に拡大・縮小　ホイールだけ：拡大しているとき、左右に動かす
+    private const double ReplayZoomStep = 1.25, ReplayMinSpanMs = 4000;   // いちばん大きくして、バー全体で4秒
+    private double replayZoom = 1, replayZoomTo = 1;
+    private double replayViewStart;                       // バーの左はしの時間
+    private double replayZoomAt;                          // 拡大の中心の時間（replayZoomX の所に置いたままにする）
+    private double replayZoomX;
+    private bool replayHeadSeen = true;                   // 再生している所が、見えている範囲に入っているか
+
+    // 見えている範囲（はじめの時間と長さ）を決める。shown：つまみの時間
+    private (double Start, double Span) ReplayView(double length, double shown, float dt)
+    {
+        double most = Math.Max(1, length / ReplayMinSpanMs);
+        replayZoomTo = Math.Clamp(replayZoomTo, 1, most);
+        bool moving = Math.Abs(replayZoomTo / replayZoom - 1) > 0.002;
+        replayZoom = moving ? replayZoom * Math.Pow(replayZoomTo / replayZoom, 1 - Math.Exp(-18 * dt)) : replayZoomTo;
+        double span = length / replayZoom;
+        if (moving) replayViewStart = replayZoomAt - replayZoomX * span;
+        // 再生している所が右へ出ていくときは、いっしょに動く。ほかの所を見ているときは、動かさない
+        else if (replayHeadSeen && replayDrag == null && shown > replayViewStart + span * 0.9) replayViewStart = shown - span * 0.9;
+        else if (replayHeadSeen && replayDrag == null && shown < replayViewStart) replayViewStart = shown - span * 0.1;
+        replayViewStart = Math.Clamp(replayViewStart, 0, length - span);
+        replayHeadSeen = shown >= replayViewStart - 1 && shown <= replayViewStart + span + 1;
+        return (replayViewStart, span);
+    }
+
+    // マウスホイール（at：バーの中の場所 0〜1）
+    private void WheelReplay(float wheel, double at, double length)
+    {
+        double span = length / replayZoom;
+        if (AppWindow.IsKeyDown(KeyboardKey.LeftControl) || AppWindow.IsKeyDown(KeyboardKey.RightControl))
+        {
+            (replayZoomAt, replayZoomX) = (replayViewStart + at * span, at);
+            replayZoomTo *= Math.Pow(ReplayZoomStep, wheel);
+        }
+        else if (replayZoom > 1) replayViewStart = Math.Clamp(replayViewStart - wheel * span * 0.12, 0, length - span);
+        // 自分で動かして見えなくなったら、追いかけない
+        replayHeadSeen = nowMs >= replayViewStart && nowMs <= replayViewStart + span;
+        replayBarTimer = ReplayBarSeconds;
+    }
+
     private static string ReplayClock(double ms)
     {
         int seconds = (int)Math.Max(0, ms / 1000);
@@ -242,7 +291,7 @@ public partial class PlayScene
 
     private void DrawReplay()
     {
-        if (Replay == null || course == null) return;
+        if (Replay == null || course == null || Video.VideoClock.Active) return;   // 動画には、操作の板を入れない
         if (replayNotice > 0f) Gui.Notice("このバージョンでは、演奏したときと結果が一致しません", replayNotice);
         if (replayBarShown <= 0f) return;
         Gui.BeginFrame();
@@ -260,24 +309,49 @@ public partial class PlayScene
         Gui.DrawCentered(ReplayClock(shown), new Rectangle(panel.X + 20f, track.Y - 14f, phone ? 110f : 96f, 40f), phone ? 36 : 26, Gui.TextColor);
         Gui.DrawCentered(ReplayClock(length), new Rectangle(panel.X + panel.Width - (phone ? 130f : 116f), track.Y - 14f, phone ? 110f : 96f, 40f), phone ? 36 : 26, Gui.TextColor);
         SmoothShapes.Rectangle(track, 6f, Gui.TrackColor);
-        float x = track.X + track.Width * (float)(shown / length);
-        if (x - track.X > 6f) SmoothShapes.Rectangle(new Rectangle(track.X, track.Y, x - track.X, track.Height), 6f, Gui.AccentColor);
-        foreach (var (timeMs, bad) in replayMarks)
+        float dt = Math.Min(AppWindow.GetFrameTime(), 1f / 30f);
+        var (viewStart, span) = ReplayView(length, shown, dt);
+        float XOf(double ms) => track.X + track.Width * (float)((ms - viewStart) / span);
+        float x = XOf(shown), filled = Math.Clamp(x, track.X, track.X + track.Width) - track.X;
+        if (filled > 6f) SmoothShapes.Rectangle(track with { Width = filled }, 6f, Gui.AccentColor);
+        for (int i = 0; i < replayMarks.Count; i++)
         {
-            float mark = track.X + track.Width * (float)Math.Clamp(timeMs / length, 0, 1);
+            var (timeMs, bad) = replayMarks[i];
+            double at = Math.Clamp(timeMs, 0, length);
+            if (at < viewStart || at > viewStart + span) continue;
+            float mark = XOf(at);
+            // 拡大して間が空いたら、線を「可」「不可」の文字に変える
+            float size = Math.Min(MarkRoom(i, i - 1, track.Width / span), MarkRoom(i, i + 1, track.Width / span));
+            if (replayZoom >= 1.5 && size >= 0.6f) { DrawReplayMark(new Vector2(mark, track.Y + 6f), bad, Math.Min(1f, size)); continue; }
             if (bad) SmoothShapes.Rectangle(new Rectangle(mark - 3f, track.Y - 11f, 6f, 34f), 3f, ReplayBadColor);
             else SmoothShapes.Rectangle(new Rectangle(mark - 2f, track.Y - 6f, 4f, 24f), 2f, Gui.TextColor);
         }
-        SmoothShapes.Circle(new Vector2(x, track.Y + 6f), phone ? 20f : 14f, Gui.TextColor);
+        if (x >= track.X - 1f && x <= track.X + track.Width + 1f) SmoothShapes.Circle(new Vector2(x, track.Y + 6f), phone ? 20f : 14f, Gui.TextColor);
+        if (replayZoom > 1.01)
+        {
+            // 拡大中：倍率と、曲全体のどこを見ているか
+            Gui.DrawCentered($"{replayZoom:0.0}倍　{ReplayClock(viewStart)} 〜 {ReplayClock(viewStart + span)}", new Rectangle(track.X, panel.Y + 6f, track.Width, 24f), 18, Gui.SubTextColor);
+            Rectangle whole = new(track.X, track.Y + 30f, track.Width, 4f);
+            SmoothShapes.Rectangle(whole, 2f, Gui.TrackColor);
+            SmoothShapes.Rectangle(new Rectangle(whole.X + whole.Width * (float)(viewStart / length), whole.Y, Math.Max(8f, whole.Width * (float)(span / length)), 4f), 2f, Gui.SubTextColor);
+        }
 
         bool ready = replayBarShown >= 1f;
         Rectangle grab = phone ? new(track.X - 24f, track.Y - 44f, track.Width + 48f, 96f) : new(track.X - 14f, track.Y - 20f, track.Width + 28f, 52f);
         if (ready && replayDrag == null && Gui.Clicked(grab)) replayDrag = shown;
         if (replayDrag != null)
         {
-            replayDrag = Math.Clamp((Screen.GetMousePosition().X - track.X) / track.Width, 0f, 1f) * length;
+            float at = (Screen.GetMousePosition().X - track.X) / track.Width;
+            // 拡大中に、はしより外まで動かしたら、その方へ進める
+            if (at is < 0f or > 1f) replayViewStart = Math.Clamp(replayViewStart + Math.Clamp(at < 0f ? at : at - 1f, -0.1f, 0.1f) * 10f * span * dt, 0, length - span);
+            replayDrag = replayViewStart + Math.Clamp(at, 0f, 1f) * span;
+            replayHeadSeen = true;
             if (!AppWindow.IsMouseButtonDown(MouseButton.Left)) { replaySeek = replayDrag; replayDrag = null; }
         }
+
+        float wheel = AppWindow.GetMouseWheelMove();
+        if (ready && wheel != 0f && Gui.IsMouseOver(panel))
+            WheelReplay(wheel, Math.Clamp((Screen.GetMousePosition().X - track.X) / track.Width, 0f, 1f), length);
 
         // ボタン
         float left = panel.X + 32f, y = panel.Y + (phone ? 126f : 86f), tall = phone ? 100f : 60f, text = phone ? 34f : 24f;
@@ -291,7 +365,7 @@ public partial class PlayScene
         int picked = Gui.Segmented("replayRate", Next(phone ? 460f : 330f), new[] { "0.5倍", "0.75倍", "1倍" }, rate);
         bool close = Gui.Button(new Rectangle(panel.X + panel.Width - 182f, y, 150f, tall), "終わる", text);
         if (!phone) Gui.DrawCentered($"リプレイ　{Replay.PlayedAt:M月d日 H:mm}", new Rectangle(left, y, panel.X + panel.Width - 200f - left, 60f), 24, Gui.SubTextColor);
-        if (!phone) Gui.DrawCentered("Space：再生・一時停止　　← →：5秒　　↑ ↓：速さ　　Enter：次の可・不可　　Esc：終わる",
+        if (!phone) Gui.DrawCentered("Space：再生・一時停止　　← →：5秒　　↑ ↓：速さ　　Enter：次の可・不可　　Ctrl＋ホイール：バーを拡大　　Esc：終わる",
             new Rectangle(panel.X, panel.Y + 154f, panel.Width, 32f), 20, Gui.SubTextColor);
         if (!ready) return;
         if (back) replaySeek = nowMs - ReplayJumpMs;
@@ -300,6 +374,28 @@ public partial class PlayScene
         else if (next) NextReplayMark();
         else if (picked != rate) SetReplayRate(ReplayRates[picked]);
         else if (close) QuitPlay();
+    }
+    // 印の文字の幅の半分（スキンの Judge.png の文字の大きさに合わせてある）
+    private static float MarkHalf(bool bad) => bad ? 34f : 20f;
+
+    // となりの印と重ならない大きさ（1 が、いちばん大きいとき）
+    private float MarkRoom(int i, int other, double perMs)
+    {
+        if (other < 0 || other >= replayMarks.Count) return 1f;
+        return (float)(Math.Abs(replayMarks[other].TimeMs - replayMarks[i].TimeMs) * perMs) / (MarkHalf(replayMarks[i].Bad) + MarkHalf(replayMarks[other].Bad));
+    }
+
+    // バーの上の「可」「不可」。演奏中に出る判定の文字と同じ画像を使う
+    private static void DrawReplayMark(Vector2 center, bool bad, float size)
+    {
+        if (SkinManager.GetTexture(JudgeImage) is Texture2D image)
+        {
+            Rectangle source = new(0f, (bad ? 2 : 1) * JudgeImageSize, JudgeImageSize, JudgeImageSize);
+            float side = 78f * size;
+            Raylib.DrawTexturePro(image, source, new Rectangle(center.X - side / 2f, center.Y - side / 2f, side, side), Vector2.Zero, 0f, Color.White);
+            return;
+        }
+        Gui.DrawCentered(bad ? "不可" : "可", new Rectangle(center.X - 40f, center.Y - 20f, 80f, 40f), 32f * size, bad ? ReplayBadColor : Gui.TextColor);
     }
     private static readonly Color ReplayBadColor = new(110, 160, 255, 255);
 }

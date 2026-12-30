@@ -85,6 +85,7 @@ namespace TakeTaikoSimulator.Scenes
         private const float SoundDelay = 0.06f;
         private const float BackgroundSwitchSeconds = 0.2f;
         private const float AcceptAfterBalloon = 0.3f;   // 吹き出しが出てから、これだけ経ったら戻れる
+        private const float VideoShowSeconds = 3.5f;     // 動画では、吹き出しが出てからこれだけ見せる
         private const float AutoReturnSeconds = 20f;     // 何もしなければ戻る
         // 暗くする 0.5秒 → 真っ黒 1.05秒(TaikøNauts の動画：0.45秒で暗く・1.05秒真っ黒・0.5秒で明るく)。明るくするのは次の画面(SceneManager)
         private const float ExitFadeSeconds = 0.5f, ExitBlackSeconds = 1.05f;
@@ -375,6 +376,7 @@ namespace TakeTaikoSimulator.Scenes
                 SceneManager.ToPlayWithLoading(new PlayScene(retryPath, data.Course, returnToSelect), data.Title, "");
                 return;
             }
+            if (Video.VideoClock.Active && elapsed >= BalloonTime + VideoShowSeconds) { StartExit(false); return; }   // 動画：全部そろって少したったら終わる
             float acceptAt = switchedAt >= 0f ? switchedAt : BalloonTime + AcceptAfterBalloon;
             if (elapsed < acceptAt) return;
             if (CanSwitch)
@@ -460,7 +462,7 @@ namespace TakeTaikoSimulator.Scenes
         private void DrawReplayButton()
         {
             replayClicked = false;
-            if (Platform.MobileHost.Active || own.Replay == null || Online != null || !shotTaken || exitElapsed >= 0f || elapsed < BalloonTime + AcceptAfterBalloon) return;
+            if (Platform.MobileHost.Active || Video.VideoClock.Active || own.Replay == null || Online != null || !shotTaken || exitElapsed >= 0f || elapsed < BalloonTime + AcceptAfterBalloon) return;
             UI.Gui.BeginFrame();
             Rectangle area = new(1560, 976, 320, 68);
             UI.UiTheme.FillPanel(area, 18, 0.94f);

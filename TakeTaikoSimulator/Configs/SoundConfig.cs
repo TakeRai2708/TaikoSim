@@ -36,7 +36,8 @@ namespace TakeTaikoSimulator.Configs
         // 例: Master 50, SE 80 → 0.5 × 0.8 = 0.4
         public float GetFinalVolume(int volume)
         {
-            return (MasterVolume / 100f) * (volume / 100f);
+            // 動画に入れる音は「全体の音量」を使わない（曲と打音のバランスだけ、設定のまま）
+            return (Video.VideoClock.Active ? 1f : MasterVolume / 100f) * (volume / 100f);
         }
 
         // おかしな値を直す

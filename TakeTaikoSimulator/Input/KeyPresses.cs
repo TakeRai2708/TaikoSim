@@ -22,12 +22,12 @@ namespace TakeTaikoSimulator.Input
         }
 
         /// <summary>このフレームに押されたか（Raylib.IsKeyPressed の代わり。短く押したものも数える）</summary>
-        public static bool IsPressed(KeyboardKey key) => AppWindow.IsKeyPressed(key) || key != KeyboardKey.Null && pressed.Contains((int)key);
+        public static bool IsPressed(KeyboardKey key) => !Video.VideoClock.Active && (AppWindow.IsKeyPressed(key) || key != KeyboardKey.Null && pressed.Contains((int)key));
 
         /// <summary>このフレームに、何かのキーが押されたか</summary>
         public static bool Any => pressed.Count > 0;
 
         /// <summary>押された順に1つずつ取り出す。無ければ 0（Raylib.GetKeyPressed の代わり）。取り出しても IsPressed は変わらない</summary>
-        public static int Next() => next < pressed.Count ? pressed[next++] : 0;
+        public static int Next() => !Video.VideoClock.Active && next < pressed.Count ? pressed[next++] : 0;
     }
 }

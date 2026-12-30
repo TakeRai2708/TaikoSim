@@ -445,7 +445,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // ----- 目標フレームレート -----
             FontManager.Draw("目標フレームレート", Left, y + 6, 28, Gui.TextColor);
-            int fps = SliderRow("setupTargetFps", y, game.TargetFps, 0, 360);
+            int fps = SliderRow("setupTargetFps", y, game.TargetFps, 0, 360, GameConfig.TargetFpsLeast);
             if (fps != game.TargetFps)
             {
                 game.TargetFps = fps;
@@ -490,11 +490,11 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // スライダー(ControlX から右端まで。右に数字の箱)
-        private static int SliderRow(string id, float y, int value, int min, int max)
+        private static int SliderRow(string id, float y, int value, int min, int max, int least = 0)
         {
             Rectangle bar = new Rectangle(ControlX, y + 7, BoxX - ControlX - 12, 30);
             Rectangle box = new Rectangle(BoxX, y + 4, Right - BoxX, 36);
-            return Gui.Slider(id, bar, box, value, min, max, row: new Rectangle(Left, y, Right - Left, 46));
+            return Gui.Slider(id, bar, box, value, min, max, row: new Rectangle(Left, y, Right - Left, 46), least: least);
         }
 
         // 4ページ目：叩くキー

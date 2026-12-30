@@ -365,8 +365,11 @@ namespace TakeTaikoSimulator.UI
         // スライダー＋数値ボックス
         // bar：ドラッグする部分、box：数字の部分(クリックで直接入力)
         // row：その項目の行全体。マウスを乗せるだけで、←→で±1、Shift＋←→で±10（クリックすると、マウスが離れても選んだまま）
-        public static int Slider(string id, Rectangle bar, Rectangle box, int value, int min, int max, bool tenths = false, Rectangle? row = null)
+        // least：0 の次に選べる値（0 は「なし・無制限」で、1〜least-1 は選べない）。目標フレームレートは 30
+        //   12/31 たけらい「30より下いけない」：29 にするとすぐ 30 に戻されて、キーでは 0（無制限）まで行けなかった
+        public static int Slider(string id, Rectangle bar, Rectangle box, int value, int min, int max, bool tenths = false, Rectangle? row = null, int least = 0)
         {
+            int Nearest(int v) => v <= 0 || v >= least ? v : v * 2 < least ? 0 : least;
             // つかめる所は、左右にもつまみの大きさの分だけ広げる（端にあるとき、つまみの外側の半分がつかめなかった）
             Rectangle grip = new(bar.X - 12f, bar.Y, bar.Width + 24f, bar.Height);
             string Format(int v) => tenths ? (v / 10m).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : v.ToString();
@@ -397,12 +400,13 @@ namespace TakeTaikoSimulator.UI
             if (focused && editingId != id && !blocked)
             {
                 bool shift = AppWindow.IsKeyDown(KeyboardKey.LeftShift) || AppWindow.IsKeyDown(KeyboardKey.RightShift);
-                int step = shift ? 10 : 1;
+                int step = shift ? 10 : 1, before = value;
 
                 if (KeyPresses.IsPressed(KeyboardKey.Right) || AppWindow.IsKeyPressedRepeat(KeyboardKey.Right)) value += step;
                 if (KeyPresses.IsPressed(KeyboardKey.Left) || AppWindow.IsKeyPressedRepeat(KeyboardKey.Left)) value -= step;
 
                 value = Math.Clamp(value, min, max);
+                if (value > 0 && value < least) value = value < before ? 0 : least;
             }
 
             // ----- バー -----
@@ -420,7 +424,7 @@ namespace TakeTaikoSimulator.UI
             {
                 dragStart.X = float.NaN;
                 float t = Math.Clamp((mouse.X - dragOffset - bar.X) / bar.Width, 0f, 1f);
-                value = (int)MathF.Round(min + t * (max - min));
+                value = Nearest((int)MathF.Round(min + t * (max - min)));
             }
 
             float ratio = max == min ? 0f : Math.Clamp((value - min) / (float)(max - min), 0f, 1f);
@@ -508,7 +512,7 @@ namespace TakeTaikoSimulator.UI
                         value = (int)Math.Clamp(Math.Round(seconds * 10, MidpointRounding.AwayFromZero), min, max);
                     else if (int.TryParse(editInput.Text, out int typed))
                     {
-                        value = Math.Clamp(typed, min, max);
+                        value = Nearest(Math.Clamp(typed, min, max));
                     }
                     editingId = null;
                     editing = false;

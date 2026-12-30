@@ -30,6 +30,10 @@ namespace TakeTaikoSimulator.Audio
         // 次に使う番号(順番に使う＝全部鳴っていたら、一番前から鳴っている音を止めて鳴らすのと同じ)
         private int nextVoice = 0;
 
+        // 動画に入れる音（鳴らさない。Video/VideoAudio.cs）
+        private readonly Video.VideoAudio.Sample? video;
+        private SoundEffect(Video.VideoAudio.Sample video) => this.video = video;
+
         private SoundEffect(int sample)
         {
             this.sample = sample;
@@ -46,6 +50,11 @@ namespace TakeTaikoSimulator.Audio
         public static SoundEffect? Load(string path, out string error, int maxOverlap = MaxOverlap, bool trimHead = false)
         {
             maxOverlap = Math.Clamp(maxOverlap, 1, MaxOverlap);
+            if (Video.VideoClock.Audio is { } recorder)
+            {
+                error = File.Exists(path) ? "" : $"効果音が見つかりません：{Path.GetFileName(path)}";
+                return error.Length > 0 ? null : new SoundEffect(recorder.LoadSample(path, trimHead && AudioManager.IsAvailable ? HeadTrim.Load(path) : null, maxOverlap));
+            }
             if (!AudioManager.IsAvailable)
             {
                 error = $"音声を使用できません：{AudioManager.Status}";
@@ -114,6 +123,7 @@ namespace TakeTaikoSimulator.Audio
         public void Play(float volume)
         {
             float clamped = Math.Clamp(volume, 0f, 1f);
+            if (video != null) { video.Play(clamped); return; }
 
             // ----- BASS / DirectSound -----
             if (sample != 0)
@@ -147,6 +157,7 @@ namespace TakeTaikoSimulator.Audio
         // 鳴っている音を全部止める(F5 で最初からやり直すときなど)
         public void Stop()
         {
+            video?.Stop();
             if (sample != 0)
             {
                 Bass.SampleStop(sample);

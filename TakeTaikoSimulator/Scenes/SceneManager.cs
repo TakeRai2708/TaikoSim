@@ -13,7 +13,7 @@ namespace TakeTaikoSimulator.Scenes
     public static class SceneManager
     {
         public static bool IsOnline => Current?.IsOnline == true || waiting?.IsOnline == true || next?.IsOnline == true;
-        public static bool SkipTransitions => Configs.ConfigManager.Game.EnabledFast?.SkipTransitions == true;
+        public static bool SkipTransitions => !Video.VideoClock.Active && Configs.ConfigManager.Game.EnabledFast?.SkipTransitions == true;
 
         // 今の画面
         public static Scene? Current { get; private set; }
@@ -84,6 +84,7 @@ namespace TakeTaikoSimulator.Scenes
         //   fadeIn ：次の画面をだんだん明るくする秒数(0 ならいきなり)
         public static void ChangeScene(Scene scene, float fadeOut = 0f, float hold = 0f, float fadeIn = 0f)
         {
+            if (Video.VideoClock.Active) { Video.VideoClock.Next = scene; return; }   // 動画の中の画面は、本当の画面を変えない
             if (!scene.IsOnline && SkipTransitions) fadeOut = hold = fadeIn = 0f;
             fadeOutSeconds = Math.Max(0f, fadeOut);
             holdSeconds = Math.Max(0f, hold);

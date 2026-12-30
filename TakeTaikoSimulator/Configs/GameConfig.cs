@@ -55,7 +55,7 @@ namespace TakeTaikoSimulator.Configs
         public const int DefaultAudioOffsetMs = 0;
         public int AudioOffsetMs { get; set; } = DefaultAudioOffsetMs;
         [System.Text.Json.Serialization.JsonIgnore]
-        public int EffectiveAudioOffsetMs => BaseAudioOffsetMs + AudioOffsetMs;
+        public int EffectiveAudioOffsetMs => Video.VideoClock.Active ? 0 : BaseAudioOffsetMs + AudioOffsetMs;   // 動画は、聞こえるまでの遅れが無いので 0
         // 12/20：設定の音オフセットを「土台からの調整分」に変えたとき、前の値（ずらす量そのもの）を一度だけ 0 にしたか
         //   そのままだと、たとえば前の -6 が -9 + -6 = -15 になってしまうため。音声プリセットの値も 0 にする
         public bool AudioOffsetRelativeMigrated { get; set; } = false;
@@ -66,7 +66,7 @@ namespace TakeTaikoSimulator.Configs
         public const int BaseChartOffsetMs = 1;
         public int ChartOffsetMs { get; set; } = 0;
         [System.Text.Json.Serialization.JsonIgnore]
-        public int EffectiveChartOffsetMs => BaseChartOffsetMs + ChartOffsetMs;
+        public int EffectiveChartOffsetMs => Video.VideoClock.Active ? 0 : BaseChartOffsetMs + ChartOffsetMs;
         // 12/28：土台を −12／0 から −14／+1 に変えたとき、自分で合わせてあった値（0 以外）を一度だけ直したか
         public bool OffsetBase1228Migrated { get; set; } = false;
         /// <summary>前の土台のときの調整分 → 今の土台での調整分。自分で合わせてあった人は、実際のずれが変わらない。0（合わせていない）なら 0 のまま、新しい土台になる</summary>
@@ -105,7 +105,8 @@ namespace TakeTaikoSimulator.Configs
         // 垂直同期
         public bool VSync { get; set; } = false;
 
-        // 目標フレームレート(0 は無制限)
+        // 目標フレームレート(0 は無制限。1〜29 は選べない)
+        public const int TargetFpsLeast = 30;
         public int TargetFps { get; set; } = 60;
 
         // 12/3 たけらい「確定だけにして、設定画面のデバッグ項目でオンオフだけ」「高精度、60/s打 on だ！」：
@@ -264,7 +265,7 @@ namespace TakeTaikoSimulator.Configs
 
             // フレームレートは 0(無制限) か 30〜360
             if (TargetFps < 0) TargetFps = 0;
-            if (TargetFps > 0 && TargetFps < 30) TargetFps = 30;
+            if (TargetFps > 0 && TargetFps < TargetFpsLeast) TargetFps = TargetFpsLeast;
             if (TargetFps > 360) TargetFps = 360;
         }
     }

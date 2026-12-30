@@ -41,6 +41,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --project tools/takeaudio-check -p:GameOut="$PWD/work/win-out"
           exit $LASTEXITCODE
+      - name: 動画のファイル作りの試験（Windows の Media Foundation・Native AOT）
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          if (-not (Test-Path "$env:SystemRoot/System32/mfplat.dll")) { Install-WindowsFeature Server-Media-Foundation | Out-Host }
+          dotnet publish tools/video-check -c Release -r win-x64 -o work/video-check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pip install --quiet numpy imageio-ffmpeg
+          $ff = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          work/video-check/video-check.exe work/cpu.mp4 6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/video-check/check.py $ff work/cpu.mp4 6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # ハードウェアの方は、この試験機に無ければ CPU になる
+          work/video-check/video-check.exe work/hw.mp4 6 hw
+          if ($LASTEXITCODE -eq 0) { python tools/video-check/check.py $ff work/hw.mp4 6 }
+          exit $LASTEXITCODE
       - name: 配る形（Native AOT）で作れるか
         run: dotnet publish TakeTaikoSimulator/TakeTaikoSimulator.csproj -c Release -r win-x64 -o work/win-aot
       - name: 大きさ

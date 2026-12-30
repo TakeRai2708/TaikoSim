@@ -302,6 +302,23 @@ public static class SongRecordPanel
         Label(letters[i], rect, rect.Height * (i == 6 ? 0.62f : 0.8f), colors[i], alpha);
     }
 
+    /// <summary>結果の王冠を1つ（リプレイの一覧）。クリアしていなければ輪郭だけ。rect は 50:40 の枠</summary>
+    internal static void DrawCrown(SongClearType clear, Rectangle rect, Color outline)
+    {
+        if (clear != SongClearType.None) { CrownFallback(clear, rect, 1f); return; }
+        if (CrownOutline.Draw(Folder + "Difficulty_Select/Crown.png", (int)SongClearType.Cleared, 4, rect, outline)) return;
+        // 王冠の絵が無いスキン：ふつうの形の輪郭
+        Vector2 P(float x, float y) => new(rect.X + rect.Width * x / 50f, rect.Y + rect.Height * y / 40f);
+        float width = Math.Max(1.5f, rect.Height / 20f);
+        Vector2[] points = { P(6, 13.5f), P(15.5f, 19.5f), P(25, 7), P(34.5f, 19.5f), P(44, 13.5f), P(41.5f, 31), P(8.5f, 31) };
+        for (int i = 0; i < points.Length; i++)
+        {
+            SmoothShapes.Line(points[i], points[(i + 1) % points.Length], width, outline);
+            SmoothShapes.Circle(points[i], width / 2f, outline);   // 角のすき間を埋める
+        }
+        SmoothShapes.Line(P(9.2f, 25.8f), P(40.8f, 25.8f), width, outline);
+    }
+
     private static void CrownFallback(SongClearType clear, Rectangle rect, float alpha)
     {
         // 難易度パネルの王冠の絵があれば、それを使う（Simple スキンも 11/26 から絵を持っている）

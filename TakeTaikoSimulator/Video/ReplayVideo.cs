@@ -1,0 +1,319 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Raylib_cs;
+using TakeTaikoSimulator.Charts;
+using TakeTaikoSimulator.Graphics;
+using TakeTaikoSimulator.Platform;
+using TakeTaikoSimulator.Scenes;
+using TakeTaikoSimulator.UI;
+
+namespace TakeTaikoSimulator.Video;
+
+// リプレイを mp4 にする（12/31 たけらい「リプレイのやつを録画にする機能は？」「ポップアップで動画化の進捗具合を表示したい」）
+//   画面を録画するのではなく、演奏画面とリザルトを 1/60秒ずつ進めて、1コマずつ描いて書く。
+//   PC が重くても、動画の中のコマは抜けない。絵を描くのはメインのスレッド、mp4 にするのは裏のスレッド。
+//   Step を毎フレーム呼ぶ。1回に少しずつ進めるので、作っている間もポップアップは動く
+internal sealed class ReplayVideo : IDisposable
+{
+    public enum Phase { Preparing, Rendering, Finishing, Done, Failed }
+
+    private const double StepMs = 26;              // 1回の Step で使う時間（ポップアップが 30 FPS くらいで動く）
+    private const int QueueFrames = 6;             // 書くのを待つコマ（1コマ 8MB）
+    private const float FadeInSeconds = 0.4f;
+    private const double ResultSeconds = 8.6;      // リザルトのだいたいの長さ（進み具合の計算だけに使う）
+
+    /// <summary>動画を作れるか（今は Windows だけ）</summary>
+    public static bool Available => CreateWriter != null || OperatingSystem.IsWindows() && !MobileHost.Active;
+    /// <summary>試験用：mp4 を書く係を差しかえる</summary>
+    internal static Func<string, bool, IVideoWriter>? CreateWriter;
+    internal static string? TestFolder;
+    public static string Folder => TestFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "TakeTaiko");
+
+    private readonly ReplayData replay;
+    private readonly string song;
+    private readonly Stopwatch clock = new();
+    private string temporary = "";
+    private Scene? scene;
+    private bool entered;
+    private VideoAudio? audio;
+    private RenderTexture2D target;
+    private long frame, audioFrames;
+    private int waited;
+    private double expectedSeconds = 60;
+    private float shownProgress;
+
+    private sealed record Item(Image Picture, long Frame, short[] Sound, long FirstSound);
+    private BlockingCollection<Item>? queue;
+    private Task? writing;
+    private volatile Exception? writeError;
+    private volatile bool cancelled;
+    private bool hardware = true, usedHardware;
+
+    public Phase State { get; private set; }
+    public string Error { get; private set; } = "";
+    public string? FilePath { get; private set; }
+    public long FileBytes { get; private set; }
+    public float Progress => State == Phase.Done ? 1f : shownProgress;
+    public double VideoSeconds => frame / (double)VideoClock.Fps;
+    public double ExpectedSeconds => Math.Max(expectedSeconds, VideoSeconds);
+    public Texture2D? Preview => target.Id != 0 && frame > 0 ? target.Texture : null;
+
+    /// <summary>残りのめやす（秒）。まだ分からなければ null</summary>
+    public double? RemainingSeconds
+    {
+        get
+        {
+            double used = clock.Elapsed.TotalSeconds;
+            return State != Phase.Rendering || used < 2 || shownProgress < 0.01f ? null : used / shownProgress * (1 - shownProgress);
+        }
+    }
+
+    public ReplayVideo(ReplayData replay, string song)
+    {
+        this.replay = replay;
+        this.song = song;
+        PlayBackground.BeginPrepare();   // 背景の絵は、裏で読み始めておく
+    }
+
+    // ===== 進める =====
+
+    /// <summary>描画の外（Update）で、毎フレーム呼ぶ</summary>
+    public void Step()
+    {
+        try
+        {
+            if (writeError is { } failed && State is Phase.Rendering or Phase.Finishing) { Fall(failed); return; }
+            switch (State)
+            {
+                case Phase.Preparing:
+                    if (++waited > 12) Begin();   // 先にポップアップを出してから、演奏画面を準備する（ここで少し止まる）
+                    break;
+                case Phase.Rendering:
+                    var watch = Stopwatch.StartNew();
+                    while (State == Phase.Rendering && queue!.Count < QueueFrames && watch.Elapsed.TotalMilliseconds < StepMs) RenderFrame();
+                    shownProgress = Math.Max(shownProgress, (float)Math.Clamp(VideoSeconds / ExpectedSeconds, 0, 0.99));
+                    break;
+                case Phase.Finishing when writing!.IsCompleted:
+                    Complete();
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or VideoException or DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
+        {
+            Fall(ex);
+        }
+    }
+
+    private void Begin()
+    {
+        Directory.CreateDirectory(Folder);
+        temporary = Path.Combine(Folder, $"作成中_{Environment.ProcessId}_{Guid.NewGuid():N}.mp4");
+        frame = audioFrames = 0;
+        writeError = null;
+        audio = new VideoAudio();
+        if (target.Id == 0) target = Raylib.LoadRenderTexture(Screen.Width, Screen.Height);
+        PlayScene play = PlayScene.ForReplay(replay, song, returnToSelect: false);
+        InClock(() => { scene = play; entered = true; play.Enter(); });
+        if (play.VideoSeconds is not double length) throw new VideoException("譜面を読めないので、動画にできません");
+        expectedSeconds = length + ResultSeconds;
+        CheckSpace();
+
+        queue = new BlockingCollection<Item>(QueueFrames + 1);
+        BlockingCollection<Item> items = queue;
+        bool gpu = hardware;
+        string path = temporary;
+        usedHardware = false;
+        writing = Task.Factory.StartNew(() => Write(items, path, gpu), TaskCreationOptions.LongRunning);
+        clock.Restart();
+        State = Phase.Rendering;
+    }
+
+    private void CheckSpace()
+    {
+        try
+        {
+            if (Path.GetPathRoot(Path.GetFullPath(Folder)) is { Length: > 0 } root
+                && new DriveInfo(root).AvailableFreeSpace < (long)(expectedSeconds * 1_600_000) + 200_000_000)
+                throw new VideoException("保存先の空き容量が足りません");
+        }
+        catch (ArgumentException) { }   // ネットワークの場所など、空きが分からないときは、そのまま進める
+    }
+
+    // 1コマ：進める → 描く → 絵と音を、書く係に渡す
+    private void RenderFrame()
+    {
+        bool ended = false;
+        InClock(() =>
+        {
+            scene!.Update(frame == 0 ? 0f : VideoClock.FrameSeconds);
+            if (VideoClock.Next is not { } next) return;
+            VideoClock.Next = null;
+            scene.Exit();
+            entered = false;
+            if (next is not ResultScene) { ended = true; return; }   // リザルトから次の画面へ行く所で終わり
+            scene = next;
+            entered = true;
+            next.Enter();
+            next.Update(0f);
+        });
+        short[] sound = audio!.MixTo(VideoSeconds);
+        if (ended) { End(sound); return; }
+
+        InClock(() => Screen.DrawTo(target, () =>
+        {
+            scene!.Draw();
+            float dark = 1f - (float)VideoSeconds / FadeInSeconds;
+            if (dark > 0f) Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, Raylib.ColorAlpha(Color.Black, dark));
+        }));
+        queue!.Add(new Item(Raylib.LoadImageFromTexture(target.Texture), frame, sound, audioFrames));
+        audioFrames += sound.Length / VideoAudio.Channels;
+        frame++;
+    }
+
+    private void End(short[] sound)
+    {
+        queue!.Add(new Item(default, frame, sound, audioFrames));
+        queue.CompleteAdding();
+        ReleaseScene();
+        State = Phase.Finishing;
+        shownProgress = Math.Max(shownProgress, 0.99f);
+    }
+
+    // 動画の中の画面を動かす・描く間だけ、時計を動画のものにする
+    private void InClock(Action action)
+    {
+        VideoClock.Enter(VideoSeconds, audio!);
+        OptionBadges.ReplayOptions = replay.Options();
+        try { action(); }
+        finally
+        {
+            VideoClock.Leave();
+            OptionBadges.ReplayOptions = null;
+        }
+    }
+
+    // ===== 書く（裏のスレッド） =====
+
+    private unsafe void Write(BlockingCollection<Item> items, string path, bool gpu)
+    {
+        try
+        {
+            using IVideoWriter writer = Open(path, gpu);
+            usedHardware = writer.Hardware;
+            Console.WriteLine($"[動画] 書き始めました（{(writer.Hardware ? "グラフィックボードも使う" : "CPU だけ")}）");
+            byte[] nv12 = new byte[Screen.Width * Screen.Height * 3 / 2];
+            foreach (Item item in items.GetConsumingEnumerable())
+            {
+                try
+                {
+                    if (cancelled) continue;
+                    writer.Audio(item.Sound, item.FirstSound);
+                    if (item.Picture.Data == null) continue;
+                    if (item.Picture.Format != PixelFormat.UncompressedR8G8B8A8) throw new VideoException($"画面の絵の形式が違います（{item.Picture.Format}）");
+                    Nv12.Convert((byte*)item.Picture.Data, Screen.Width, Screen.Height, nv12);
+                    writer.Video(nv12, item.Frame);
+                }
+                finally { if (item.Picture.Data != null) Raylib.UnloadImage(item.Picture); }
+            }
+            if (!cancelled) writer.Finish();
+        }
+        catch (Exception ex)
+        {
+            writeError = ex;
+            foreach (Item item in items.GetConsumingEnumerable())   // 残りの絵を捨てる（メインのスレッドが待たないように）
+                if (item.Picture.Data != null) Raylib.UnloadImage(item.Picture);
+        }
+    }
+
+    private static IVideoWriter Open(string path, bool gpu)
+    {
+        if (CreateWriter != null) return CreateWriter(path, gpu);
+        if (!gpu) return new MediaFoundationWriter(path, false);
+        try { return new MediaFoundationWriter(path, true); }
+        catch (VideoException ex)
+        {
+            Console.WriteLine($"[動画] グラフィックボードでは作れないので、CPU だけで作ります：{ex.Message}");
+            return new MediaFoundationWriter(path, false);
+        }
+    }
+
+    // ===== 終わり =====
+
+    private void Complete()
+    {
+        ReleaseWriter();
+        if (writeError is { } failed) { Fall(failed); return; }
+        string name = $"{Screen.FileNamePart(replay.Title)}_{Chart.GetCourseName(replay.Course)}_{replay.Score}", to = Path.Combine(Folder, name + ".mp4");
+        for (int i = 2; File.Exists(to); i++) to = Path.Combine(Folder, $"{name} ({i}).mp4");
+        File.Move(temporary, to);
+        temporary = "";
+        FilePath = to;
+        FileBytes = new FileInfo(to).Length;
+        State = Phase.Done;
+        Console.WriteLine($"[動画] {Path.GetFileName(to)}　{VideoSeconds:0.0}秒・{FileBytes / 1048576.0:0.0}MB を {clock.Elapsed.TotalSeconds:0.0}秒で作りました");
+    }
+
+    // だめだったとき。グラフィックボードを使っていたら、CPU だけで最初から1回だけやり直す
+    private void Fall(Exception ex)
+    {
+        Console.WriteLine($"[動画] 作れませんでした（{frame}コマ目）：{ex.GetType().Name} {ex.Message}");
+        bool again = hardware && usedHardware && ex is VideoException;
+        Clean();
+        if (again)
+        {
+            Console.WriteLine("[動画] CPU だけで、最初から作り直します");
+            hardware = false;
+            waited = 0;
+            shownProgress = 0;
+            State = Phase.Preparing;
+            return;
+        }
+        Error = ex switch
+        {
+            DllNotFoundException or EntryPointNotFoundException => "この Windows には、動画を作る機能（メディア機能）が入っていません",
+            UnauthorizedAccessException => "「ビデオ」フォルダに保存できませんでした",
+            VideoException { Message: var text } when !text.Contains("0x") => text,
+            _ => $"動画を作れませんでした（{ex.Message}）",
+        };
+        State = Phase.Failed;
+    }
+
+    private void ReleaseScene()
+    {
+        if (scene != null && entered) InClock(scene.Exit);
+        scene = null;
+        entered = false;
+        VideoClock.Next = null;
+        audio?.Dispose();
+        audio = null;
+    }
+
+    private void ReleaseWriter()
+    {
+        if (queue is { IsAddingCompleted: false }) queue.CompleteAdding();
+        writing?.Wait();
+        writing = null;
+        queue?.Dispose();
+        queue = null;
+    }
+
+    private void Clean()
+    {
+        cancelled = true;
+        ReleaseWriter();
+        cancelled = false;
+        ReleaseScene();
+        if (temporary.Length == 0) return;
+        try { File.Delete(temporary); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.WriteLine($"[動画] 途中のファイルを消せませんでした：{ex.Message}"); }
+        temporary = "";
+    }
+
+    /// <summary>やめる・片付ける（途中のファイルは消す。できあがった動画は残る）</summary>
+    public void Dispose()
+    {
+        Clean();
+        if (target.Id != 0) Raylib.UnloadRenderTexture(target);
+        target = default;
+    }
+}

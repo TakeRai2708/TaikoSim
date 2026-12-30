@@ -123,6 +123,28 @@ namespace TakeTaikoSimulator.Graphics
             IsDrawingCanvas = true;
         }
 
+        // 別の絵（1920×1080）に1枚描く（動画のコマ。Video/ReplayVideo.cs）。描画の外で呼ぶ
+        internal static void DrawTo(RenderTexture2D target, Action draw)
+        {
+            var (x, y, scale) = (canvasX, canvasY, canvasScale);
+            (canvasX, canvasY, canvasScale) = (0f, 0f, 1f);
+            AppWindow.BeginTextureMode(target);
+            AppWindow.BeginMode2D(new Camera2D { Zoom = 1f });
+            IsDrawingCanvas = true;
+            try
+            {
+                Raylib.ClearBackground(Color.Black);
+                draw();
+            }
+            finally
+            {
+                AppWindow.EndMode2D();
+                IsDrawingCanvas = false;
+                AppWindow.EndTextureMode();
+                (canvasX, canvasY, canvasScale) = (x, y, scale);
+            }
+        }
+
         // キャンバスへの描画を終わる
         public static void EndCanvas()
         {

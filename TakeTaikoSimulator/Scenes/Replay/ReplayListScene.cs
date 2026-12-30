@@ -15,7 +15,7 @@ namespace TakeTaikoSimulator.Scenes;
 //   左：一覧（すべて・自己ベスト・保護中）　右：選んでいるものの結果と、再生・保護・削除
 //   今のデータ（1P）のリプレイだけを出す。再生が終わったら、同じ所へ戻ってくる
 //   カッ・↑↓：選ぶ　←→：絞りこみ　ドン・Enter：再生　F2：保護　Delete：削除　Esc：もどる
-public sealed class ReplayListScene : Scene
+public sealed partial class ReplayListScene : Scene
 {
     public override string? MenuBgmFile => MenuBgm.EntryFile;
 
@@ -65,6 +65,7 @@ public sealed class ReplayListScene : Scene
 
     public override void OnBack()
     {
+        if (VideoBack()) return;
         if (confirming) { confirming = false; MenuSounds.Ka(); return; }
         if (leaving) return;
         leaving = true;
@@ -137,6 +138,7 @@ public sealed class ReplayListScene : Scene
         bool decide = InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
         int side = (InputManager.IsDrumPressed(DrumPart.RightKa) ? 1 : 0) - (InputManager.IsDrumPressed(DrumPart.LeftKa) ? 1 : 0);
         int across = (Hit(KeyboardKey.Right) ? 1 : 0) - (Hit(KeyboardKey.Left) ? 1 : 0);
+        if (UpdateVideo(dt, decide, side + across)) return;
         if (confirming)
         {
             if (side + across != 0) { confirmDelete = side + across > 0; MenuSounds.Ka(); }
@@ -155,6 +157,7 @@ public sealed class ReplayListScene : Scene
         else if (across != 0) PickTab(tab + across);
         else if (decide) Play();
         else if (KeyPresses.IsPressed(KeyboardKey.F2)) ToggleProtect();
+        else if (KeyPresses.IsPressed(KeyboardKey.F3)) MakeVideo();
         else if (KeyPresses.IsPressed(KeyboardKey.Delete)) AskDelete();
     }
 
@@ -192,9 +195,10 @@ public sealed class ReplayListScene : Scene
         noticeTimer = Gui.NoticeSeconds;
     }
 
-    private void Play()
+    // 選んでいるリプレイと、その曲を開く。だめなら、知らせを出して null
+    private (ReplayData Replay, string Song)? OpenSelected()
     {
-        if (Current is not { } entry) return;
+        if (Current is not { } entry) return null;
         ReplayData replay;
         string? song;
         try
@@ -205,7 +209,7 @@ public sealed class ReplayListScene : Scene
             {
                 MenuSounds.Ka();
                 Say(changed ? "演奏したあとに譜面が変更されているため、再生できません" : "この曲が見つからないため、再生できません");
-                return;
+                return null;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -213,8 +217,14 @@ public sealed class ReplayListScene : Scene
             Console.WriteLine($"[リプレイ] {Path.GetFileName(entry.Path)} を開けません: {ex.Message}");
             MenuSounds.Ka();
             Say("このリプレイは読み込めません");
-            return;
+            return null;
         }
+        return (replay, song);
+    }
+
+    private void Play()
+    {
+        if (OpenSelected() is not (var replay, var song)) return;
         MenuSounds.Don();
         leaving = true;
         SceneManager.ToPlayWithLoading(PlayScene.ForReplay(replay, song, returnToSelect: false, fromList: true), replay.Title, "");
@@ -307,7 +317,7 @@ public sealed class ReplayListScene : Scene
         UiTheme.FillBackground(new Rectangle(0, 0, Screen.Width, Screen.Height));
         Gui.BeginFrame();
         // 確認の板が出ている間は、うしろを押せない
-        if (confirming || leaving) Gui.SetClip(new Rectangle(0, 0, 0, 0));
+        if (confirming || leaving || video != null) Gui.SetClip(new Rectangle(0, 0, 0, 0));
 
         DrawHeader();
         if (loading != null) Gui.DrawCentered("読み込んでいます", View, 30, Gui.SubTextColor);
@@ -319,6 +329,7 @@ public sealed class ReplayListScene : Scene
         }
         DrawFooter();
         if (confirming) DrawConfirm();
+        DrawVideo();
         if (noticeTimer > 0) Gui.Notice(notice, noticeTimer);
     }
 
@@ -348,7 +359,7 @@ public sealed class ReplayListScene : Scene
 
     private void DrawRows()
     {
-        Rectangle clip = confirming || leaving ? new(0, 0, 0, 0) : View;
+        Rectangle clip = confirming || leaving || video != null ? new(0, 0, 0, 0) : View;
         Gui.SetClip(clip);
         // 光が左右に少しはみ出すので、切り取りは広めにする
         Screen.BeginScissorMode((int)View.X - 16, (int)View.Y - 4, (int)View.Width + 28, (int)View.Height + 8);
@@ -361,7 +372,7 @@ public sealed class ReplayListScene : Scene
             if (grab < 0 && Gui.Clicked(row)) clicked = i;
         }
         Screen.EndScissorMode();
-        if (!confirming && !leaving) Gui.ResetClip();
+        if (!confirming && !leaving && video == null) Gui.ResetClip();
 
         if (MaxScroll > 0)
         {
@@ -398,7 +409,12 @@ public sealed class ReplayListScene : Scene
         if (best.Contains(entry.Path)) right = DrawTag("自己ベスト", right, tagY, true);
         if (!Phone) titleRight = right;
 
-        float x = course.X + course.Width + 24;
+        // 王冠：クリア・フルコンボ・ドンダフルコンボ。クリアしていなければ輪郭だけ（12/31 たけらい）
+        float crownHeight = Phone ? 72 : 56;
+        Rectangle crown = new(course.X + course.Width + 14, row.Y + (row.Height - crownHeight) / 2, crownHeight * 1.25f, crownHeight);
+        SongRecordPanel.DrawCrown((SongClearType)(int)data.Result, crown, Gui.SubTextColor);
+
+        float x = crown.X + crown.Width + 14;
         FontManager.Draw(Fit(data.Title, titleRight - x - 20, titleSize), x, row.Y + (Phone ? 24 : 20), titleSize, Gui.TextColor);
         FontManager.Draw(DateText(data.PlayedAt), x, row.Y + (Phone ? 90 : 64), dateSize, Gui.SubTextColor);
     }
@@ -459,7 +475,10 @@ public sealed class ReplayListScene : Scene
         if (OptionBadges.DrawGrid(options!, x, y + (Phone ? 38 : 32), 1.5f, int.MaxValue) == 0) FontManager.Draw("なし", x, y + (Phone ? 38 : 32), Phone ? 32 : 24, Gui.TextColor);
 
         float bottom = Detail.Y + Detail.Height - (Phone ? 26 : 36), low = Phone ? 92 : 66, big = Phone ? 104 : 78, text = Phone ? 34 : 24;
-        if (Gui.PrimaryButton(new(x, bottom - low - 14 - big, width, big), "再生する", Phone ? 42 : 32)) Play();
+        bool canVideo = Video.ReplayVideo.Available;
+        float play = canVideo ? width * 0.6f : width;
+        if (Gui.PrimaryButton(new(x, bottom - low - 14 - big, play, big), "再生する", Phone ? 42 : 32)) Play();
+        if (canVideo && Gui.Button(new(x + play + 12, bottom - low - 14 - big, width - play - 12, big), "動画にする", 28)) MakeVideo();
         if (Gui.Button(new(x, bottom - low, half, low), data.Protected ? "保護を解除" : "保護する", text)) ToggleProtect();
         if (Gui.Button(new(x + half + 12, bottom - low, half, low), "削除", text)) AskDelete();
     }
@@ -477,7 +496,7 @@ public sealed class ReplayListScene : Scene
     {
         if (Phone) return;   // 下の帯をやめて、その分、一覧と右の板を大きくする
         Raylib.DrawRectangleRec(new(0, FooterTop, Screen.Width, Screen.Height - FooterTop), Gui.PanelColor);
-        FontManager.Draw("カッ・↑↓：選ぶ　←→：絞り込み　ドン・Enter：再生　F2：保護　Delete：削除　Esc：戻る", 64, FooterTop + 23, 22, Gui.SubTextColor);
+        FontManager.Draw($"カッ・↑↓：選ぶ　←→：絞り込み　ドン・Enter：再生　F2：保護　{(Video.ReplayVideo.Available ? "F3：動画にする　" : "")}Delete：削除　Esc：戻る", 64, FooterTop + 23, 22, Gui.SubTextColor);
         string note = $"新しい{ReplayStore.KeepCount}件を自動で保存。保護中と自己ベストは消えません";
         FontManager.Draw(note, 1856 - FontManager.Measure(note, 20).X, FooterTop + 25, 20, Gui.MutedTextColor);
     }
