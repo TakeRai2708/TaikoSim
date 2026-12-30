@@ -10,6 +10,7 @@ internal sealed unsafe class MediaCodecWriter : IVideoWriter
 {
     private const int Width = 1920, Height = 1080, VideoBitrate = 12_000_000, AudioBitrate = 192_000;   // Windows 版と同じ
     private const int TryAgain = -1, FormatChanged = -2;
+    private const int AacDelay = 2048;   // Android の AAC の係が、頭に付ける空白（サンプル）。12/31 仮のスマホで作った動画の音が、ちょうどこの分（42.7ms）遅れていた
     private const long WaitUs = 10_000, GiveUpMs = 15_000;
 
     // 絵か音の、1つの流れ
@@ -33,6 +34,7 @@ internal sealed unsafe class MediaCodecWriter : IVideoWriter
     private readonly Track video, audio;
     private readonly List<(Track Track, byte[] Data, long TimeUs, MediaCodecBufferFlags Flags)> early = [];   // 両方の形式が分かる前にできた分
     private bool started, finished;
+    private long audioDelayUs = AacDelay * 1_000_000L / VideoAudio.Rate;
 
     public bool Hardware => false;   // 「グラフィックボードなしで作り直す」は無い
 
@@ -154,13 +156,32 @@ internal sealed unsafe class MediaCodecWriter : IVideoWriter
             if (at == TryAgain) return;
             if (at == FormatChanged)
             {
-                using (MediaFormat format = track.Codec.OutputFormat) track.Index = muxer.AddTrack(format);
+                using (MediaFormat format = track.Codec.OutputFormat)
+                {
+                    if (track == audio)
+                    {
+                        // 端末が教えてくれるなら、その長さ。無ければ、ふつうの長さ
+                        bool told = format.ContainsKey("encoder-delay");
+                        int delay = told ? format.GetInteger("encoder-delay") : AacDelay;
+                        audioDelayUs = delay * 1_000_000L / VideoAudio.Rate;
+                        if (told && OperatingSystem.IsAndroidVersionAtLeast(29)) format.RemoveKey("encoder-delay");   // mp4 の方でもう1回引かれないように
+                        Console.WriteLine($"[動画] 音の頭の空白 {delay}（{(told ? "端末の値" : "見積もり")}）を取り除きます");
+                    }
+                    track.Index = muxer.AddTrack(format);
+                }
                 if (video.Index >= 0 && audio.Index >= 0) StartMuxer();
                 continue;
             }
             if (at < 0) continue;
             MediaCodec.BufferInfo info = track.Info;
-            if (info.Size > 0 && (info.Flags & MediaCodecBufferFlags.CodecConfig) == 0)
+            bool keep = info.Size > 0 && (info.Flags & MediaCodecBufferFlags.CodecConfig) == 0;
+            // 音は、頭の空白の分だけ早める。はみ出した所（動画の頭の無音）は捨てる
+            if (keep && track == audio)
+            {
+                long time = info.PresentationTimeUs - audioDelayUs;
+                if (keep = time >= -1) info.Set(info.Offset, info.Size, Math.Max(0, time), info.Flags);
+            }
+            if (keep)
             {
                 using ByteBuffer data = track.Codec.GetOutputBuffer(at)!;
                 if (started) muxer.WriteSampleData(track.Index, data, info);
