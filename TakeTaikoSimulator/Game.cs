@@ -117,8 +117,9 @@ namespace TakeTaikoSimulator
 
             // ウィンドウの×が押されるか、ShouldExit が true になるまで繰り返す
             bool enteredPlay = false;
-            while (!AppWindow.WindowShouldClose() && !ShouldExit)
+            while (true)
             {
+                if ((AppWindow.WindowShouldClose() || ShouldExit) && ConfirmExit()) break;
                 DebugLog.BeginFrame();
                 Platform.MobileHost.BeforeUpdate?.Invoke();
                 float dt = AppWindow.GetFrameTime(); // 前のフレームからの経過時間(秒)
@@ -166,7 +167,7 @@ namespace TakeTaikoSimulator
             MenuBgm.Shutdown();
             Online.EosLogin.Shutdown();
             Platform.DiscordPresence.Shutdown();
-            VideoExitPrompt.Run();         // 動画を作っている途中なら、最後まで待つか聞く
+            VideoExitPrompt.Run(canStay: false);   // 止められない演奏の途中だったときは、画面を片付けてからここで聞く
             Video.VideoQueue.Shutdown();
             AudioManager.Free();
             CharaBaker.Stop();
@@ -191,6 +192,15 @@ namespace TakeTaikoSimulator
 
             // 「再起動しますか？」で［はい］：全部片付けてから、同じ exe をもう一度起動する
             if (restartRequested) StartAgain();
+        }
+
+        // 閉じようとしたとき。動画を作っている途中なら、どうするか聞く。閉じてよければ true
+        private static bool ConfirmExit()
+        {
+            if (!Video.VideoQueue.Busy || SceneManager.Current?.PauseForPrompt() == false) return true;
+            if (VideoExitPrompt.Run(canStay: true)) return true;
+            ShouldExit = restartRequested = false;   // 閉じない
+            return false;
         }
 
         // 演奏・タイミング調整の間か、これから演奏に入るところ（裏の動画作りを止める）

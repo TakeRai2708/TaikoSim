@@ -60,6 +60,16 @@ public partial class PlayScene
         ClearTrainingInput();
     }
 
+    // 閉じるかどうかを聞く間（Overlays/VideoExitPrompt.cs）：止めておく。戻ったら、ポーズのメニューから続ける
+    public override bool PauseForPrompt()
+    {
+        if (IsOnline || localPlay) return false;   // 相手がいるので、止められない
+        if (isTraining) { if (!trainingPaused && course != null) PauseTraining(); }
+        else if (IsReplay) { if (!replayPaused) ToggleReplayPause(); }
+        else if (!pauseOpen && (pauseCountdown > 0f || CanPause)) OpenPause();
+        return true;
+    }
+
     // 「つづける」：メニューを閉じて、3・2・1 と数える
     private void ResumePause()
     {

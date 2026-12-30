@@ -110,6 +110,7 @@ public sealed class LocalPlayScene : Scene
         }
     }
 
+    public override bool PauseForPrompt() => finished;   // 2人の演奏は一時停止できない
     public override void OnBack() => SceneManager.Simple(new SongSelectScene(afterPlay: true));
 
     public override void Draw()

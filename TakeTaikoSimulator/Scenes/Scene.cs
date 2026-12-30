@@ -56,6 +56,9 @@
         // ファイルやフォルダがウィンドウにドロップされたとき
         public virtual void OnFilesDropped(string[] paths) { }
 
+        // 「閉じますか？」のように、画面全体を止めて聞くとき。止めて、あとで続けられるなら true（演奏は一時停止にする）
+        public virtual bool PauseForPrompt() => true;
+
         // 設定パネルで音量が変わったとき(今鳴っている曲に、すぐ新しい音量をかける)
         //   設定パネルを開いている間は Update が止まるので、ここで直接かけ直す
         public virtual void ApplyVolume() { }

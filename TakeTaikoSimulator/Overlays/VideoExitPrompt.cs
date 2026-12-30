@@ -3,54 +3,78 @@ using TakeTaikoSimulator.Audio;
 using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.Input;
+using TakeTaikoSimulator.Scenes;
 using TakeTaikoSimulator.UI;
 using TakeTaikoSimulator.Video;
 
 namespace TakeTaikoSimulator.Overlays;
 
-// ゲームを閉じるとき、動画を作っている途中だったら出す（12/31）。最後まで作ってから閉じるか、やめて閉じるか
+// ゲームを閉じるとき、動画を作っている途中だったら出す（12/31）
+//   最後まで作ってから閉じる・やめて閉じる・閉じない（12/31 たけらい「うん」：まちがえて×を押したときに、ゲームへ戻れるように）
 internal static class VideoExitPrompt
 {
-    private static readonly Rectangle Panel = new(560, 330, 800, 420);
+    private static readonly Rectangle Panel = new(470, 330, 980, 420);
+    private enum Choice { Wait, Stop, Stay }
 
-    /// <summary>作り終わるか、やめると決まるまで戻らない</summary>
-    public static void Run()
+    /// <summary>閉じてよければ true、ゲームに戻るなら false。決まるまで戻らない</summary>
+    /// <param name="canStay">「閉じない」を選べるか（画面を片付けたあとや、止められない演奏中は選べない）</param>
+    public static bool Run(bool canStay)
     {
-        if (!VideoQueue.Busy) return;
-        bool waiting = false, stop = false, choice = false;   // choice：true なら「やめて閉じる」を選んでいる
+        if (!VideoQueue.Busy) return true;
+        Choice cursor = Choice.Wait;
+        Choice? answer = null;
+        int last = canStay ? (int)Choice.Stay : (int)Choice.Stop;
         Gui.Reset();
         Gui.SetMouseInputEnabled(true);
-        while (VideoQueue.Busy && !stop)
+        while (VideoQueue.Busy)
         {
             Platform.MobileHost.BeforeUpdate?.Invoke();   // 試験用
             float dt = AppWindow.GetFrameTime();
             KeyPresses.BeginFrame();
             VideoQueue.Update(dt, playing: false);
-            if (!waiting)
+            if (canStay)
             {
-                int side = (InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPresses.IsPressed(KeyboardKey.Right) ? 1 : 0)
-                    - (InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPresses.IsPressed(KeyboardKey.Left) ? 1 : 0);
-                if (side != 0) { choice = side > 0; MenuSounds.Ka(); }
-                else if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter)) { MenuSounds.Don(); if (choice) stop = true; else waiting = true; }
+                // 戻ってきたときに、オンラインの部屋から切れていないように
+                Online.EosLogin.Tick();
+                SceneManager.Current?.UpdateBehindSettings();
             }
+            bool waiting = answer == Choice.Wait;
+            // 「作り終わってから閉じる」を選んだあとは、残りの2つから選ぶ
+            int first = waiting ? (int)Choice.Stop : 0;
+            if ((int)cursor < first) cursor = canStay ? Choice.Stay : Choice.Stop;
+            int side = (InputManager.IsDrumPressed(DrumPart.RightKa) || KeyPresses.IsPressed(KeyboardKey.Right) ? 1 : 0)
+                - (InputManager.IsDrumPressed(DrumPart.LeftKa) || KeyPresses.IsPressed(KeyboardKey.Left) ? 1 : 0);
+            if (side != 0 && Math.Clamp((int)cursor + side, first, last) is var next && next != (int)cursor) { cursor = (Choice)next; MenuSounds.Ka(); }
+            else if (InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)) { MenuSounds.Don(); answer = cursor; }
+            else if (canStay && KeyPresses.IsPressed(KeyboardKey.Escape)) { MenuSounds.Ka(); answer = Choice.Stay; }
             // もう一度×を押したら、やめて閉じる
-            if (AppWindow.WindowShouldClose()) stop = true;
+            if (AppWindow.WindowShouldClose()) answer = Choice.Stop;
 
             Screen.BeginCanvas();
             Raylib.ClearBackground(Gui.BackgroundColor);
             UiTheme.FillBackground(new Rectangle(0, 0, Screen.Width, Screen.Height));
             Gui.BeginFrame();
-            stop |= Draw(ref waiting, choice);
+            answer = Draw(answer == Choice.Wait, cursor, canStay) ?? answer;
             Screen.EndCanvas();
             AppWindow.BeginDrawing();
             Raylib.ClearBackground(Color.Black);
             Screen.DrawToWindow();
             AppWindow.EndDrawing();
+
+            if (answer == Choice.Stop) { VideoQueue.CancelAll(); return true; }
+            if (answer == Choice.Stay)
+            {
+                Gui.Reset();
+                InputManager.ResetEscape();
+                KeyPresses.BeginFrame();   // 決めたキーを、戻った画面の操作に使わない
+                return false;
+            }
         }
+        return true;
     }
 
-    // true：やめて閉じる
-    private static bool Draw(ref bool waiting, bool choice)
+    // 押されたボタン（無ければ null）
+    private static Choice? Draw(bool waiting, Choice cursor, bool canStay)
     {
         UiTheme.FillPanel(Panel, 22);
         SmoothShapes.Border(Panel, 22, 1.5f, Gui.BorderColor);
@@ -71,10 +95,20 @@ internal static class VideoExitPrompt
         FontManager.Draw(job?.RemainingText ?? "", x, Panel.Y + 186, 22, Gui.SubTextColor);
         FontManager.Draw("やめると、途中まで作った動画は消えます。リプレイは残ります", x, Panel.Y + 226, 20, Gui.MutedTextColor);
 
-        float y = Panel.Y + Panel.Height - 106, half = (width - 14) / 2;
-        if (waiting) return Gui.Button(new(x + width / 4, y, width / 2, 66), "やめて閉じる", 26);
-        Rectangle left = new(x, y, half, 66), right = new(x + half + 14, y, half, 66);
-        if (choice ? Gui.Button(left, "作り終わってから閉じる", 26) : Gui.PrimaryButton(left, "作り終わってから閉じる", 26)) waiting = true;
-        return choice ? Gui.PrimaryButton(right, "やめて閉じる", 26) : Gui.Button(right, "やめて閉じる", 26);
+        const float gap = 14f;
+        float y = Panel.Y + Panel.Height - 106, left = x;
+        Choice? pressed = null;
+        void Button(Choice choice, string text, float w)
+        {
+            Rectangle area = new(left, y, w, 66);
+            left += w + gap;
+            if (choice == cursor ? Gui.PrimaryButton(area, text, 26) : Gui.Button(area, text, 26)) pressed = choice;
+        }
+        int rest = canStay ? 2 : 1;
+        float wide = waiting ? 0f : 380f, each = (width - (waiting ? 0f : wide + gap) - gap * (rest - 1)) / rest;
+        if (!waiting) Button(Choice.Wait, "作り終わってから閉じる", wide);
+        Button(Choice.Stop, "やめて閉じる", each);
+        if (canStay) Button(Choice.Stay, "閉じない", each);
+        return pressed;
     }
 }

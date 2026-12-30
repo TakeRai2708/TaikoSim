@@ -89,6 +89,13 @@ namespace TakeTaikoSimulator.Input
             return action == EscapeAction.Quit;
         }
 
+        /// <summary>Esc の長押しを数え直す（終わるのをやめて、ゲームに戻ったとき）</summary>
+        internal static void ResetEscape()
+        {
+            escape.Update(false, false, false, false, 0);
+            back = false;
+        }
+
         public static bool IsBackPressed() => back;
 
         // マウスの位置(1920×1080の座標)
