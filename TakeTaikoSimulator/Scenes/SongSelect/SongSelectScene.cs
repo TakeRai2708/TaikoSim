@@ -281,7 +281,7 @@ namespace TakeTaikoSimulator.Scenes
         private readonly MenuChara chara = new();   // 左下のどんちゃん（A-Style だけ。MenuChara.cs）
 
         // ===== どんちゃんの声（11/9 の TaikøNauts の録画 2026-11-09 02-23-14.mp4・02-25-14.mp4 などで確かめた） =====
-        //   ・画面に入る → 「曲を選ぼう」系の声（SelectStart）を、何か操作するまでくり返す（3.9秒ごと）
+        //   ・画面が明るくなりきる → 「曲を選ぼう」系の声（SelectStart）を、何か操作するまでくり返す（3.9秒ごと）
         //   ・ジャンルの板にカーソルが乗る → 0.95秒あとに、そのジャンルの声（Genre/板の番号.ogg）。
         //     板の番号は BarType（J-POP=1・アニメ=3・ボーカロイド=4。どうよう・バラエティーは 0 で声なし。本家も鳴らなかった）
         //     「とじる」でジャンルの一覧に戻ったときも鳴る
@@ -293,7 +293,8 @@ namespace TakeTaikoSimulator.Scenes
         private const string DecideSongVoice = "Sound/SongSelect/DecideSong.ogg";
         private const string DecideDifficultyVoice = "Sound/SongSelect/DecideDifficulty.ogg";
         private const double GenreVoiceDelay = 0.95, DecideSongVoiceDelay = 0.5;
-        private bool selectPrompt;   // SelectStart をくり返している途中
+        private bool selectPrompt;   // SelectStart をくり返している途中（鳴らし始めるのを待っている間も）
+        private bool selectPromptWaiting;   // まだ鳴らしていない。暗い間は待つ
 
         // カーソルが動いた：最初の声のくり返しをやめて、ジャンルの板なら少しあとにジャンルの声
         private void OnCursorMoved()
@@ -316,8 +317,8 @@ namespace TakeTaikoSimulator.Scenes
             chara.SetIdle("songselect_loop", c => c.SongSelectLoopTime);
             if (!returningFromDifficulty)
             {
-                MenuVoice.Loop(SelectStartVoice, SelectStartVoicePeriod);   // 5秒おき（11/28 たけらい）
-                selectPrompt = true;
+                // 鳴らすのは画面が明るくなりきってから（Update。12/30 たけらい「暗い画面のときからなってる」）
+                selectPrompt = selectPromptWaiting = true;
             }
             guideClock = 0f;
             diffDecideTime = -1f;
@@ -703,6 +704,11 @@ namespace TakeTaikoSimulator.Scenes
         {
             Sharing?.UpdatePicker(RoomSong?.Match);
             if (SceneManager.IsBlocking) return;
+            if (selectPromptWaiting && SceneManager.FullyShown)
+            {
+                selectPromptWaiting = false;
+                if (selectPrompt) MenuVoice.Loop(SelectStartVoice, SelectStartVoicePeriod);   // 5秒おき（11/28 たけらい）。先に操作していたら言わない
+            }
             chara.Update(dt);
             guideClock += dt;
             markerBounce += dt;
@@ -1238,6 +1244,7 @@ namespace TakeTaikoSimulator.Scenes
                 && HasCourse(lastCourse) && !AppWindow.IsKeyDown(KeyboardKey.LeftShift) && !AppWindow.IsKeyDown(KeyboardKey.RightShift))
             {
                 MenuVoice.StopLoop();
+                selectPrompt = false;
                 StartSelectedCourse(lastCourse, song);
                 return;
             }
