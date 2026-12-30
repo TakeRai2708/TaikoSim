@@ -67,6 +67,8 @@ internal static class VideoQueue
     private static float exitedFor;         // 裏の TakeTaiko が終わってからの秒（最後の行が、少し遅れて届くことがある）
     private static byte[]? previewPixels;   // 届いたばかりの絵（まだ GPU に送っていない）
     private static Texture2D preview;
+    private static VideoJob? previewOf;     // どの動画の絵か（できたあとも、次を作り始めるまで出しておく）
+    internal const string ReplayPrefix = "TakeTaiko_";
     private static float previewWanted;     // ポップアップが見ている間だけ、絵を送ってもらう
 
     public static bool Available => ReplayVideo.Available;
@@ -131,8 +133,8 @@ internal static class VideoQueue
     /// <summary>今作っている所の絵（ポップアップが毎フレーム呼ぶ。呼ばれなくなったら、送ってもらうのをやめる）</summary>
     public static unsafe Texture2D? Preview(VideoJob job)
     {
-        if (job != current) return null;
-        previewWanted = 0.5f;
+        if (job != previewOf) return null;
+        if (job == current) previewWanted = 0.5f;
         if (Interlocked.Exchange(ref previewPixels, null) is { } pixels)
             fixed (byte* data = pixels)
             {
@@ -156,12 +158,12 @@ internal static class VideoQueue
         exitedFor = 0;
         previewPixels = null;
         if (preview.Id != 0) Raylib.UnloadTexture(preview);
-        preview = default;
+        (preview, previewOf) = (default, job);
         try
         {
             // 今の設定（スキン・音量・着せ替え）で作るように、先に保存しておく。リプレイは、途中で消されてもいいように写しを渡す
             ConfigManager.SaveAll();
-            replayFile = Path.Combine(Path.GetTempPath(), $"TakeTaiko_{Guid.NewGuid():N}{ReplayStore.Extension}");
+            replayFile = Path.Combine(Path.GetTempPath(), $"{ReplayPrefix}{Guid.NewGuid():N}{ReplayStore.Extension}");
             using (FileStream file = File.Create(replayFile)) job.Replay.Write(file);
 
             var (genre, color) = SongCounter.GenreInfo(job.Song);
@@ -197,7 +199,7 @@ internal static class VideoQueue
         try
         {
             byte[] pixels = Convert.FromBase64String(line[3..]);
-            if (job == current && pixels.Length == VideoWorker.PreviewWidth * VideoWorker.PreviewHeight * 3) Interlocked.Exchange(ref previewPixels, pixels);
+            if (job == previewOf && pixels.Length == VideoWorker.PreviewWidth * VideoWorker.PreviewHeight * 3) Interlocked.Exchange(ref previewPixels, pixels);
         }
         catch (FormatException) { }
     }
@@ -254,7 +256,6 @@ internal static class VideoQueue
         (Process? old, string replay, string temporary) = (process, replayFile, job?.TemporaryFile ?? "");
         if (old != null) Command("quit");
         (current, process, replayFile) = (null, null, "");
-        previewPixels = null;
         cleaning = Task.WhenAll(cleaning, Task.Run(() =>
         {
             if (old != null)

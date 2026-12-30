@@ -1,7 +1,7 @@
 # 配る形の TakeTaiko.exe で、裏の動画作り（--make-video）を最初から最後まで試す：python worker_test.py <exe> <ffmpeg>
 #   短い曲と、全部良のリプレイを作る → 裏で動かす → 途中で止める・続ける → できた mp4 を調べる
 #   設定・記録・スキンに何も書いていないか、やめたとき・本体が落ちたときに片付くかも見る
-import hashlib, io, math, os, re, struct, subprocess, sys, tempfile, threading, time, wave, zlib
+import hashlib, math, os, re, struct, subprocess, sys, tempfile, threading, time, wave, zlib
 from datetime import datetime, timezone
 from pathlib import Path
 import numpy as np
@@ -62,15 +62,16 @@ def tree():
 
 class Worker:
     def __init__(self):
-        self.lines, self.t0 = [], time.time()
+        self.lines, self.t0, self.stop = [], time.time(), False
         self.p = subprocess.Popen([str(exe), "--make-video", str(replay), str(tja), "0", "0", "1", "1", "アニメ", "FD92DF"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x08000000 if os.name == "nt" else 0)
         self.thread = threading.Thread(target=self.read, daemon=True)
         self.thread.start()
 
     def read(self):
-        for raw in io.TextIOWrapper(self.p.stdout, encoding="utf-8", errors="replace"):
-            line = raw.rstrip("\r\n")
+        for raw in self.p.stdout:
+            if self.stop: return
+            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
             self.lines.append(line)
             if not line.startswith("\x01"): print("    " + line, flush=True)
 
@@ -137,7 +138,11 @@ for how in ("やめる", "本体が落ちる"):
     w = Worker()
     w.wait(lambda: w.seconds() > 0.3, 240)
     if how == "やめる": w.send("quit")
-    else: w.p.stdin.close()
+    else:
+        w.stop = True   # 読むのをやめて、入り口も出口も閉じる
+        w.p.stdin.close()
+        w.thread.join(5)
+        w.p.stdout.close()
     try: w.p.wait(20)
     except subprocess.TimeoutExpired: pass
     check(w.p.poll() is not None and not list(videos.glob("作成中_*")), f"{how}：すぐ終わって、作りかけが残らない")

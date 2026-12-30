@@ -72,6 +72,7 @@ public sealed partial class ReplayListScene
             if (side != 0) { videoStopChoice = side > 0; MenuSounds.Ka(); }
             else if (decide) AnswerStop(videoStopChoice);
         }
+        else if (decide && video.State == VideoJobState.Done) OpenVideo(select: false);   // いちばん左のボタンと同じ
         else if (decide) { MenuSounds.Don(); CloseVideo(); }
         return true;
     }
@@ -147,8 +148,7 @@ public sealed partial class ReplayListScene
         else Gui.DrawCentered(video!.State switch
         {
             VideoJobState.Waiting => "前の動画ができたら、作り始めます",
-            VideoJobState.Done => "動画ができました",
-            VideoJobState.Failed => "",
+            VideoJobState.Done or VideoJobState.Failed => "",
             _ => "準備しています",
         }, VideoPicture, 26, Gui.MutedTextColor);
         SmoothShapes.Border(new(VideoPicture.X - 1, VideoPicture.Y - 1, VideoPicture.Width + 2, VideoPicture.Height + 2), 2, 1.5f, Gui.BorderColor);

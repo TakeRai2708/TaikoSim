@@ -41,7 +41,7 @@ internal static class VideoWorker
     public const string Mode = "--make-video";
     public const char Mark = '\u0001';
     public const int PreviewWidth = 800, PreviewHeight = 450;
-    private const int ReportMs = 100, PreviewMs = 250;
+    private const int ReportMs = 100, PreviewMs = 250, IdlePreviewMs = 3000;   // 見ていない間も、できたときに出す絵をたまに送る
     private const double CharaWaitSeconds = 90;
 
     /// <summary>この TakeTaiko が、動画だけを作る方か</summary>
@@ -55,7 +55,7 @@ internal static class VideoWorker
     {
         Active = true;
         SafeFile.ReadOnly = true;
-        Console.SetOut(TextWriter.Synchronized(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true }));
+        Console.SetOut(new Output());
         CrashLog.Install();
         if (VideoRequest.From(args) is not { } request) { Send("F", "動画の作成を始められませんでした"); return 2; }
         new Thread(Listen) { IsBackground = true, Name = "VideoCommands" }.Start();
@@ -65,6 +65,7 @@ internal static class VideoWorker
         try
         {
             ReplayData replay = ReplayStore.Load(request.ReplayFile);
+            if (Path.GetFileName(request.ReplayFile).StartsWith(VideoQueue.ReplayPrefix)) File.Delete(request.ReplayFile);   // 本体が作った写し。もう要らない
             if (!Open()) { Send("F", "動画を作るための画面を準備できませんでした"); return 3; }
             Genre = (request.Genre, request.GenreColor);
             LocalSession.Reset();
@@ -100,6 +101,24 @@ internal static class VideoWorker
         }
         catch (IOException) { }
         quit = true;   // 本体が終わった
+    }
+
+    // 標準出力。本体が落ちて受け取る相手がいなくなっても、エラーにせず、やめて片付けに入る
+    private sealed class Output : TextWriter
+    {
+        private readonly StreamWriter to = new(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        private readonly Lock gate = new();
+        public override Encoding Encoding => Encoding.UTF8;
+        public override void Write(char value) => Put(value.ToString());
+        public override void Write(string? value) => Put(value ?? "");
+        public override void WriteLine(string? value) => Put(value + "\n");
+        public override void WriteLine() => Put("\n");
+        private void Put(string text)
+        {
+            lock (gate)
+                try { to.Write(text); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { quit = true; }
+        }
     }
 
     private static void Send(params string[] fields) =>
@@ -158,7 +177,7 @@ internal static class VideoWorker
                 Send("S", state.ToString(), Number(video.Progress), Number(video.VideoSeconds), Number(video.ExpectedSeconds),
                     Number(video.RemainingSeconds ?? -1), video.TemporaryFile);
             }
-            if (wantPreview && !stop && preview.ElapsedMilliseconds >= PreviewMs && video.Preview is { } picture)
+            if (!stop && preview.ElapsedMilliseconds >= (wantPreview ? PreviewMs : IdlePreviewMs) && video.Preview is { } picture)
             {
                 preview.Restart();
                 SendPreview(picture, small);
@@ -182,9 +201,12 @@ internal static class VideoWorker
         Raylib.EndTextureMode();
         Image image = Raylib.LoadImageFromTexture(small.Texture);
         Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8);
-        string text = Convert.ToBase64String(new ReadOnlySpan<byte>(image.Data, PreviewWidth * PreviewHeight * 3));
+        var pixels = new ReadOnlySpan<byte>(image.Data, PreviewWidth * PreviewHeight * 3);
+        long light = 0;
+        for (int i = 0; i < pixels.Length; i += 97) light += pixels[i];
+        string? text = light * 97 / pixels.Length < 8 ? null : Convert.ToBase64String(pixels);   // 暗転している間は送らない（最後の絵が真っ黒にならないように）
         Raylib.UnloadImage(image);
-        Send("P", text);
+        if (text != null) Send("P", text);
     }
 
     private static void Close()
