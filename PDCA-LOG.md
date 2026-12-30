@@ -2824,3 +2824,12 @@
 - 確認：本物の画面（設定の全画面・F1 のパネル・着せ替え・演奏→結果）を Linux で動かして、マウスとキーのイベントで24項目。training-check 963件
 - NOT RUN：Windows 実機
 - 次：Tab で項目を選べるようにするか、たけらいに聞く
+
+## PDCA-20261230-10　T-Style のキャラの絵だけ軽くした T-StyleLite を作る道具（`claude/win-skin-lite`、担当 Claude Code）
+
+- 依頼：たけらい「a-styleってr-styleより重いよね？」→「キャラの素材を軽くする方法ない？」→「t-styleを使って変えて。フォルダ名は T-StyleLite」
+- 調べたこと：A-Style の重さの約8割がキャラ10体（約2.2GB。大きい2体は途中までの数）。演奏画面の素材は A-Style 112MB・R-Style 110MB でほぼ同じ
+- 作ったもの：`tools/skin-lite/Make-LiteSkin.ps1`。スキンを丸ごとコピーし、`Image/99.Common/Chara` の PNG だけ pngquant で256色にする。元のスキンは変えない。pngquant.exe（GPL v3）はリポジトリに入れない
+- 確認：見本11枚で 2.27MB → 0.67MB。本体の CharaCache で読み込みと焼き込みをして、大きさ・余白の位置が元と同じ。Windows の CI で、日本語のフォルダ名・途中で止まった後の続き・元が変わらないことを確認
+- NOT RUN：PC の本物の T-Style 全部・ゲーム中の見た目・スマホ
+- 次：たけらいが `work\T-StyleLite\T-StyleLiteを作る.cmd` を動かして、できた大きさと見た目を確かめる
