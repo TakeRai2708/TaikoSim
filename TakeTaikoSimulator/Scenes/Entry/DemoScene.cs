@@ -21,7 +21,9 @@ public sealed class DemoScene : Scene
 {
     public const float IdleSeconds = 60f;
     private const string Folder = "Image/00.Demo/Animes";
-    private const string Banner = "Image/00.Demo/Banner.png";
+    //   Banner_2.png・Banner_3.png … も置いてあれば、順番に入れ替える（12/30 たけらい「順番に回そ！」）
+    private const string BannerFolder = "Image/00.Demo/";
+    private const float BannerSeconds = 8f, BannerFade = 0.5f;
     private const float BannerX = 8f, BannerCenterY = 95f;
     private const float SoundAheadFrames = 90f;   // 音は、鳴らす 1.5秒前から裏で読んでおく
 
@@ -35,6 +37,8 @@ public sealed class DemoScene : Scene
     private float seconds;          // 今のアニメが始まってからの秒
     private float shown;            // 描くコマ。絵の用意が間に合わないときは、前のコマのまま待つ
     private int failures;           // 続けて出せなかった数
+    private readonly List<string> banners = new();
+    private float bannerTime;       // 板が出ていた秒の合計（板の順番に使う）
     private bool leaving;
     private float fade = 1f;        // 戻るときに、音も一緒に小さくする
     private readonly List<Playing> sounds = new();
@@ -87,7 +91,20 @@ public sealed class DemoScene : Scene
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
-    public override void Enter() => StartLoading();
+    public override void Enter()
+    {
+        // 板は小さいので、始まる前（暗い間）に全部読んでおく
+        AddBanner("Banner.png");
+        for (int i = 2; AddBanner($"Banner_{i}.png"); i++) { }
+        StartLoading();
+    }
+
+    private bool AddBanner(string name)
+    {
+        if (SkinManager.GetTexture(BannerFolder + name) == null) return false;
+        banners.Add(BannerFolder + name);
+        return true;
+    }
 
     private void StartLoading()
     {
@@ -155,6 +172,7 @@ public sealed class DemoScene : Scene
             float inside = Math.Min(frame, anime.LastFrame);
             anime.UpdateStreaming(inside, shown);
             if (anime.CanDraw(inside)) shown = inside;
+            if (anime.IsShowing("Header.png", shown)) bannerTime += dt;
             UpdateSounds(frame);
             if (frame <= anime.LastFrame) { if (frame >= anime.LastFrame - 60f) upcoming?.UpdateStreaming(0f, 0f); return; }
         }
@@ -228,7 +246,22 @@ public sealed class DemoScene : Scene
     {
         Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, Color.Black);
         anime?.Draw(shown, new Vector2((Screen.Width - anime.Width) / 2f, (Screen.Height - anime.Height) / 2f), 1f, holdLast: true);
-        if (anime?.IsShowing("Header.png", shown) == true && SkinManager.GetTexture(Banner) is Texture2D banner)
-            Raylib.DrawTextureV(banner, new Vector2(BannerX, BannerCenterY - banner.Height / 2f), Color.White);
+        if (anime?.IsShowing("Header.png", shown) == true) DrawBanners();
+    }
+
+    private void DrawBanners()
+    {
+        if (banners.Count == 0) return;
+        int turn = (int)(bannerTime / BannerSeconds);
+        DrawBanner(turn, 1f);
+        // 最後の0.5秒で、次の板を上から重ねて濃くしていく（どれも同じ形なので、すける所は出ない）
+        float left = BannerSeconds - bannerTime % BannerSeconds;
+        if (banners.Count > 1 && left < BannerFade) DrawBanner(turn + 1, 1f - left / BannerFade);
+    }
+
+    private void DrawBanner(int turn, float alpha)
+    {
+        if (SkinManager.GetTexture(banners[turn % banners.Count]) is Texture2D banner)
+            Raylib.DrawTextureV(banner, new Vector2(BannerX, BannerCenterY - banner.Height / 2f), Raylib.Fade(Color.White, alpha));
     }
 }

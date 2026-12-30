@@ -2873,3 +2873,4 @@
 - お知らせの板（`00.Demo/Banner.png`）：たけらい「これは左上にあるやつ」→ 上の帯（Header.png）が出ている間、左上に出す。細かい位置（8, 19）は推測
 - 気づいたこと：たけらいの設定のスキンの場所は `TaikoNauts-latest/Skins`。R-Style の描き直したデモの絵は `TakeTaiko/Skins/R-Style` にだけ入っていて、ゲームでは元の絵が出ていた → たけらい「いいよぜんぜん」で、10枚を `TaikoNauts-latest/Skins/R-Style` にも写した（元の絵は TakeTaiko/SkinBackup/R-Style にあるものと同じ）。2本目のデモを動かして見た目を確認
 - お知らせの板の背景：たけらい「この背景変えてってこと」「全画面のデモ背景も全然いい感じだから残してね」→ 板の後ろの宇宙を、鳥居・月・桜の絵に描き直して T-Style・T-StyleLite・R-Style に入れた（前の板は TakeTaiko/SkinBackup/T-Style/Image/00.Demo/Banner-宇宙.png）。全画面の背景はそのまま
+- お知らせの板を順番に：たけらい「同じ過ぎてあれじゃない？」「全部いいね。順番に回そ！」→ 昼の桜・藍色の夜と三日月・和柄の3枚を作り、8秒ごとに0.5秒で入れ替える。`00.Demo/Banner.png`・`Banner_2.png`・`Banner_3.png` … を置いた分だけ順番に出す（1枚なら入れ替わらない）。T-Style・T-StyleLite・R-Style に入れた。前の板は SkinBackup/T-Style の `Banner-鳥居.png`
