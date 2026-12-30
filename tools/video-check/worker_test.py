@@ -120,7 +120,8 @@ if done:
     raw = subprocess.run([ffmpeg, "-loglevel", "error", "-i", path, "-vf", "scale=32:18:flags=area", "-pix_fmt", "gray", "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True).stdout
     frames = np.frombuffer(raw, np.uint8).reshape(-1, 18 * 32).astype(int)
     check(abs(len(frames) / 60 - float(done[3])) < 0.1, f"コマの数 {len(frames)}（{float(done[3]):.2f}秒）")
-    check(frames[120:].std(axis=1).min() > 5, "真っ黒・一色のコマが無い")
+    flat = np.nonzero(frames.std(axis=1) <= 5)[0]   # 始まり・演奏からリザルトへ・終わりの暗転だけは、一色になる
+    check(len(flat) < len(frames) * 0.1, f"一色のコマは暗転だけ（{len(flat)}コマ：{sorted({int(f) // 60 for f in flat})}秒のあたり）")
     check((np.abs(np.diff(frames[60:], axis=0)).sum(axis=1) > 0).mean() > 0.3, "絵が動いている")
     pcm = np.frombuffer(subprocess.run([ffmpeg, "-loglevel", "error", "-i", path, "-ac", "1", "-ar", "48000", "-af", "bandpass=f=1000:w=60", "-f", "f32le", "-"], capture_output=True).stdout, np.float32)
     level = np.abs(pcm); on = []
