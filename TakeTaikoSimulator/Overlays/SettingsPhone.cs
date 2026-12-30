@@ -145,6 +145,11 @@ public partial class SettingsOverlay
         int now = (int)UiTheme.Parse(game.UiTheme), theme = PhoneChoice("UIカラー", UiThemeNames, now);
         if (theme != now) { game.UiTheme = ((UiThemeKind)theme).ToString(); UiTheme.Apply(game); }
         game.ShowFps = PhoneToggle("FPS表示", game.ShowFps, "1秒あたりの描画回数を左上に表示します");
+        PhoneNote("リザルトの自動スクリーンショット", "結果の画面を「写真」に保存します。オートと1倍未満の速度のフルコンボは保存しません");
+        game.ResultShotBest = PhoneToggle("　自己ベストを更新したとき", game.ResultShotBest, "　初めて演奏した曲では保存しません");
+        game.ResultShotFullCombo = PhoneToggle("　フルコンボしたとき", game.ResultShotFullCombo);
+        game.ResultShotDonda = PhoneToggle("　ドンダフルコンボしたとき", game.ResultShotDonda);
+        game.ResultShotEvery = PhoneToggle("　すべてのリザルト", game.ResultShotEvery);
     }
 
     private void PhoneSoundPage()
@@ -209,7 +214,7 @@ public partial class SettingsOverlay
         }
         GameConfig game = ConfigManager.Game;
         game.RecordGroup = (RecordGroup)PhoneChoice("王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup, tall: true);
-        PhoneNote("曲を足すとき", OperatingSystem.IsIOS() ? "「ファイル」アプリの TakeTaiko に、曲やスキンの zip かフォルダを置いて、アプリを開き直します" : "パソコンの「スマホに入れる.cmd」で送るか、zip をスマホの Android/media/（TakeTaiko）/Songs に置いて、アプリを開き直します");
+        PhoneNote("曲を足すとき", MobileHost.AddSongs);
     }
 
     private void PhoneSkinPage()
@@ -228,6 +233,13 @@ public partial class SettingsOverlay
         }
         if (PhoneButton("スキンの一覧", "再読み込み", $"{visibleSkinNames.Count}件")) { RefreshSkins(); return; }
         if (SkinManager.SystemSkin || SkinManager.CurrentPath == null) return;
+        List<NoteImages.Choice> notes = NoteImages.Choices(SkinManager.CurrentPath);
+        if (notes.Count > 1)
+        {
+            int now = Math.Max(0, notes.FindIndex(c => c.Key == skin.NoteImage));
+            int picked = PhoneChoice("ノーツの絵", notes.Select(c => c.Name).ToArray(), now, tall: true);
+            if (picked != now && picked >= 0) PickNoteImage(skin, notes[picked]);
+        }
         if (PhoneButton("キャラクターの位置", "おすすめ", "キャラクターの位置と大きさを、おすすめの値に調整します")) RunCharaPositionPreset(apply: true);
         if (PhoneButton("キャラクターの位置を元に戻す", "元に戻す")) RunCharaPositionPreset(apply: false);
     }

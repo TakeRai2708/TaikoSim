@@ -137,6 +137,11 @@ namespace TakeTaikoSimulator
                     toastText = fileMessage;
                     toastTimer = 8f;
                 }
+                if (AudioManager.TakeMessage() is string audioMessage)   // 音の出力先が変わった・見つからない
+                {
+                    toastText = audioMessage;
+                    toastTimer = 6f;
+                }
                 Screen.ApplyIfRequested(); // 設定でウィンドウの大きさなどが変わっていたら反映
                 SceneManager.Update(dt);   // 画面の切り替えの、暗くする・明るくする
                 Scene? previous = SceneManager.Current;
@@ -166,9 +171,12 @@ namespace TakeTaikoSimulator
             NamePlate.Clear();
             SkinManager.Unload();
             FontManager.Unload();
+            PlayHUD.UnloadBestGlow();
             UI.UiTheme.Clear();   // パネル・トーストのグラデーションの絵
             Screen.Unload();
             AppWindow.CloseWindow();
+            Screen.WaitForScreenshots();
+            Charts.ReplayStore.WaitForSave();
             Overlays.ManageOverlay.WaitForWork();   // 管理画面で動かしている途中のファイルがあれば、最後まで
 
             // 終了時に設定を保存
@@ -368,7 +376,7 @@ namespace TakeTaikoSimulator
             if (screenshotResult != null)
             {
                 toastText = screenshotResult;
-                toastTimer = 2f; // 2秒表示
+                toastTimer = 3f; // 3秒表示
                 DebugLog.Event("スクショ", screenshotResult);
             }
 

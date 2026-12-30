@@ -42,7 +42,8 @@ namespace TakeTaikoSimulator.Audio
 
         // 効果音を読み込む。失敗したら null を返して、理由を error に入れる
         //   maxOverlap … 同じ音を同時に重ねて鳴らせる数(ボイスや演奏後の音のように、重ならない長い音は 1〜2 でよい)
-        public static SoundEffect? Load(string path, out string error, int maxOverlap = MaxOverlap)
+        //   trimHead … 頭の無音を飛ばすか(叩いた音だけ。HeadTrim.cs)
+        public static SoundEffect? Load(string path, out string error, int maxOverlap = MaxOverlap, bool trimHead = false)
         {
             maxOverlap = Math.Clamp(maxOverlap, 1, MaxOverlap);
             if (!AudioManager.IsAvailable)
@@ -57,12 +58,14 @@ namespace TakeTaikoSimulator.Audio
             }
 
             int mixer = AudioManager.Mixer;
+            byte[]? trimmed = trimHead ? HeadTrim.Load(path) : null;
 
             // ----- BASS / DirectSound：今まで通りサンプルで -----
             if (mixer == 0 || AudioManager.SharedEffectsUseSamples)
             {
                 // 全部鳴っているときは、一番前から鳴っている音を止めて、新しい音を鳴らす
-                int sample = Bass.SampleLoad(path, 0, 0, maxOverlap, BassFlags.SampleOverrideLongestPlaying);
+                int sample = trimmed != null ? Bass.SampleLoad(trimmed, 0, trimmed.Length, maxOverlap, BassFlags.SampleOverrideLongestPlaying) : 0;
+                if (sample == 0) sample = Bass.SampleLoad(path, 0, 0, maxOverlap, BassFlags.SampleOverrideLongestPlaying);
                 if (sample != 0)
                 {
                     error = "";
@@ -80,7 +83,7 @@ namespace TakeTaikoSimulator.Audio
             byte[] data;
             try
             {
-                data = File.ReadAllBytes(path);
+                data = trimmed ?? File.ReadAllBytes(path);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {

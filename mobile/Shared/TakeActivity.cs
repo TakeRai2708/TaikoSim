@@ -101,6 +101,31 @@ public abstract class TakeActivity : NativeActivity
         catch (Exception ex) { Log.Error(Tag, "ログを保存できない: " + ex); return null; }
     }
 
+    // 絵（PNG のファイル）を「写真」の Pictures/TakeTaiko に入れて、元のファイルを消す。入れられたら true
+    internal static bool SavePicture(string path)
+    {
+        try
+        {
+            if (current?.ContentResolver is not { } files || MediaStore.Images.Media.ExternalContentUri is not { } where) return false;
+            using var about = new ContentValues();
+            about.Put("_display_name", Path.GetFileName(path));
+            about.Put("mime_type", "image/png");
+            if (OperatingSystem.IsAndroidVersionAtLeast(29)) about.Put("relative_path", "Pictures/TakeTaiko");
+            if (files.Insert(where, about) is not { } uri) return false;
+            try
+            {
+                using Stream to = files.OpenOutputStream(uri) ?? throw new IOException("書く所を開けない");
+                using FileStream from = File.OpenRead(path);
+                from.CopyTo(to);
+            }
+            catch { files.Delete(uri, null, null); throw; }   // 途中までの絵を残さない
+            File.Delete(path);
+            Log.Info(Tag, "[Android] 写真に入れた");
+            return true;
+        }
+        catch (Exception ex) { Log.Error(Tag, "写真に入れられない: " + ex); return false; }
+    }
+
     // ログを、ダウンロードに保存・コピー・共有画面を開く。保存できたら true
     internal static bool ShareLog()
     {
@@ -154,14 +179,17 @@ public abstract class TakeActivity : NativeActivity
             + $" 出口 {string.Join("・", (audio.GetDevices(GetDevicesTargets.Outputs) ?? []).Select(d => d.Type.ToString()).Distinct())}" : "";
 
     // 文字入力の窓を出す（日本語も入れられる）。［決定］で入れた文字、やめたら null を渡す（画面のスレッドから呼ばれる）
-    internal static void AskText(Action<string?> done)
+    internal static void AskText(string now, bool lines, Action<string?> done)
     {
         if (current is not TakeActivity me) { done(null); return; }
         me.RunOnUiThread(() =>
         {
             var box = new Android.Widget.EditText(me) { InputType = Android.Text.InputTypes.ClassText };
-            box.SetSingleLine(true);
-            box.ImeOptions = (Android.Views.InputMethods.ImeAction)Android.Views.InputMethods.ImeFlags.NoExtractUi | Android.Views.InputMethods.ImeAction.Done;
+            if (lines) { box.InputType |= Android.Text.InputTypes.TextFlagMultiLine; box.SetMinLines(3); box.SetMaxLines(3); box.Gravity = GravityFlags.Top; }
+            else box.SetSingleLine(true);
+            box.Text = now;                    // 今の字。全部選んでおくので、打てば入れかわるし、カーソルを動かせば直せる
+            if (lines) box.SetSelection(box.Text?.Length ?? 0); else box.SetSelectAllOnFocus(true);   // 長い文は、続きから書く
+            box.ImeOptions = (Android.Views.InputMethods.ImeAction)Android.Views.InputMethods.ImeFlags.NoExtractUi | (lines ? Android.Views.InputMethods.ImeAction.None : Android.Views.InputMethods.ImeAction.Done);
             bool sent = false;
             void Send(string? text) { if (sent) return; sent = true; done(text); }
             AlertDialog? dialog = new AlertDialog.Builder(me)
@@ -170,18 +198,36 @@ public abstract class TakeActivity : NativeActivity
                 .SetNegativeButton("キャンセル", (_, _) => Send(null))!.Create();
             if (dialog == null) { Send(null); return; }
             dialog.DismissEvent += (_, _) => { Send(null); me.HideBars(); };
-            box.EditorAction += (_, e) => { Send(box.Text ?? ""); e.Handled = true; dialog.Dismiss(); };
+            if (!lines) box.EditorAction += (_, e) => { Send(box.Text ?? ""); e.Handled = true; dialog.Dismiss(); };
             dialog.Window?.SetSoftInputMode(SoftInput.StateAlwaysVisible);
             dialog.Show();
+            HideBars(dialog.Window);           // 窓を出している間も、下のバーを出さない
             box.RequestFocus();
         });
     }
 
+    // 上下のバー（時計・ナビゲーションバー）を隠す。はしからなぞったときだけ、少しの間うかんで出て、自分で消える
+    //   12/30 たけらい「android のシステムのナビバーが干渉する」（S25・Android 17）：新しいやり方（WindowInsetsController）でも頼む
     private void HideBars()
     {
-        if (Window == null) return;
+        HideBars(Window);
+        // キーボードが閉じる動きの途中だと、頼んでも出たままになることがあるので、少しあとにもう一度
+        Window?.DecorView.PostDelayed(() => HideBars(Window), 600);
+        // 左右のはしの「戻る」のなぞりを、ゲームの上では使わない（はしのボタンや太鼓をさわったときに、バーが出ないように）
+        if (Window?.DecorView is { Width: > 0 } view)
+            view.SystemGestureExclusionRects = [new Android.Graphics.Rect(0, 0, view.Width, view.Height)];
+    }
+
+    private static void HideBars(Window? window)
+    {
+        if (window == null) return;
+        if (OperatingSystem.IsAndroidVersionAtLeast(30) && window.InsetsController is { } bars)
+        {
+            bars.SystemBarsBehavior = 2;   // BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.Hide(WindowInsets.Type.SystemBars());
+        }
 #pragma warning disable CA1422, CS0618
-        Window.DecorView.SystemUiFlags = SystemUiFlags.ImmersiveSticky | SystemUiFlags.HideNavigation | SystemUiFlags.Fullscreen
+        window.DecorView.SystemUiFlags = SystemUiFlags.ImmersiveSticky | SystemUiFlags.HideNavigation | SystemUiFlags.Fullscreen
             | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation | SystemUiFlags.LayoutStable;
 #pragma warning restore CA1422, CS0618
     }

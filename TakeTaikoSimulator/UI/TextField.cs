@@ -64,7 +64,7 @@ internal static class TextField
             if (paste && Pasted() is string text) field.Insert(text, max);
             MoveKeys(field);
         }
-        if (ime) WindowsIme.RequestTextInput(area, new(inner.X + CaretX(field, size, hidden) - Scroll(field, inner, size, hidden), inner.Y));
+        if (ime) WindowsIme.RequestTextInput(area, new(inner.X + CaretX(field, size, hidden) - Scroll(field, inner, size, hidden), inner.Y), hidden ? null : field);
         return own && !WindowsIme.IsComposing;
     }
 
@@ -78,12 +78,15 @@ internal static class TextField
         if (Hit(KeyboardKey.Delete)) field.Delete();
     }
 
+    /// <summary>字が area の上下のまん中に見える Y（12/30 たけらい「その文字ずれてね？ちょっと上寄り」：行の高さでそろえると、字は約5px 上に見えていた）</summary>
+    public static float CenterY(Rectangle area, float size) => MathF.Round(area.Y + area.Height / 2 - Gui.InkMiddle(size));
+
     /// <summary>1行の欄の中身を描く（箱は呼んだ側で描く）。押した所へカーソルも動かす</summary>
     public static void Draw(TextInputBuffer field, Rectangle area, Rectangle inner, float size, bool focused, bool hidden = false, string hint = "", bool click = true)
     {
         string composition = focused ? WindowsIme.CompositionText : "";
         if (field.Text.Length == 0 && composition.Length == 0 && hint.Length > 0)
-            FontManager.Draw(hint, inner.X + 6, inner.Y, size - 2, Gui.MutedTextColor);
+            FontManager.Draw(hint, inner.X + 6, inner.Y + Gui.InkMiddle(size) - Gui.InkMiddle(size - 2), size - 2, Gui.MutedTextColor);
         float scroll = focused ? Scroll(field, inner, size, hidden) : 0f, x = inner.X - scroll;
         if (click && focused && composition.Length == 0 && Gui.Clicked(area))
             field.MoveToNearest(Screen.GetMousePosition().X - x, text => FontManager.Measure(Shown(text, hidden), size).X);
@@ -95,7 +98,7 @@ internal static class TextField
         if (composition.Length > 0) DrawComposition(composition, x + beforeWidth, inner.Y, size);
         FontManager.Draw(after, x + beforeWidth + compositionWidth, inner.Y, size, Gui.TextColor);
         if (focused && CaretVisible)
-            SmoothShapes.Rectangle(new(x + CaretX(field, size, hidden), inner.Y + 3, 2, size * 1.15f), 0f, Gui.TextColor);
+            SmoothShapes.Rectangle(new(x + CaretX(field, size, hidden), inner.Y + Gui.InkMiddle(size) - size * 0.58f, 2, size * 1.16f), 0f, Gui.TextColor);
         Screen.EndScissorMode();
     }
 
@@ -104,7 +107,7 @@ internal static class TextField
     public static void DrawComposition(string text, float x, float y, float size)
     {
         FontManager.Draw(text, x, y, size, Gui.SakuraColor);
-        SmoothShapes.Rectangle(new(x, y + size * 1.3f, FontManager.Measure(text, size).X, 2), 0f, Gui.SakuraColor);
+        SmoothShapes.Rectangle(new(x, y + size * 1.15f, FontManager.Measure(text, size).X, 2), 0f, Gui.SakuraColor);
     }
 
     /// <summary>数字だけの欄（日本語入力は使わない）。selectAll は、全部選んでいる状態か（打つと入れかわる）。中身が変わったら true</summary>

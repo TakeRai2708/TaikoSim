@@ -322,7 +322,7 @@ namespace TakeTaikoSimulator.Scenes
             //   ほかのキャラ：右 82・下 10（12/20 鬼の面のスクショで測った）
             //   どんちゃん・かつちゃん：右 18・下 14。口は絵の (476,402)＝画面の (665,374)、風船の付け根の真ん中は (683,388)
             //   （12/22 たけらい「風船の時のどんちゃんの座標がおかしい」。前は全員 82 で、風船が顔の左はしに付いていた）
-            if (balloonPlace && SkinManager.CurrentName == "A-Style")
+            if (balloonPlace && SkinManager.StyleName == "A-Style")
             {
                 (float dx, float dy) = donChan ? (18f, 14f) : (82f, 10f);
                 x += dx;

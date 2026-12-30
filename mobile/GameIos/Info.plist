@@ -12,6 +12,8 @@
 	<key>UIStatusBarHidden</key><true/>
 	<!-- iPhone で 120Hz を使うのに要る（iPad は無くてもよい） -->
 	<key>CADisableMinimumFrameDurationOnPhone</key><true/>
+	<!-- 結果の画面を「写真」に入れるとき、はじめの1回だけ出るお知らせ -->
+	<key>NSPhotoLibraryAddUsageDescription</key><string>自己ベストやフルコンボの結果の画面を「写真」に保存します</string>
 	<!-- 「ファイル」アプリからログを取り出せるようにする -->
 	<key>UIFileSharingEnabled</key><true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>

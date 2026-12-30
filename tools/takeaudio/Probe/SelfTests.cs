@@ -30,6 +30,9 @@ internal static class SelfTests
             ("時刻を先に延ばす量に上限をつけ、QPCを100ns単位へ換算", SongClockExtrapolation),
             ("止めた曲は次のブロックから鳴らさず外れ、次の曲を登録できる", SongStopAndReplace),
             ("つないだ外部音源を混ぜ、失敗したら外す。曲の音量はすぐ効き、割り当ては0", BusAndSongGain),
+            ("曲の頭を、決めた出力フレームに置く。過ぎていたら曲を飛ばして合わせる", SongStartFrame),
+            ("短い先読みは演奏中だけ。止まったら1秒だけ元に戻し、何度も切れる機器ではやめる", ShortQueuePolicy),
+            ("再生位置の遅れから音切れを数え、位置の揺れと時計の差は数えない", DropoutDetection),
             ("固定ゲインでミックスのクリッピングを防ぐ", MixHeadroom),
             ("ブロック境界をまたぐ再生・終了・無音", Continuation),
             ("短い音のループと同時発音上限", LoopAndVoiceLimit),
@@ -223,6 +226,108 @@ internal static class SelfTests
             mixer.Close();
             Equal(new SongSubmission(100, 480, 5, SongSubmissionState.EndOfStream), source.ReadSubmission());
         }
+    }
+
+    private static void SongStartFrame()
+    {
+        static float[] Ramp(int frames) => Enumerable.Range(0, frames * 2).Select(i => (i / 2 + 1) / 64f).ToArray();
+        Span<float> output = new float[8];
+
+        // まだ先：無音で待って、ブロックの途中から始まる
+        var mixer = new PcmMixer(Rate);
+        var source = new PcmSongStream(Rate, 16) { StartOutputFrame = 106 };
+        Equal(16, source.WriteFrames(Ramp(16)));
+        True(mixer.TryStartSong(source));
+        mixer.Render(output, 100, default); mixer.CommitRender();
+        Samples([0, 0, 0, 0, 0, 0, 0, 0], output);
+        Equal(new SongSubmission(0, null, 0, SongSubmissionState.Waiting), source.ReadSubmission());
+        mixer.Render(output, 104, default); mixer.CommitRender();
+        Samples([0, 0, 0, 0, 1 / 64f, 1 / 64f, 2 / 64f, 2 / 64f], output);
+        Equal(new SongSubmission(0, 106, 2, SongSubmissionState.Submitting), source.ReadSubmission());
+        mixer.Render(output, 108, default); mixer.CommitRender();
+        Samples([3 / 64f, 3 / 64f, 4 / 64f, 4 / 64f, 5 / 64f, 5 / 64f, 6 / 64f, 6 / 64f], output);
+
+        // もう過ぎている：その分を飛ばす。曲の時計は、決めたフレームから数える
+        mixer = new PcmMixer(Rate);
+        source = new PcmSongStream(Rate, 16) { StartOutputFrame = 95 };
+        Equal(16, source.WriteFrames(Ramp(16)));
+        True(mixer.TryStartSong(source));
+        mixer.Render(output, 100, default); mixer.CommitRender();
+        Samples([6 / 64f, 6 / 64f, 7 / 64f, 7 / 64f, 8 / 64f, 8 / 64f, 9 / 64f, 9 / 64f], output);
+        Equal(new SongSubmission(0, 95, 9, SongSubmissionState.Submitting), source.ReadSubmission());
+
+        // 飛ばせるだけ書けていない：頭から鳴らす（ズレは演奏画面が合わせる）
+        mixer = new PcmMixer(Rate);
+        source = new PcmSongStream(Rate, 16) { StartOutputFrame = 10 };
+        Equal(16, source.WriteFrames(Ramp(16)));
+        True(mixer.TryStartSong(source));
+        mixer.Render(output, 100, default); mixer.CommitRender();
+        Samples([1 / 64f, 1 / 64f, 2 / 64f, 2 / 64f, 3 / 64f, 3 / 64f, 4 / 64f, 4 / 64f], output);
+        Equal(new SongSubmission(0, 100, 4, SongSubmissionState.Submitting), source.ReadSubmission());
+    }
+
+    private static void ShortQueuePolicy()
+    {
+        static uint After(QueuePolicy policy, int wakes)
+        {
+            uint target = 0;
+            for (int i = 0; i < wakes; i++) target = policy.Next(true);
+            return target;
+        }
+        var policy = new QueuePolicy(480, 960, 1056);
+        Equal(960u, policy.Next(false));
+        Equal(480u, policy.Next(true));
+        policy.OnEmpty();                        // 1周期分のときは、空になるのがふつう
+        Equal(480u, policy.Next(true));
+        policy.OnStall();                        // 長く止まった：多めに書いて、少ししたら短く戻る
+        Equal(960u, policy.Next(true));
+        policy.OnEmpty();
+        Equal(960u, After(policy, QueuePolicy.RestWakes - 2));
+        Equal(480u, policy.Next(true));
+        for (int song = 0; song < 3; song++)
+        {
+            policy.Next(false);
+            Equal(480u, policy.Next(true));      // 次の曲でもう一度
+            policy.OnDropout();
+            Equal(480u, After(policy, QueuePolicy.RestWakes));
+            policy.OnDropout();
+            Equal(480u, After(policy, QueuePolicy.RestWakes));
+            policy.OnDropout();
+            Equal(960u, After(policy, QueuePolicy.RestWakes * 3));   // 1曲に3回切れたら、その曲は戻したまま
+        }
+        policy.Next(false);
+        Equal(960u, policy.Next(true));          // 3曲だめなら、もう短くしない
+        policy.Next(false);
+        policy.OnDropout();
+        Equal(1056u, policy.Next(false));        // 2周期分でも切れたら、いっぱいに
+
+        policy = new QueuePolicy(480, 960, 1056);
+        policy.Next(false); policy.OnEmpty();
+        Equal(1056u, policy.Next(false));
+        policy = new QueuePolicy(0, 960, 1056);  // 周期が分からない機器
+        Equal(960u, policy.Next(true));
+    }
+
+    private static void DropoutDetection()
+    {
+        // 10ms ごとに読む。jitter：位置の読みの揺れ(ms)、drift：時計の進み方の違い、stops：止まった所（何回目に何 ms）
+        static int Count(int reads, Func<int, double> jitter, double drift, params (int At, double Ms)[] stops)
+        {
+            var detector = new DropoutDetector(48000, 10);
+            int found = 0;
+            for (int i = 0; i < reads; i++)
+            {
+                double time = i * 10, played = time * (1 + drift) - stops.Where(s => i >= s.At).Sum(s => s.Ms) + jitter(i) + 100;
+                if (detector.Add((ulong)(played * 48), (ulong)(time * 10000))) found++;
+            }
+            return found;
+        }
+        Equal(0, Count(60000, _ => 0, 0));
+        Equal(0, Count(60000, i => i % 2 == 0 ? 0 : -9.9, 0));        // 1周期ずつ揺れる機器
+        Equal(0, Count(60000, _ => 0, 0.0002)); Equal(0, Count(60000, _ => 0, -0.0002));
+        Equal(1, Count(1000, _ => 0, 0, (500, 10)));
+        Equal(1, Count(1000, _ => 0, 0, (500, 16), (501, 0), (503, 12)));   // 1回の停止が、2段に分かれて見えても1回
+        Equal(3, Count(3000, i => i % 3, -0.0002, (500, 10), (900, 20), (2000, 10)));
     }
 
     private static void SongEndAndUnderrun()

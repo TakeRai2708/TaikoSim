@@ -19,8 +19,8 @@ namespace TakeTaikoSimulator.Audio
         private const int AttachTimeoutMs = 500;
 
         private readonly int source;      // 曲ファイルのデコード用ストリーム
-        private readonly int resampler;   // 出力のレートへ変換するミキサー（デコード専用）
-        private readonly int rate;
+        private int resampler;            // 出力のレートへ変換するミキサー（デコード専用）
+        private int rate;
         private readonly double originalFrequency;
         private double playbackRate = 1.0;
         private float gain = 1f;
@@ -32,6 +32,19 @@ namespace TakeTaikoSimulator.Audio
         private Thread? worker;
         private CancellationTokenSource? workerStop;
         private double lastPositionMs;
+        private volatile OutputEngine? attachedTo;   // 今の曲を登録した出口（作り直した後の出口の時計と、混ぜないため）
+        private volatile bool feedFailed;   // 読み込みスレッドが、途中であきらめたか
+        private double? alignSongMs;        // 続きから鳴らすとき：alignTicks の時刻に聞こえていてほしい曲の位置
+        private long alignTicks, lastResumeTicks;
+        private LiveStats before;           // 鳴らし始めたときの記録（終わったときに差をログに出す）
+        private long playedTicks;
+        private int resumes;
+        private bool wantPlaying;           // 鳴らしている途中のはずか（止めたら false）
+        internal static Action? TestFeed;   // 試験用：読み込みスレッドを止めてみる
+        // 続きから鳴らすとき、今の位置よりどれだけ先から読み始めるか(ms)。読み込みと出力の準備にかかる分
+        private const double ResumeLeadMs = 200;
+        private const int ResumeIntervalMs = 300;
+        private const int AlignWaitMs = 300;
         private bool disposed;
 
         public double LengthMs { get; }
@@ -104,6 +117,63 @@ namespace TakeTaikoSimulator.Audio
         public bool TryPlay(double startMs, out string error)
         {
             StopCurrent();
+            alignSongMs = null;
+            resumes = 0;
+            wantPlaying = true;
+            before = TakeAudioOutput.Engine?.ReadLive() ?? default;
+            playedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            return Begin(startMs, out error);
+        }
+
+        // 途中で切れた曲を、songMs（今の譜面の位置）に合わせて鳴らし直す
+        internal bool TryResume(double songMs)
+        {
+            if (!wantPlaying || !TakeAudioOutput.IsRunning) return false;
+            // 読み込みスレッドがまだファイルを待っている間は、BASS をさわらない（画面まで止まってしまう）
+            if (worker is { IsAlive: true }) return false;
+            if (!feedFailed && current?.ReadSubmission().State is not (SongSubmissionState.Underrun or SongSubmissionState.Stopped)) return false;
+            if (lastResumeTicks != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(lastResumeTicks).TotalMilliseconds < ResumeIntervalMs) return false;
+            lastResumeTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            double startMs = Math.Max(0, songMs + ResumeLeadMs * playbackRate);
+            if (startMs >= LengthMs) return false;
+            Retire();
+            alignSongMs = songMs;
+            alignTicks = lastResumeTicks;
+            if (!Begin(startMs, out string error))
+            {
+                Console.WriteLine($"[音] 曲を続きから鳴らせませんでした：{error}");
+                feedFailed = true;
+                return false;
+            }
+            resumes++;
+            Console.WriteLine($"[音] 曲が途中で切れたので、{startMs / 1000.0:0.00} 秒から鳴らし直します");
+            return true;
+        }
+
+        // 出口のサンプルレートが変わっていたら（出力先が変わった）、変換用のミキサーを作り直す
+        private bool MatchRate(out string error)
+        {
+            error = "";
+            int wanted = TakeAudioOutput.SampleRate;
+            if (wanted <= 0 || wanted == rate) return true;
+            int mixer = BassMix.CreateMixerStream(wanted, 2, BassFlags.Decode | BassFlags.Float);
+            if (mixer == 0) { error = Bass.LastError.ToString(); return false; }
+            BassMix.MixerRemoveChannel(source);
+            Bass.StreamFree(resampler);
+            resampler = mixer;
+            rate = wanted;
+            if (BassMix.MixerAddChannel(resampler, source, BassFlags.MixerChanNoRampin)) return true;
+            error = Bass.LastError.ToString();
+            return false;
+        }
+
+        private bool Begin(double startMs, out string error)
+        {
+            feedFailed = false;
+            attachedTo = null;
+            if (!MatchRate(out error)) return false;
+            TakeAudioOutput.ShortQueue = true;
             startMs = Math.Max(0, startMs);
             // 変換用ミキサーは、曲を最後まで読むと「終わった」状態になる。先に位置を0に戻して、また読めるようにする
             //   （ミキサーの位置は出した長さを数えるだけ。曲の位置は、この後のシークで決める）
@@ -146,6 +216,7 @@ namespace TakeTaikoSimulator.Audio
             {
                 while (!cancel.IsCancellationRequested)
                 {
+                    TestFeed?.Invoke();
                     if (pending == 0 && !ended)
                     {
                         int got = ReadChunk(chunk);
@@ -171,10 +242,20 @@ namespace TakeTaikoSimulator.Audio
                     if (!attached && (pending > 0 && !progressed || ended))
                     {
                         if (attachStarted == 0) attachStarted = Environment.TickCount64;
-                        if (TakeAudioOutput.Engine is { } engine && engine.TryStartSong(stream)) attached = true;
+                        if (TakeAudioOutput.Engine is { } engine)
+                        {
+                            long frame = AlignedFrame(engine);
+                            // 出口を作り直した直後は、再生位置がまだ 0 で、譜面と合わせられない。分かるまで少し待つ
+                            if (frame < 0 && alignSongMs != null && Environment.TickCount64 - attachStarted < AlignWaitMs) { Thread.Sleep(2); continue; }
+                            stream.StartOutputFrame = frame;
+                            attachedTo = engine;
+                            attached = stream.SampleRate == TakeAudioOutput.SampleRate && engine.TryStartSong(stream);
+                        }
+                        if (attached) { }
                         else if (Environment.TickCount64 - attachStarted > AttachTimeoutMs)
                         {
                             Console.WriteLine("[音] TakeAudioEngine に曲を登録できませんでした（前の曲が外れない・出力が止まっている）");
+                            feedFailed = true;
                             return;
                         }
                     }
@@ -189,7 +270,18 @@ namespace TakeTaikoSimulator.Audio
             {
                 // 読み込みに失敗しても、ゲームは止めない（曲が途切れて、譜面は自分の時計で続く）
                 Console.WriteLine($"[音] 曲の読み込みが止まりました：{ex.Message}");
+                feedFailed = true;
             }
+        }
+
+        // 続きから鳴らすとき、曲の頭（currentStartMs）を出力の何フレーム目に置けば、譜面と合うか。決めないなら -1
+        private long AlignedFrame(OutputEngine engine)
+        {
+            if (alignSongMs is not { } songMs || engine.Clock is not { } clock || !clock.TryRead(out OutputClockReading reading) || reading.Position == 0) return -1;
+            double sinceClock = ((double)SongClock.NowQpc100ns() - reading.Qpc100ns) / 10000d;
+            double sinceAlign = System.Diagnostics.Stopwatch.GetElapsedTime(alignTicks).TotalMilliseconds;
+            double untilStart = (currentStartMs - songMs) / currentRate - sinceAlign;   // 今から何 ms 後に、曲の頭が聞こえてほしいか
+            return Math.Max(0, (long)Math.Round(reading.PlayedFrames + (sinceClock + untilStart) * reading.SampleRate / 1000d));
         }
 
         private unsafe int ReadChunk(float[] chunk)
@@ -219,7 +311,10 @@ namespace TakeTaikoSimulator.Audio
         public bool TryGetPlayingPositionMs(out double positionMs)
         {
             positionMs = lastPositionMs;
-            if (current is not { } stream || TakeAudioOutput.Engine?.Clock is not { } clock || !clock.TryRead(out OutputClockReading reading))
+            // 出力が止まって時計が古くなったら（先に延ばしてよい長さを過ぎたら）、「再生中」とは言わない。
+            //   機器が抜けてから気づくまでの間、止まった位置に譜面を合わせて、譜面まで引き戻されるのを防ぐ
+            if (current is not { } stream || TakeAudioOutput.Engine is not { Clock: { } clock } engine || (attachedTo is { } owner && owner != engine)
+                || !clock.TryRead(out OutputClockReading reading) || IsStale(reading))
             {
                 LastState = current == null ? SongClockState.Interrupted : SongClockState.NotSubmitted;
                 return false;
@@ -232,6 +327,9 @@ namespace TakeTaikoSimulator.Audio
             lastPositionMs = positionMs;
             return true;
         }
+
+        private static bool IsStale(OutputClockReading reading) =>
+            ((double)SongClock.NowQpc100ns() - reading.Qpc100ns) / 10000d > TakeAudioOutput.MaxExtrapolationMs;
 
         public bool IsPlaying => TryGetPlayingPositionMs(out _);
 
@@ -247,6 +345,29 @@ namespace TakeTaikoSimulator.Audio
         public void Stop() => StopCurrent();
 
         private void StopCurrent()
+        {
+            wantPlaying = false;
+            if (current != null)
+            {
+                WriteSummary();
+                TakeAudioOutput.ShortQueue = false;
+            }
+            Retire();
+        }
+
+        // この曲の間の、音の記録をログに残す（短いやり直しは書かない）
+        private void WriteSummary()
+        {
+            double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(playedTicks).TotalSeconds;
+            if (seconds < 5 || TakeAudioOutput.Engine is not { } engine) return;
+            LiveStats now = engine.ReadLive();
+            if (now.Dropouts < before.Dropouts || now.LateWakes < before.LateWakes) before = default;   // 途中で出口を作り直した
+            Console.WriteLine($"[音] 曲の再生 {seconds:0}秒：音切れ {now.Dropouts - before.Dropouts}回・曲の鳴らし直し {resumes}回・" +
+                $"音のスレッドの遅れ {now.LateWakes - before.LateWakes}回（最大 {now.MaxWakeGapMs:0.#}ms）・" +
+                $"先読み {TakeAudioOutput.QueueMs:0.#}ms（元の長さに戻した {now.ShortQueueFallbacks - before.ShortQueueFallbacks}回）・音割れ {now.ClippedSamples - before.ClippedSamples}");
+        }
+
+        private void Retire()
         {
             current?.RequestStop();
             current = null;

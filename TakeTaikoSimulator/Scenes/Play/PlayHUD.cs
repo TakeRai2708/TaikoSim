@@ -162,6 +162,15 @@ namespace TakeTaikoSimulator.Scenes
         private float bestAge = -1f;
 
         /// <summary>前の自己ベスト（無ければ 0 以下）。これをこえたら札を出す</summary>
+        // リプレイの頭出し：途中の点の数字は出さずに、今の点にする
+        public void SkipTo(long total)
+        {
+            shownScore = total;
+            scoreText = total.ToString(CultureInfo.InvariantCulture);
+            scoreBounceElapsed = ScoreBounceSeconds;
+            scorePopups.Clear();
+        }
+
         public void SetBestScore(long best) { bestScore = best; bestAge = -1f; }
 
         private void DrawBestUpdate()
@@ -215,11 +224,19 @@ namespace TakeTaikoSimulator.Scenes
         //     0.01〜0.10   もやが数字のそばから左右へ伸びながら明るくなる（0.10 がいちばん明るい）
         //     0.15〜0.18   落ち着いた明るさになって、そのまま続く
         //     0.125〜      小さい光が、0.5秒ごとに同じ順番でまたたく（1つは 0.1 秒：大きくなって小さくなる）
+        //     0.2〜         細い光の線が、1秒ごとに数字のそばから左右の外へ飛んでいく（1本 0.15〜0.2 秒）
         //   小さい光の場所と順番は、A-Style の ScoreRecord_StarEffect.aup2 のとおり（録画の場所とも同じだった）
+        //   もやの絵には線も描き込まれていて、止まった線に見えたので、もやはコードで作ったなめらかな絵を使う（12/29 たけらい「自己べなった後もちょっと動いてる」）
         private const string ScoreRecordEffect = Dir + "MiniTaiko/ScoreRecord_Effect.png";
         private const float BestGlowX = 163.5f, BestGlowY = 311f;
         private const float BestSparkStart = 0.125f, BestSparkPeriod = 0.5f, BestSparkSeconds = 0.1f;
-        private static readonly float[] BestHazeLengths = { 1.16f, 0.90f };
+        private const float BestStreakStart = 0.2f, BestStreakPeriod = 1f, BestStreakSpeed = 370f, BestStreakLength = 44f;
+        // 光の線：高さ(まんなかからのずれ)・飛び始める時間(秒)・濃さ・右へ飛ぶか
+        private static readonly (float Y, float Start, float Strength, bool Right)[] BestStreaks =
+        {
+            (-8f, 0.52f, 1f, false), (-1f, 0.50f, 0.9f, false), (14f, 0.54f, 0.8f, false), (5f, 0.02f, 0.55f, false), (-11f, 0.08f, 0.45f, false),
+            (-8f, 0.77f, 0.9f, true), (0f, 0.80f, 1f, true), (13f, 0.78f, 0.9f, true), (12f, 0.28f, 0.8f, true), (5f, 0.30f, 0.6f, true), (-9f, 0.04f, 0.45f, true),
+        };
         private static readonly Color BestGlowColor = new(173, 127, 0, 255);
         // まんなかからのずれと、光り始める時間（60分の1秒）
         private static readonly (float X, float Y, int[] Starts)[] BestSparks =
@@ -244,14 +261,15 @@ namespace TakeTaikoSimulator.Scenes
             Raylib.BeginBlendMode(BlendMode.Additive);
             if (front)
             {
-                DrawBestHaze(art, spread, appear * (0.30f + 0.21f * flash), Color.White);
+                DrawBestHaze(spread, appear * (0.30f + 0.21f * flash), Color.White);
+                DrawBestStreaks(t);
                 DrawBestDigitGlow(art, t, near * (0.42f - 0.20f * appear), Color.White);
                 DrawBestSparks(art, t);
             }
             else
             {
                 // 赤い板の上では、本家は赤より緑のほうが強く足されて、だいだい色に寄る
-                DrawBestHaze(art, spread, appear * (0.25f + 0.29f * flash), new Color(50, 255, 0, 255));
+                DrawBestHaze(spread, appear * (0.25f + 0.29f * flash), new Color(50, 255, 0, 255));
                 // 数字のすきまと左右のはしの強い光（もやと同じ高さの帯の中だけ）
                 DrawBestDigitGlow(art, t, near * (0.78f - 0.40f * appear), new Color(190, 255, 0, 255));
             }
@@ -277,32 +295,74 @@ namespace TakeTaikoSimulator.Scenes
                     float p = (now - start / 60f) / BestSparkSeconds;
                     if (p is <= 0f or >= 1f) continue;
                     float size = 1f - Math.Abs(p * 2f - 1f);
-                    DrawBestSpot(art, BestGlowX + x, BestGlowY + y, 28f * size, 28f * size, 1f, Color.White);
-                    SmoothShapes.Circle(new Vector2(BestGlowX + x, BestGlowY + y), 6f * size, new Color(90, 100, 60, 255));   // まんなかは明るい
+                    DrawBestSpot(art, BestGlowX + x, BestGlowY + y, 21f * size, 21f * size, 0.7f, Color.White);
+                    SmoothShapes.Circle(new Vector2(BestGlowX + x, BestGlowY + y), 3.5f * size, new Color(70, 75, 40, 255));   // まんなかは少し明るい
                 }
         }
 
-        private static void DrawBestHaze(Texture2D? art, float spread, float alpha, Color tint)
+        // もや：録画で測った明るさの形（縦と横）から作った、なめらかな絵を1枚使う
+        private const int BestHazeWidth = 456, BestHazeHeight = 44;
+        private static Texture2D bestHaze;
+
+        // 左右：まんなかから 105px までは同じ明るさで、外へなめらかに薄くなる（右は、暗い板のはしから先は弱く）。上下：まんなかがいちばん明るい山の形
+        private static float BestHazeShape(float x, float y)
+        {
+            float side = Math.Clamp((MathF.Abs(x) - 105f) / 120f, 0f, 1f), edge = Math.Clamp((MathF.Abs(y) - 2f) / 18f, 0f, 1f);
+            return (1f - 0.65f * Math.Clamp((x - 138f) / 8f, 0f, 1f)) * (1f - side * side * (3f - 2f * side)) * (1f - edge * edge * (3f - 2f * edge));
+        }
+
+        private static unsafe Texture2D BestHaze()
+        {
+            if (bestHaze.Id != 0) return bestHaze;
+            Image image = Raylib.GenImageColor(BestHazeWidth, BestHazeHeight, Color.Blank);
+            Color* pixels = (Color*)image.Data;
+            for (int y = 0; y < BestHazeHeight; y++)
+                for (int x = 0; x < BestHazeWidth; x++)
+                    pixels[y * BestHazeWidth + x] = new Color(BestGlowColor.R, BestGlowColor.G, (byte)0,
+                        (byte)MathF.Round(217f * BestHazeShape(x + 0.5f - BestHazeWidth / 2f, y + 0.5f - BestHazeHeight / 2f)));
+            bestHaze = Raylib.LoadTextureFromImage(image);
+            Raylib.UnloadImage(image);
+            Raylib.SetTextureFilter(bestHaze, TextureFilter.Bilinear);
+            return bestHaze;
+        }
+
+        // 終わるときに1回呼ぶ
+        public static void UnloadBestGlow()
+        {
+            if (bestHaze.Id != 0) Raylib.UnloadTexture(bestHaze);
+            bestHaze = default;
+        }
+
+        private static void DrawBestHaze(float spread, float alpha, Color tint)
         {
             if (alpha <= 0f) return;
-            if (art is Texture2D texture)
+            float width = BestHazeWidth * spread;
+            Raylib.DrawTexturePro(BestHaze(), new Rectangle(0, 0, BestHazeWidth, BestHazeHeight),
+                new Rectangle(BestGlowX - width / 2f, BestGlowY + 2.5f - BestHazeHeight / 2f, width, BestHazeHeight), Vector2.Zero, 0f, Raylib.ColorAlpha(tint, alpha));
+        }
+
+        // もやの中を、外へ飛んでいく細い光の線（両はしは、すっと消える）
+        private static void DrawBestStreaks(float t)
+        {
+            if (t < BestStreakStart) return;
+            float now = (t - BestStreakStart) % BestStreakPeriod;
+            foreach ((float y, float start, float strength, bool right) in BestStreaks)
             {
-                // 上のもやの部分だけ（まんなかは絵の x 220・y 36）。長さを変えて2枚重ねて、左右をゆるやかに薄くする
-                float height = Math.Min(76, texture.Height);
-                foreach (float length in BestHazeLengths)
-                {
-                    float k = spread * length;
-                    Raylib.DrawTexturePro(texture, new Rectangle(0, 0, texture.Width, height),
-                        new Rectangle(BestGlowX - 220f * k, BestGlowY - 36f, texture.Width * k, height), Vector2.Zero, 0f, Raylib.ColorAlpha(tint, alpha * 0.5f));
-                }
-                return;
-            }
-            // 絵が無いスキン：だ円を重ねて、ふちをぼかす
-            Color color = BestTint(tint);
-            for (int i = 0; i < 16; i++)
-            {
-                float w = (344f - i * 13f) * spread, h = 42f - i * 1.2f;
-                SmoothShapes.Rounded(new Rectangle(BestGlowX - w / 2f, BestGlowY - h / 2f, w, h), 1f, 12, Raylib.ColorAlpha(color, alpha * 0.07f));
+                float age = now - start;
+                if (age < 0f) age += BestStreakPeriod;
+                if (t - BestStreakStart < age) continue;   // まだ1周目で、始まっていない
+                float head = 88f + age * BestStreakSpeed;   // まんなかから、線の先までの長さ（数字の下から出てくる）
+                float tail = Math.Max(88f, head - BestStreakLength);
+                if (tail > 165f) continue;
+                // 外へ行くほど薄くする（右は板のはし、左は画面のはしの手前で消える）
+                float alpha = strength * 0.30f * Math.Clamp((165f - tail) / 50f, 0f, 1f);
+                head = Math.Min(head, 165f);
+                if (head - tail < 2f) continue;
+                Color bright = new(255, 225, 120, (int)(alpha * 255f)), clear = new(255, 225, 120, 0);
+                float middle = (head - tail) / 2f;
+                float x = right ? BestGlowX + tail : BestGlowX - head;
+                Raylib.DrawRectangleGradientEx(new Rectangle(x, BestGlowY + y, middle, 1.5f), clear, clear, bright, bright);
+                Raylib.DrawRectangleGradientEx(new Rectangle(x + middle, BestGlowY + y, middle, 1.5f), bright, bright, clear, clear);
             }
         }
 
@@ -367,6 +427,11 @@ namespace TakeTaikoSimulator.Scenes
         private const string DanScoreBackground = "Image/08.DanGame/MiniTaiko/Background.png";
         private const string DanCourseSymbol = "Image/08.DanGame/MiniTaiko/CourseSymbol.png";
         private const string DanStopper = "Image/08.DanGame/Gauge/Condition_Stopper.png";
+        // 段位専用のゲージ（A-Style）。段差が無く、上から 1P・2P・目盛り（84px ずつ）。黄色い所は別の絵で、合格ボーダーより右にだけ重ねる
+        //   12/30 たけらい「100%の時の魂ゲージ黄色のところないはずなのにある」：前は、ふつうの演奏のゲージ（段差・黄色つき）を使っていた
+        private const string DanBase = "Image/08.DanGame/Gauge/Gauge_Base.png";
+        private const string DanBaseClear = "Image/08.DanGame/Gauge/Gauge_Base_Clear.png";
+        private const string DanRainbow = "Image/08.DanGame/Gauge/Rainbow.png";
 
         public void DrawPanel(Course course, bool dan = false)
         {
@@ -386,7 +451,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // つけているオプションのバッジ(何もつけていなければ何も描かない)
             //   11/12 たけらいのスクショ：3個ずつ2段（難易度の印の右。段の間は約42px）
-            OptionBadges.DrawGrid(Configs.ConfigManager.Game, OptionBadgeX, OptionBadgeY, OptionBadgeScale, 3, gap: 2f);
+            OptionBadges.DrawGrid(OptionBadges.Cfg, OptionBadgeX, OptionBadgeY, OptionBadgeScale, 3, gap: 2f);
         }
 
         // オンライン：ほかの人のパネル（点数と難易度の印だけ）。いつもの場所から縦にずらして描く
@@ -552,8 +617,9 @@ namespace TakeTaikoSimulator.Scenes
             }
         }
 
-        /// <summary>ノルマの境目（段差）の x。段位の「99%以上」の矢印と目印をここに合わせる</summary>
-        public static float NormaBorderX(int norma) => GaugeX + 12 + (norma / 2 - 1) * CellWidth;
+        /// <summary>段位の合格ボーダーの x。「99%以上」の矢印と目印をここに合わせる
+        ///   12/30 本家のスクショ（九段・100%以上）で、目印と矢印のまん中は x1773.5（前は 7.5px 左だった）</summary>
+        public static float NormaBorderX(int norma) => GaugeX + 12 + (norma / 2 - 1) * CellWidth + 7.5f;
 
         // result：リザルトの小さいゲージ。満タンでないときは「魂」を灰色（Soul_Text.png の1段目）にする
         //   11/13 たけらい「リザルトの魂ゲージ」：TaikøNauts の録画（2026-11-11 23-46-22.mp4 90秒）で、
@@ -591,13 +657,25 @@ namespace TakeTaikoSimulator.Scenes
             float templateStep = 12 + templateBorder * CellWidth;
             float stepX = 12 + borderCell * CellWidth;
 
+            Texture2D? flat = dan && !below ? SkinManager.GetTexture(DanBase) : null;   // 段位専用のゲージ
+            if (flat is Texture2D danFrame)
+            {
+                DrawPart(danFrame, new Rectangle(0, 0, danFrame.Width, 84), GaugeX, GaugeY);
+                float clearX = 12 + (borderCell + 1) * CellWidth;
+                if (clearX < 1057 && SkinManager.GetTexture(DanBaseClear) is Texture2D danClear)
+                    DrawPart(danClear, new Rectangle(clearX - 13, 0, 1057 - clearX, danClear.Height), GaugeX + clearX, GaugeY + 45);
+            }
+            else
+            {
             // ★11以上の追加ノルマにも合わせて、背景の段差を移す。
             DrawPart(frame, new Rectangle(0, (row + side) * 84, templateStep, 84), GaugeX, GaugeY, stepX, 84);
             DrawPart(frame, new Rectangle(templateStep, (row + side) * 84, 1062 - templateStep, 84),
                 GaugeX + stepX, GaugeY, 1062 - stepX, 84);
             DrawPart(frame, new Rectangle(1062, (row + side) * 84, 133, 84), GaugeX + 1062, GaugeY);
+            }
 
-            bool rainbow = allowRainbow && isMax && SkinManager.GetTexture(Rainbow) is Texture2D;
+            string rainbowFile = flat != null ? DanRainbow : Rainbow;
+            bool rainbow = allowRainbow && isMax && SkinManager.GetTexture(rainbowFile) is Texture2D;
             int filled = showValue ? Math.Clamp((int)(stats.Gauge / 2), 0, Cells) : 0;
 
             // 増えたマスを覚える（オレンジに光らせる）。減ったときは数だけ合わせる
@@ -606,17 +684,18 @@ namespace TakeTaikoSimulator.Scenes
             // クリアした瞬間から 0.5秒ごとに点滅を数える
             if (isClear && !wasClear) gaugeFlashElapsed = 0f;
             wasClear = isClear;
-            if (rainbow && SkinManager.GetTexture(Rainbow) is Texture2D rainbowTexture)
+            if (rainbow && SkinManager.GetTexture(rainbowFile) is Texture2D rainbowTexture)
             {
                 // 24枚は80/70/60%の3組×8コマ。組をまたぐと段差まで移動してしまう。
                 // TaikøNauts は色がなめらかに流れていたので、今のコマに次のコマを少しずつ重ねてつなぐ
-                float height = rainbowTexture.Height / 24f;
+                float height = rainbowTexture.Height / (flat != null ? 8f : 24f);   // 段位は8枚だけ
                 float framePosition = elapsed / RainbowFrameSeconds;
                 int current = (int)framePosition % 8;
                 int next = (current + 1) % 8;
                 float blend = framePosition - MathF.Floor(framePosition); // 次のコマの濃さ 0〜1
-                DrawRainbowFrame(rainbowTexture, row * 8 + current, height, Color.White);
-                DrawRainbowFrame(rainbowTexture, row * 8 + next, height, Raylib.ColorAlpha(Color.White, blend));
+                int group = flat != null ? 0 : row * 8;
+                DrawRainbowFrame(rainbowTexture, group + current, height, Color.White);
+                DrawRainbowFrame(rainbowTexture, group + next, height, Raylib.ColorAlpha(Color.White, blend));
 
                 void DrawRainbowFrame(Texture2D texture, int frameIndex, float frameHeight, Color tint)
                 {
@@ -628,7 +707,7 @@ namespace TakeTaikoSimulator.Scenes
                     float sourceY = frameIndex * frameHeight + inset;
                     rainbowY += inset;
                     frameHeight -= inset * 2;
-                    if (stats.Norma == templateNorma)
+                    if (flat != null || stats.Norma == templateNorma)
                         DrawPart(texture, new Rectangle(0, sourceY, texture.Width, frameHeight),
                             GaugeX + 6, rainbowY, tint: tint);
                     else
@@ -655,6 +734,19 @@ namespace TakeTaikoSimulator.Scenes
                 {
                     Rectangle source;
                     float y;
+                    if (flat != null)
+                    {
+                        bool passed = i > borderCell;   // 合格ボーダーより右のマスは黄色
+                        DrawLightCell(light, new Rectangle(passed ? 42 : 0, 33, 21, 33), GaugeX + 12 + i * CellWidth, GaugeY + 45, Color.White);
+                        if (passed) continue;
+                        if (flash > 0f)
+                            DrawLightCell(light, new Rectangle(42, 33, 21, 33), GaugeX + 12 + i * CellWidth, GaugeY + 45, Raylib.ColorAlpha(Color.White, flash));
+                        float fresh = NewCellGlow(cellAge[i]);
+                        if (fresh > 0f && mask is Texture2D danShape)
+                            DrawPart(danShape, new Rectangle(0, 0, danShape.Width, danShape.Height), GaugeX + 12 + i * CellWidth, GaugeY + 45,
+                                CellWidth, 33f, Raylib.ColorAlpha(NewCellColor, fresh * NewCellPeakAlpha));
+                        continue;
+                    }
                     if (i < borderCell) { source = new Rectangle(below ? 21 : 0, 33, 21, 33); y = GaugeY + 45; }
                     else
                     {
@@ -678,7 +770,9 @@ namespace TakeTaikoSimulator.Scenes
             Color markTint = Raylib.ColorAlpha(Color.White, GaugeMarkAlpha);
             Texture2D marks = PrepareCrispMarks(frame) ?? frame;
             float markTop = marks.Id == frame.Id ? MarkRowTop : 0f;
-            if (stats.Norma == templateNorma)
+            if (flat is Texture2D danMarks)
+                DrawPart(danMarks, new Rectangle(0, 168, danMarks.Width, 84), GaugeX, GaugeY, tint: markTint);
+            else if (stats.Norma == templateNorma)
                 DrawPart(marks, new Rectangle(0, markTop + row * 84, frame.Width, 84), GaugeX, GaugeY, tint: markTint);
             else
             {
@@ -726,7 +820,7 @@ namespace TakeTaikoSimulator.Scenes
             if (SkinManager.GetTexture(SoulText) is Texture2D text)
             {
                 float height = text.Height / 3f, soulY = below ? BelowFlip - 204 - 84 : 204;
-                int soulRow = result && !isMax ? 0 : 1;   // 0 = 灰色、1 = 白
+                int soulRow = result && !isMax || flat != null && !isClear ? 0 : 1;   // 0 = 灰色、1 = 白。段位は合格ボーダーに届くまで灰色
                 DrawPart(text, new Rectangle(0, soulRow * height, text.Width, height), 1792, soulY);
                 // 満タンで常時発光させず、飛んだ音符が到着したときだけ光を重ねる。
                 if (soulFlashAge < 0.16f)

@@ -15,6 +15,7 @@ internal sealed class OnlineScene : Scene
     private bool away;
     // みんなで演奏の通信（戻ってきたら止める）
     private RoomMatch? active;
+    private bool danIntroShown;   // 段位選択の入りの演出（扉 → 道場）は、最初に入ったときだけ（ひとりの段位で、戻ってきたとき出さないのと同じ）
 
     // BGM は流さない（12/22 たけらい「オンラインはbgm無くてもいいかも」）
     public override string? MenuBgmFile => null;
@@ -74,7 +75,11 @@ internal sealed class OnlineScene : Scene
         else if (panel.Member)
         {
             away = true;
-            if (panel.Style.IsDan) SceneManager.ToDanSelectFromMode(new DanSelectScene { Sharing = this });
+            if (panel.Style.IsDan)
+            {
+                SceneManager.ToDanSelectFromMode(new DanSelectScene(intro: !danIntroShown) { Sharing = this });
+                danIntroShown = true;
+            }
             else SceneManager.ToSongSelectFromMode(new SongSelectScene(fromMode: true) { Sharing = this });
         }
         else SceneManager.Simple(new ModeSelectScene());

@@ -64,6 +64,9 @@ namespace TakeTaikoSimulator.Scenes
         //   曲の読み込み画面の、幕が開き始めるまでも同じ
         public static bool IsBlocking => phase is Phase.FadeOut or Phase.Hold || IntroPlaying || SongLoading.IsBlocking || DanLoading.IsBlocking;
 
+        /// <summary>画面が完全に見えているか（暗くする・真っ黒・明るくする・読み込み画面のどれでもない）</summary>
+        public static bool FullyShown => phase == Phase.None && next == null && !IsBlocking;
+
         // 11/22 たけらい「完全に画面が表示してから操作、音出し」：起動画面 → 最初の画面のフェードインが終わるまでは、操作も音も止める
         private static bool bootIntro;
         public static bool IntroPlaying => bootIntro && (phase != Phase.None || LoadingScene.LiftActive);

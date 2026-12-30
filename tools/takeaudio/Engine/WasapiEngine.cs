@@ -18,6 +18,8 @@ public readonly record struct SharedEnginePeriod(int SampleRate, uint Frames)
         ulong frames = (2UL * Frames * (uint)renderRate + (uint)SampleRate - 1) / (uint)SampleRate;
         return (uint)Math.Min(capacity, frames);
     }
+
+    internal uint PeriodInFrames(int renderRate) => (uint)((Frames * (ulong)(uint)renderRate + (uint)SampleRate - 1) / (uint)SampleRate);
 }
 
 public sealed record OutputInfo(
@@ -42,6 +44,34 @@ public readonly record struct RenderStats(
 
 public sealed class WasapiEngine : OutputEngine
 {
+    private const int WakeTimeoutMs = 200;
+
+    /// <summary>
+    /// 今の Windows の既定の出力先の ID。取れなければ null（出力先が1つも無いなど）。
+    /// 呼ぶスレッドで COM を準備して片付けるので、画面のスレッドからは呼ばない。
+    /// </summary>
+    [SupportedOSPlatform("windows10.0")]
+    public static unsafe string? ReadDefaultEndpointId()
+    {
+        if (CoInitializeEx(0, 0) < 0) return null;
+        nint enumerator = 0, device = 0;
+        try
+        {
+            OpenDefaultRenderEndpoint(&enumerator, &device);
+            return GetEndpointId(device);
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+        finally
+        {
+            Release(device);
+            Release(enumerator);
+            CoUninitialize();
+        }
+    }
+
     // 専用スレッドで1回だけ呼ぶ。COMの生成、使用、解放をすべてここで行う。
     public void Run(CancellationToken cancellationToken, bool lowLatency = true, bool trimQueue = false, float outputGain = 1f)
     {
@@ -131,6 +161,9 @@ public sealed class WasapiEngine : OutputEngine
             double periodMs = activePeriod?.Milliseconds ?? estimatedPeriodMs;
             uint queueTarget = trimQueue && activePeriod is { } period
                 ? period.TwoPeriodsInFrames(format.Rate, capacity) : capacity;
+            // 演奏中に使う短い先読み（1周期分）。周期が分からない機器では使わない
+            uint shortTarget = trimQueue && activePeriod is { } shortPeriod ? shortPeriod.PeriodInFrames(format.Rate) : 0;
+            Volatile.Write(ref liveQueueFrames, (int)queueTarget);
 
             Volatile.Write(ref outputClock, playedClock);
             Volatile.Write(ref mixer, pcm);
@@ -144,7 +177,8 @@ public sealed class WasapiEngine : OutputEngine
                 QueueTargetFrames = (int)queueTarget,
             });
 
-            RenderLoop(events, client, renderer, clock, capacity, queueTarget, periodMs, format, pcm, scratch, playedClock);
+            RenderLoop(events, client, renderer, clock, capacity, new QueuePolicy(shortTarget, queueTarget, capacity),
+                new DropoutDetector(clockFrequency, periodMs), periodMs, format, pcm, scratch, playedClock);
         }
         finally
         {
@@ -215,7 +249,7 @@ public sealed class WasapiEngine : OutputEngine
     }
 
     private unsafe void RenderLoop(WaitHandle[] events, nint client, nint renderer, nint clock,
-        uint capacity, uint queueTarget, double periodMs, EndpointFormat format, PcmMixer pcm, float[] scratch,
+        uint capacity, QueuePolicy policy, DropoutDetector detector, double periodMs, EndpointFormat format, PcmMixer pcm, float[] scratch,
         OutputClock playedClock)
     {
         AudioClient* audio = Table<AudioClient>(client);
@@ -224,23 +258,36 @@ public sealed class WasapiEngine : OutputEngine
         long submitted = capacity, writes = 0, empty = 0, late = 0, clockSamples = 0, clippedSamples = 0;
         long lastWake = 0;
         double maxGap = 0;
+        int waited = 0;
         ClockSample firstClock = default, lastClock = default;
         long allocationStart = GC.GetAllocatedBytesForCurrentThread();
         while (true)
         {
-            int wake = WaitHandle.WaitAny(events, 2000);
+            int wake = WaitHandle.WaitAny(events, WakeTimeoutMs);
             if (wake == 0)
                 break;
             if (wake == WaitHandle.WaitTimeout)
-                throw new TimeoutException("WASAPI の出力イベントが2秒間届きませんでした。");
+            {
+                // 機器が抜けると、イベントが来なくなることがある。機器がまだ使えるかを聞いて、だめならここで例外になる
+                uint ignored;
+                Check(audio->GetCurrentPadding(client, &ignored), "GetCurrentPadding（イベント待ち）");
+                waited += WakeTimeoutMs;
+                if (waited >= 2000)
+                    throw new TimeoutException("WASAPI の出力イベントが2秒間届きませんでした。");
+                continue;
+            }
+            waited = 0;
 
             long now = Stopwatch.GetTimestamp();
+            double gap = 0;
             if (lastWake != 0)
             {
-                double gap = (now - lastWake) * 1000d / Stopwatch.Frequency;
+                gap = (now - lastWake) * 1000d / Stopwatch.Frequency;
                 maxGap = Math.Max(maxGap, gap);
                 if (gap > periodMs * 2)
                     late++;
+                Volatile.Write(ref liveLate, late);
+                Volatile.Write(ref liveMaxGapMs, maxGap);
             }
             lastWake = now;
 
@@ -251,9 +298,17 @@ public sealed class WasapiEngine : OutputEngine
             if (padding == 0)
             {
                 empty++;
-                // 2周期分の余裕で足りなければ、この試行の残りは通常の容量に戻す。
-                queueTarget = capacity;
+                // 2周期分の余裕で足りなければ、この試行の残りは通常の容量に戻す（1周期分のときは、空になるのがふつう）。
+                if (gap <= periodMs * 1.7) policy.OnEmpty();
             }
+            uint queueTarget = policy.Next(ShortQueue);
+            if (padding == 0 && gap > periodMs * 1.7)
+            {
+                policy.OnStall();
+                queueTarget = policy.Next(ShortQueue);
+                Volatile.Write(ref liveFallbacks, policy.Fallbacks);
+            }
+            Volatile.Write(ref liveQueueFrames, (int)queueTarget);
             if (padding >= queueTarget)
                 continue;
             uint frames = queueTarget - padding;
@@ -269,6 +324,12 @@ public sealed class WasapiEngine : OutputEngine
                 if (clockSamples++ == 0)
                     firstClock = sample;
                 lastClock = sample;
+                if (detector.Add(position, qpc))
+                {
+                    Interlocked.Increment(ref liveDropouts);
+                    policy.OnDropout();
+                    Volatile.Write(ref liveFallbacks, policy.Fallbacks);
+                }
             }
 
             Span<float> stereo = scratch.AsSpan(0, checked((int)frames * 2));
@@ -289,11 +350,12 @@ public sealed class WasapiEngine : OutputEngine
             }
             pcm.CommitRender();
             clippedSamples += clipped;
+            Volatile.Write(ref liveClipped, clippedSamples);
             submitted += frames;
             writes++;
         }
 
         Stats = new RenderStats(writes, empty, late, maxGap, clockSamples, firstClock, lastClock,
-            GC.GetAllocatedBytesForCurrentThread() - allocationStart, queueTarget, clippedSamples);
+            GC.GetAllocatedBytesForCurrentThread() - allocationStart, (uint)Volatile.Read(ref liveQueueFrames), clippedSamples);
     }
 }

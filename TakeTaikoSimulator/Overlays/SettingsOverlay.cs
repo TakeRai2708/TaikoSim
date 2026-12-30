@@ -202,6 +202,7 @@ namespace TakeTaikoSimulator.Overlays
             scrollDragging = false;
             unsavedOpen = false;
             savedSkin = ConfigManager.Copy(ConfigManager.Skin);
+            NoteImages.Refresh();   // 開くたびに、置いてある種類を見直す
             // F1 でも控える：「適用しないで閉じる」で音の出力を戻す・［適用］で使えなかったら聞くのに使う
             //   （12/25：前は全画面のときだけで、F1 では戻らず、次の起動でその方式に変わっていた）
             savedSound = ConfigManager.Copy(ConfigManager.Sound);
@@ -322,6 +323,7 @@ namespace TakeTaikoSimulator.Overlays
                 || beforeGame.WindowSystem != draftGame.WindowSystem && draftGame.WindowSystem != AppWindow.Active;
             if ((beforeSkin.SkinsFolder != draftSkin.SkinsFolder || beforeSkin.SkinName != draftSkin.SkinName) && !InPlay)
                 SkinManager.Reload();
+            else if (beforeSkin.NoteImage != draftSkin.NoteImage && !InPlay) SkinManager.ReloadNotes();
 
             bool outputChanged = beforeSound.OutputType != draftSound.OutputType
                 || beforeSound.BassBufferMs != draftSound.BassBufferMs
@@ -731,7 +733,7 @@ namespace TakeTaikoSimulator.Overlays
         {
             KeyboardKey key = quit ? f.QuitKey : f.RetryKey;
             float y = ToScreenY(cursorY);
-            Gui.Label(quit ? "終了キー" : "リトライキー", LabelX, y + 4, 26);
+            Gui.TextAt(quit ? "終了キー" : "リトライキー", LabelX, y + 20, 26, Gui.TextColor);
             Rectangle box = new(ControlX, y + 3, RightEdge - ControlX - 100, 36);
             if (waitingFastQuit == quit) DrawWaitingBox(box, "キーを押してください");
             else if (Gui.Button(box, $"[ {key} ]")) waitingFastQuit = quit;
@@ -795,9 +797,25 @@ namespace TakeTaikoSimulator.Overlays
                 game.DopagakiMode = fast;
                 if (fast) DrawFastOptions(game);
             }
+            if (!Platform.MobileHost.Active)
+            {
+                SubHeader("デモ画面");
+                game.DemoScreen = CheckboxRow("デモ画面を表示する", game.DemoScreen);
+                NoteRow(DemoScene.HasMaterial ? $"エントリー画面で{DemoScene.IdleSeconds:0}秒間操作しないと再生します。何か押すとエントリー画面に戻ります。"
+                    : "現在のスキンには、デモ画面の素材がありません。");
+            }
             SubHeader("記録表示");
             game.RecordGroup = (RecordGroup)DropdownRow("recordGroup", "王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup);
             NoteRow("獲得数を集計する難易度です。曲ごとの記録は、難易度別に保存されます。");
+            if (!Platform.MobileHost.Active)
+            {
+                SubHeader("リザルトの自動スクリーンショット");
+                game.ResultShotBest = CheckboxRow("自己ベストを更新したとき", game.ResultShotBest);
+                game.ResultShotFullCombo = CheckboxRow("フルコンボしたとき", game.ResultShotFullCombo);
+                game.ResultShotDonda = CheckboxRow("ドンダフルコンボしたとき", game.ResultShotDonda);
+                game.ResultShotEvery = CheckboxRow("すべてのリザルト", game.ResultShotEvery);
+                NoteRow("結果の画面を、自動で「スクリーンショット」フォルダに保存します。「自己ベスト」は、初めて演奏した曲では保存しません。フルコンボは、オートと1倍未満の速度では保存しません。");
+            }
 
             // ----- Discord(「プレイ中」の表示。スマホの Discord には出せないので、スマホでは出さない) -----
             if (!Platform.MobileHost.Active)
@@ -1491,7 +1509,7 @@ namespace TakeTaikoSimulator.Overlays
             }
 
             // ----- スキンフォルダ -----
-            Gui.Label("スキンフォルダ", LabelX, ToScreenY(cursorY) + 4, 26);
+            Gui.TextAt("スキンフォルダ", LabelX, ToScreenY(cursorY) + 20, 26, Gui.TextColor);
             cursorY += 40;
 
             string folderText = (string.IsNullOrWhiteSpace(skin.SkinsFolder) ? "（標準）" : "") + skin.GetSkinsFolderPath();
@@ -1528,7 +1546,7 @@ namespace TakeTaikoSimulator.Overlays
             List<string> names = visibleSkinNames;
             if (names.Count == 0)
             {
-                Gui.Label("使用するスキン", LabelX, ToScreenY(cursorY) + 4, 26);
+                Gui.TextAt("使用するスキン", LabelX, ToScreenY(cursorY) + 20, 26, Gui.TextColor);
                 FontManager.Draw("スキンがありません", ControlX, ToScreenY(cursorY) + 6, 24, ErrorColor);
                 cursorY += RowHeight;
                 NoteRow("スキンフォルダにスキン（A-Style など）を追加してください");
@@ -1555,7 +1573,8 @@ namespace TakeTaikoSimulator.Overlays
             cursorY += 56;
 
             // ----- プレビュー(選んでいるスキンの音符。まだ切り替えていないスキンも、そのスキンの画像で見せる) -----
-            skinPreview.Load(skin.GetCurrentSkinPath());
+            NoteImageRow(skin);
+            skinPreview.Load(skin.GetCurrentSkinPath(), skin.NoteImage);
             string info = skinPreview.DisplayName;
             if (skinPreview.Version.Length > 0) info += $"　ver.{skinPreview.Version}";
             NoteRow(FitText(info, RightEdge - LabelX, 22));
@@ -1572,7 +1591,7 @@ namespace TakeTaikoSimulator.Overlays
             //   今使っているスキンのキャラの Config.json の位置と大きさを、おすすめの値にする／元に戻す（Graphics/CharaPositionPreset.cs）
             if (!SkinManager.SystemSkin && SkinManager.CurrentPath != null)
             {
-                Gui.Label("キャラクターの位置", LabelX, ToScreenY(cursorY) + 4, 26);
+                Gui.TextAt("キャラクターの位置", LabelX, ToScreenY(cursorY) + 20, 26, Gui.TextColor);
                 cursorY += 40;
                 float half = (RightEdge - LabelX - 10) / 2f;
                 float rowY = ToScreenY(cursorY);
@@ -1581,6 +1600,27 @@ namespace TakeTaikoSimulator.Overlays
                 cursorY += 52;
                 NoteRow("どんちゃん・かつちゃんと、ほかのキャラクターでは調整値が異なります。変更前の値は Config.json.bak に保存されます");
             }
+        }
+
+        // ノーツの絵（12/30 たけらい）。スキンの絵のほかに1種類も無いときは、項目ごと出さない
+        private void NoteImageRow(SkinConfig skin)
+        {
+            List<NoteImages.Choice> list = NoteImages.Choices(skin.GetCurrentSkinPath());
+            if (list.Count < 2) return;
+            int now = Math.Max(0, list.FindIndex(c => c.Key == skin.NoteImage));
+            int picked = DropdownRow("noteImage", "ノーツの絵", list.Select(c => c.Name).ToArray(), now);
+            if (picked != now && picked >= 0) PickNoteImage(skin, list[picked]);
+        }
+
+        // 全画面の設定では［適用］で反映する。F1 の画面とスマホでは、すぐ反映して保存する
+        private void PickNoteImage(SkinConfig skin, NoteImages.Choice choice)
+        {
+            skin.NoteImage = choice.Key;
+            if (fullScreen) return;
+            if (savedSkin != null) savedSkin.NoteImage = choice.Key;
+            ConfigManager.SaveSkin();
+            SkinManager.ReloadNotes();
+            ShowMessage($"ノーツの絵を「{choice.Name}」にしました", SuccessColor);
         }
 
         private void RunCharaPositionPreset(bool apply)
@@ -1681,7 +1721,7 @@ namespace TakeTaikoSimulator.Overlays
         private int SliderRow(string id, string label, int value, int min, int max, bool tenths = false)
         {
             float y = ToScreenY(cursorY);
-            Gui.Label(label, LabelX, y + 4, 26);
+            Gui.TextAt(label, LabelX, y + 20, 26, Gui.TextColor);
             RememberRow(label, y);
 
             Rectangle bar = new Rectangle(ControlX, y + 6, BoxX - ControlX - 12, 30);
@@ -1697,7 +1737,7 @@ namespace TakeTaikoSimulator.Overlays
         private void DisabledRow(string label, string value)
         {
             float y = ToScreenY(cursorY);
-            FontManager.Draw(label, LabelX, y + 4, 26, Gui.SubTextColor);
+            Gui.TextAt(label, LabelX, y + 20, 26, Gui.SubTextColor);
             RememberRow(label, y);
             Rectangle box = new Rectangle(ControlX, y + 3, RightEdge - ControlX, 36);
             Gui.DrawCentered(value, box, 22, Gui.SubTextColor);
@@ -1713,7 +1753,7 @@ namespace TakeTaikoSimulator.Overlays
         private int DropdownRow(string id, string label, string[] options, int selected)
         {
             float y = ToScreenY(cursorY);
-            Gui.Label(label, LabelX, y + 4, 26);
+            Gui.TextAt(label, LabelX, y + 20, 26, Gui.TextColor);
             RememberRow(label, y);
 
             // 2〜4個で字が短いものは、横に並んだ切り替えにする(1回で変えられる)。それ以外はプルダウンのまま
@@ -1889,7 +1929,7 @@ namespace TakeTaikoSimulator.Overlays
             foreach (KeyboardKey k in keys.ToList()) // 外すと一覧が変わるのでコピーして回す
             {
                 float keyY = ToScreenY(cursorY);
-                Gui.Label($"[ {k} ]", LabelX + 34, keyY + 4, 26);
+                Gui.TextAt($"[ {k} ]", LabelX + 34, keyY + 21, 26, Color.RayWhite);
 
                 Rectangle removeButton = new Rectangle(RightEdge - 44, keyY + 3, 40, 36);
                 if (Gui.Button(removeButton, "×"))
@@ -1924,7 +1964,7 @@ namespace TakeTaikoSimulator.Overlays
         private void SystemKeyRow(KeyConfig key, SystemAction action)
         {
             float y = ToScreenY(cursorY);
-            Gui.Label(KeyConfig.GetSystemActionName(action), LabelX, y + 4, 26);
+            Gui.TextAt(KeyConfig.GetSystemActionName(action), LabelX, y + 20, 26, Gui.TextColor);
 
             Rectangle box = new Rectangle(ControlX, y + 3, RightEdge - ControlX, 36);
             bool waiting = waitingTarget is KeyTarget t && !t.IsDrum && t.Action == action;
@@ -1948,7 +1988,7 @@ namespace TakeTaikoSimulator.Overlays
         private void FixedKeyRow(string label, string keyText)
         {
             float y = ToScreenY(cursorY);
-            Gui.Label(label, LabelX, y + 4, 26);
+            Gui.TextAt(label, LabelX, y + 20, 26, Gui.TextColor);
 
             Rectangle box = new Rectangle(ControlX, y + 3, RightEdge - ControlX, 36);
             SmoothShapes.Rounded(box, 0.18f, 8, Gui.BoxColor);
@@ -2356,6 +2396,7 @@ namespace TakeTaikoSimulator.Overlays
         // スキン一覧を読み直す
         private void RefreshSkins()
         {
+            NoteImages.Refresh();
             visibleSkinNames = ActiveSkin.GetSkinList();
             if (fullScreen)
             {

@@ -9,6 +9,7 @@ using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.Input;
 using TakeTaikoSimulator.Platform;
 using TakeTaikoSimulator.Scenes;
+using TakeTaikoSimulator.UI;
 
 namespace TakeTaiko.Mobile;
 
@@ -26,6 +27,7 @@ internal static unsafe class TouchDrum
     public static volatile bool Started;
     private static bool visible, hooked;
     private static float width, height;       // 画面の大きさ
+    private static byte shade = 255;
     private static bool playing, drum;        // 演奏中か・太鼓を出しているか
     private static string scene = "";
     private static readonly System.Collections.Concurrent.ConcurrentQueue<string> typed = new();   // 文字入力の窓で入れた文字
@@ -128,23 +130,28 @@ internal static unsafe class TouchDrum
     }
 
     // 文字の入力欄に入ったら、スマホの文字入力の窓を出す
+    private static int popupGrace;
     private static void UpdateText()
     {
-        bool want = WindowsIme.TouchWanted;
+        // 一覧（ジャンルなど）を開いている間は、欄が文字を受け取らない。そこで欄を出たことにすると、
+        //   太鼓が検索の板にかぶって、選んだあとにキーボードがまた勝手に出ていた（12/30 たけらいの録画）
+        if (Gui.IsPopupOpen) popupGrace = 4; else if (popupGrace > 0) popupGrace--;
+        bool want = WindowsIme.TouchWanted || wantedText && popupGrace > 0;
         if (want && !wantedText) Ask();
         wantedText = want;
         if (enterIn > 0 && --enterIn == 0 && want) Press(KeyboardKey.Enter, 0);
         if (!typed.TryDequeue(out string? text) || !want) return;
-        WindowsIme.AddText(text);
+        WindowsIme.SetTouchText(text);
         if (SceneManager.Current is not FeedbackScene) enterIn = 6;   // 長い文を書く画面では、Enter は改行なので押さない
     }
 
     private static void Ask()
     {
         if (asking) return;
+        Gui.ClosePopup();   // 開いたままだと、入れた文字が捨てられる
         asking = true;
         Note($"[{Os}] 文字入力の窓");
-        TakeActivity.AskText(text => { if (text != null) typed.Enqueue(text); asking = false; });
+        TakeActivity.AskText(WindowsIme.TouchText, WindowsIme.TouchMultiline, text => { if (text != null) typed.Enqueue(text); asking = false; });
     }
 
     private static void Layout()
@@ -152,11 +159,15 @@ internal static unsafe class TouchDrum
         width = Raylib.GetScreenWidth(); height = Raylib.GetScreenHeight();
         Scene? now = SceneManager.Current;
         bool settings = Game.IsSettingsOpen, training = now is TrainingScene;
-        playing = now is PlayScene or LocalPlayScene && !settings;
+        bool replay = now is PlayScene { IsReplay: true };   // リプレイは見るだけ。下にボタンがあるので、太鼓は出さない（12/30：一覧と再生のボタンが、太鼓に取られて押せなかった）
+        playing = now is PlayScene or LocalPlayScene && !settings && !replay;
         stopped = now is PlayScene && now.CanOpenSettings;   // 設定を開けるのは、止めているときだけ
         if (stopped != wasStopped) { wasStopped = stopped; Note(stopped ? $"[{Os}] 止まっている" : $"[{Os}] 動いている"); }
-        drum = !settings && !wantedText && !stopped && now is not (null or LoadingScene or FeedbackScene or DressingScene);
+        drum = !settings && !wantedText && !stopped && now is not (null or LoadingScene or FeedbackScene or DressingScene or ReplayListScene) && !now.TouchDrumHidden && !replay;
         if (drum) BakeDrum();
+        // 下の方に読むもの（合格条件・結果・難易度の★）がある画面では、太鼓をさらに薄くする。叩いたときの光はそのまま
+        //   （12/30 たけらいのスクショ：段位の合格条件に太鼓がかぶって読みにくい）
+        shade = now is DanSelectScene or DanResultScene or ResultScene or PlayScene { IsDan: true } or SongSelectScene { CanTouchOption: true } or TimingCalibrationScene ? (byte)110 : (byte)255;
 
         // ボタンの置き場所は3通り。Android：左右の黒い所の上から
         //   iPhone：画面の角の丸みと、横のまん中のカメラ（Dynamic Island）をよける。iPad：左右に黒い所が無いので、上の黒い帯に横に並べる
@@ -397,6 +408,8 @@ internal static unsafe class TouchDrum
     {
         foreach (var pad in pads) if (Raylib.CheckCollisionPointRec(p, pad.Box)) return pad.Pad;
         if (!drum) return null;
+        // 画面の中の、太鼓より先に押せる所（難易度の札・段位の「挑戦する」）
+        if (!playing && SceneManager.Current?.TouchHit((p - new Vector2((width - 1920 * Scale) / 2, (height - 1080 * Scale) / 2)) / Scale) == true) return null;
         bool don = Vector2.Distance(p, DrumCenter) <= DonRadius, left = p.X < DrumCenter.X;
         if (p.Y < DrumTop && !(don && playing)) return null;   // 太鼓を大きく・高くしたとき、演奏中はレーンにかかった所も叩ける
         return don ? (left ? Pad.LeftDon : Pad.RightDon) : (left ? Pad.LeftKa : Pad.RightKa);
@@ -427,7 +440,7 @@ internal static unsafe class TouchDrum
         if (drum && baked.Id != 0)
         {
             Raylib.BeginBlendMode(BlendMode.AlphaPremultiply);
-            Raylib.DrawTextureRec(baked.Texture, new Rectangle(0, 0, baked.Texture.Width, -baked.Texture.Height), bakedAt, Color.White);
+            Raylib.DrawTextureRec(baked.Texture, new Rectangle(0, 0, baked.Texture.Width, -baked.Texture.Height), bakedAt, new Color(shade, shade, shade, shade));
             Raylib.EndBlendMode();
             TouchDrumView.DrawLight(new(width / 2, height), s, ConfigManager.Game, light);
         }
@@ -466,9 +479,10 @@ internal static unsafe class TouchDrum
         void Ring(float x, float y, float r, float from = 0, float to = 360) => SmoothShapes.Ring(P(x, y), (r - 1) * u, (r + 1) * u, from, to, 40, Color.White);
         if (pad is Pad.Extra0 or Pad.Extra1)
         {
-            KeyboardKey key = pad - Pad.Extra0 < extras.Length ? extras[pad - Pad.Extra0].Key : KeyboardKey.Null;
-            if (key == MobileHost.Key(SystemAction.QuickOption)) pad = Pad.Option;
-            else if (key == KeyboardKey.F2) pad = Pad.Retry;                                                            // 読み直し
+            (string name, KeyboardKey key) = pad - Pad.Extra0 < extras.Length ? extras[pad - Pad.Extra0] : ("", KeyboardKey.Null);
+            if (name is "読み直し" or "もう一度") pad = Pad.Retry;   // F2 はオプションのキーと同じなので、名前で見分ける
+            else if (name is "リプレイ" or "もう一度見る") { SmoothShapes.Triangle(P(7, 4), P(7, 20), P(20, 12), Color.White); return; }
+            else if (key == MobileHost.Key(SystemAction.QuickOption)) pad = Pad.Option;
             else if (key == KeyboardKey.F5) { Ring(12, 8, 4); Ring(12, 21, 7, 180, 360); return; }                       // データ選択（人）
             else { Line(5, 8, 19, 8); Line(19, 8, 15, 4); Line(19, 16, 5, 16); Line(5, 16, 9, 20); return; }           // 入れかえ
         }

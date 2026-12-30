@@ -120,14 +120,14 @@ namespace TakeTaikoSimulator.Audio
 
             string? skin = SkinManager.CurrentPath;
             if (skin == null || !AudioManager.IsAvailable) return;
-            don = SoundEffect.Load(Path.Combine(skin, DonFile), out _);
-            ka = SoundEffect.Load(Path.Combine(skin, KaFile), out _);
+            don = SoundEffect.Load(Path.Combine(skin, DonFile), out _, trimHead: true);
+            ka = SoundEffect.Load(Path.Combine(skin, KaFile), out _, trimHead: true);
             skip = SoundEffect.Load(Path.Combine(skin, SkipFile), out _);
             uraFlip = SoundEffect.Load(Path.Combine(skin, UraFlipFile), out _);
             cancel = SoundEffect.Load(Path.Combine(skin, CancelFile), out _);
             random = SoundEffect.Load(Path.Combine(skin, RandomFile), out _);
             // スキンの音 → 本体に入っている、そのスキン用の音。スキンに Random.ogg（1曲ごとの音）を置いた人には、本体の音は使わない
-            string bundled = Path.Combine(BundledFolder, SkinManager.CurrentName);
+            string bundled = Path.Combine(BundledFolder, SkinManager.StyleName);
             SoundEffect? LoadRandom(string file) => SoundEffect.Load(Path.Combine(skin, file), out _, 1)
                 ?? (random == null ? SoundEffect.Load(Path.Combine(bundled, file), out _, 1) : null);
             randomRoll = LoadRandom(RandomRollFile);

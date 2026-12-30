@@ -90,6 +90,7 @@ public sealed class EntryScene : Scene
     private float sideDecide = -1f;
     private bool leaving;
     private float elapsed;
+    private float idle;               // ① で、さわっていない秒（DemoScene）
 
     // ① で Esc：「終了しますか？」の確認（11/26 たけらい「それにするわ」）
     //   前は Esc ですぐ終わっていた。連打しても終わらないように、最初は「いいえ」を選んでおく。開いている間の Esc は「いいえ」と同じ
@@ -184,6 +185,7 @@ public sealed class EntryScene : Scene
     public override void Update(float dt)
     {
         elapsed += dt;
+        SongSelectScene.PrepareListText();
         // 「太鼓をたたいてスタート」は 5秒おきにくり返す（データえらびなど、次の声が鳴ったら止まる）
         if (startVoicePending)
         {
@@ -192,6 +194,7 @@ public sealed class EntryScene : Scene
             else MenuVoice.Play("Sound/Entry/Start.ogg");   // 選び直しで入ったときは、前と同じく1回だけ
         }
         if (leaving) return;
+        if (step != Step.Start) idle = 0f;
         if (step == Step.Data)
         {
             PlayerJoin.Result result = join.Update(dt);
@@ -208,12 +211,36 @@ public sealed class EntryScene : Scene
             return;
         }
 
-        if (exitOpen) { UpdateExit(dt); return; }
+        if (exitOpen) { idle = 0f; UpdateExit(dt); return; }
+        if (UpdateIdle(dt)) return;
 
         // ① 黄色い板：どちらのキーの組でも始められる（Enter は1Pのキーの組）
         if (InputManager.IsKeySetDonPressed(0) || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter)) OpenData(0);
         else if (InputManager.IsKeySetDonPressed(1)) OpenData(1);
     }
+
+    // スマホ：終了の確認は、ボタンを直接さわる
+    public override bool TouchDrumHidden => exitOpen;
+
+    // さわらないまま 60秒たったら、デモ画面へ。ほかのウィンドウを使っている間は数えない
+    private bool UpdateIdle(float dt)
+    {
+        if (!ConfigManager.Game.DemoScreen || Platform.MobileHost.Active || SceneManager.IsOnline
+            || DemoScene.AnyInput() || AppWindow.GetMouseDelta() != Vector2.Zero || !AppWindow.IsWindowFocused())
+        {
+            idle = 0f;
+            return false;
+        }
+        idle += dt;
+        if (idle < DemoScene.IdleSeconds) return false;
+        idle = 0f;
+        if (DemoScene.Create() is not DemoScene demo) return false;   // 素材が無いスキンは、エントリーのまま
+        leaving = true;
+        SceneManager.Simple(demo);
+        return true;
+    }
+
+    public override void UpdateBehindSettings() => idle = 0f;
 
     // 「終了しますか？」：←→・カッでえらぶ、ドン・Enter で決める（どちらのキーの組でも）
     private void UpdateExit(float dt)
@@ -471,7 +498,7 @@ public sealed class EntryScene : Scene
     {
         if (fade <= 0f) return;
         // 20秒の動画とCreditBarの静止部分を照合：原寸、左上(380,404)。
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < (Platform.MobileHost.Active ? 1 : 2); i++)   // スマホの太鼓は1人分なので、2人プレイの板は出さない
         {
             Rectangle row = new(Layout.StartRow.X, Layout.StartRow.Y + i * Layout.StartRowSpacing, Layout.StartRow.Width, Layout.StartRow.Height);
             bool baked = MenuSkin.Cell(Folder + "CreditBar.png", i, 1, 2, row, MenuSkin.White(fade));

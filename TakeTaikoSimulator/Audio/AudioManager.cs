@@ -460,7 +460,7 @@ namespace TakeTaikoSimulator.Audio
             Mixer = mixer;
             mixerBytesPerSecond = (long)rate * 2 * sizeof(float);
             takeAudioActive = true;
-            TakeAudioOutput.SetBus(mixer);
+            TakeAudioOutput.SetBus(mixer, rate);
 
             Status = TakeAudioOutput.Describe();
             Console.WriteLine($"[音] {Status}・聞こえるまでの見積もり {TakeAudioOutput.LatencyEstimateMs:0.#}ms");
@@ -577,6 +577,14 @@ namespace TakeTaikoSimulator.Audio
             bassEngineMs = 0;
             BassBufferMs = 0;
             IsAvailable = false;
+        }
+
+        // 毎フレーム呼ぶ：TakeAudioEngine が出力を作り直していたら、画面に出すお知らせを返す（無ければ null）
+        public static string? TakeMessage()
+        {
+            if (!takeAudioActive || TakeAudioOutput.TakeMessage() is not { } text) return null;
+            Status = TakeAudioOutput.Describe();
+            return text;
         }
 
         // アプリが裏に回った・戻った（携帯だけ。画面のスレッドから呼ばれる）

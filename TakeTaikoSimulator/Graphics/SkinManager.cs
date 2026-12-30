@@ -159,6 +159,18 @@ namespace TakeTaikoSimulator.Graphics
         // 今使っているスキンのフォルダ名
         public static string CurrentName => CurrentPath != null ? Path.GetFileName(CurrentPath) : "なし";
 
+        // どのスキンに合わせた調整（風船の位置・ミニ太鼓の光・足りない音）を使うか。
+        //   T-Style は A-Style の文字を TakeTaiko にしたもの（12/29 たけらい）なので、A-Style と同じにする
+        //   T-StyleLite のように最後が Lite のものは、絵を軽くしただけ（tools/skin-lite）なので、元のスキンと同じにする
+        public static string StyleName
+        {
+            get
+            {
+                string name = CurrentName.EndsWith("Lite", StringComparison.Ordinal) ? CurrentName[..^4] : CurrentName;
+                return name == "T-Style" ? "A-Style" : name;
+            }
+        }
+
         // スキンの SkinConfig.json に書いてある情報
         public static string DisplayName { get; private set; } = "";
         public static string Version { get; private set; } = "";
@@ -274,7 +286,7 @@ namespace TakeTaikoSimulator.Graphics
                 return cached;
             }
 
-            string fullPath = Path.Combine(CurrentPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            string fullPath = FullPathOf(relativePath)!;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             Texture2D? texture = LoadTexture(fullPath);
             textures[relativePath] = texture;
@@ -297,8 +309,21 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // スキンの中の場所（区切りは「/」）を、パソコンの中の場所にする。スキンが無ければ null
+        //   音符だけは、設定で選んだ種類の絵があればそちら（Graphics/NoteImages.cs）
         internal static string? FullPathOf(string relativePath) => CurrentPath == null ? null
-            : Path.Combine(CurrentPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            : NoteImages.Find(relativePath, CurrentPath, ConfigManager.Skin.NoteImage) ?? Path.Combine(CurrentPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+
+        // 音符の絵だけ読み直す（設定で種類を変えたとき。スキン全部を読み直すより、ずっと速い）
+        public static void ReloadNotes()
+        {
+            foreach (string key in textures.Keys.Where(k => k.StartsWith(NoteImages.NotesRoot, StringComparison.Ordinal)).ToList())
+            {
+                if (textures[key] is Texture2D old) Raylib.UnloadTexture(old);
+                textures.Remove(key);
+            }
+            foreach (string path in PlayTexturePaths)
+                if (path.StartsWith(NoteImages.NotesRoot, StringComparison.Ordinal)) GetTexture(path);
+        }
 
         // 画像を真っ白にしたもの(透明なところはそのまま)。元の画像が無ければ null
         // テスト用：true の間は、スキンの画像を全部「無い」ことにする(TakeTaikoSimulator が自分で描く見た目になる)
@@ -569,9 +594,42 @@ namespace TakeTaikoSimulator.Graphics
             }
         }
 
+        private static readonly HashSet<(string Path, uint Id)> warmed = new();
+        private static RenderTexture2D warmTarget;
+
+        // 読み込んだ画像を、見えない小さな所に1回ずつ描いておく。
+        //   GPU（とくに DirectX 11 の ANGLE）は、画像を初めて描く瞬間に本当の準備をする。それが演奏中に来ると、
+        //   クリアで背景が変わった瞬間などに最大 10ms 止まっていた（12/29 たけらい「プレイ中かくつくときある」の記録）。
+        //   曲の読み込みの最後に呼ぶ。前に済ませた画像は飛ばす。戻り値は今回準備した枚数
+        public static int WarmTextures()
+        {
+            int count = 0;
+            foreach ((string path, Texture2D? texture) in textures) Warm(path, texture);
+            foreach ((string path, Texture2D? texture) in whiteTextures) Warm("白:" + path, texture);
+            foreach (Texture2D? cell in gaugeGlowCells) Warm("光るマス", cell);
+            Warm("魂の点", soulExplosionDot);
+            foreach (Texture2D dancer in PlayDancers.LoadedTextures) Warm($"踊り子 {PlayDancers.LoadCount}", dancer);
+            if (count > 0) Raylib.EndTextureMode();
+            return count;
+
+            void Warm(string name, Texture2D? texture)
+            {
+                if (texture is not Texture2D ready || !warmed.Add((name, ready.Id))) return;
+                if (count++ == 0)
+                {
+                    if (warmTarget.Id == 0) warmTarget = Raylib.LoadRenderTexture(8, 8);
+                    Raylib.BeginTextureMode(warmTarget);
+                }
+                Raylib.DrawTexturePro(ready, new Rectangle(0, 0, ready.Width, ready.Height), new Rectangle(0, 0, 8, 8), Vector2.Zero, 0f, Color.White);
+            }
+        }
+
         // 読み込んだ画像を全部捨てる
         private static void UnloadTextures()
         {
+            warmed.Clear();
+            if (warmTarget.Id != 0) Raylib.UnloadRenderTexture(warmTarget);
+            warmTarget = default;
             PlayBackground.UnloadSkin();
             if (soulExplosionDot is Texture2D dot) Raylib.UnloadTexture(dot);
             soulExplosionDot = null;

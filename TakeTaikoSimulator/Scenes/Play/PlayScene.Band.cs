@@ -165,7 +165,7 @@ public partial class PlayScene
             JudgeBand(player, player.Course, viewMs);
         }
         // 自分の音符も、3人・4人では画面の上にはみ出さないように低く飛ばす
-        if (total is 3 or 4) effects.SetFlight(1833, 246, 100, 1);
+        if (total is 3 or 4) effects.SetFlight(PlayEffects.SoulX, PlayEffects.SoulY, 100, 1);
         bandSelf ??= NewBandPlayer("", (int)course.Type, null);
         bandSelf.Set(CurrentMatchStats(), totalRollHits, false, dt);
         if (total == 2) UpdateRivalChara(bandOrder[0], viewMs, dt);
@@ -219,9 +219,9 @@ public partial class PlayScene
     {
         switch (row.Gauge)
         {
-            case BandGauge.Below: effects.SetFlight(1833, 834 - row.Lane, -330, 1); break;
+            case BandGauge.Below: effects.SetFlight(PlayEffects.SoulX, 834 - row.Lane, null, 1); break;
             case BandGauge.Strip: effects.SetFlight(1834, row.Top + 22 - row.Lane, 40, 0.5f); break;
-            default: effects.SetFlight(1833, 246, low, 1); break;
+            default: effects.SetFlight(PlayEffects.SoulX, PlayEffects.SoulY, low, 1); break;
         }
     }
 

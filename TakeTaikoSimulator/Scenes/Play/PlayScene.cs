@@ -425,6 +425,7 @@ namespace TakeTaikoSimulator.Scenes
                     string song = showTitle && chart.Title.Length > 0 ? $"{dan.SongIndex + 1}曲目：{chart.Title}" : $"{dan.SongIndex + 1}曲目 / {dan.Tallies.Length}";
                     return new(details, song, end);
                 }
+                if (IsReplay) return new(title, $"{level} · リプレイ", end);
                 if (isTraining)
                 {
                     string details = showTitle && !string.IsNullOrWhiteSpace(chart.Title)
@@ -482,12 +483,12 @@ namespace TakeTaikoSimulator.Scenes
         public override void Enter()
         {
             CharaBaker.Paused = true;   // 演奏中は、どんちゃんを焼き直さない（Graphics/CharaCache.cs）
-            autoPlay = !IsOnline && ConfigManager.Game.AutoPlay; // 演奏開始時の選択を固定する。
+            autoPlay = !IsOnline && !IsReplay && ConfigManager.Game.AutoPlay; // 演奏開始時の選択を固定する。
             autoRollPerSecond = ConfigManager.Game.AutoRollPerSecond;
-            hiSpeed = ConfigManager.Game.HiSpeed > 0f ? ConfigManager.Game.HiSpeed : 1f;
-            playSpeed = IsOnline || isTraining || localPlay || dan != null ? 1.0 : ConfigManager.Game.PlaySpeed;
+            hiSpeed = Replay?.HiSpeed ?? (ConfigManager.Game.HiSpeed > 0f ? ConfigManager.Game.HiSpeed : 1f);
+            playSpeed = Replay?.PlaySpeed ?? (IsOnline || isTraining || localPlay || dan != null ? 1.0 : ConfigManager.Game.PlaySpeed);
             // 何曲目かを数える（やりなおしでは数えない。Enter は曲ごとに1回）。段位・特訓は数えない
-            if (!isTraining && dan == null) LocalSession.SongsPlayed++;
+            if (!isTraining && dan == null && !IsReplay) LocalSession.SongsPlayed++;
             if (dan == null && (!localPlay || localLeader)) PlayBackground.Randomize(second: Match != null); // 背景は曲ごとにランダム（やりなおしでは変えない）
             (genreName, genreColor) = dan == null ? SongCounter.GenreInfo(path) : ("", Color.White);
             FontManager.PreloadDetail(new[] { genreName, "0123456789曲目" });   // 曲数・ジャンルの札は細かい字のフォント
@@ -502,6 +503,7 @@ namespace TakeTaikoSimulator.Scenes
                 if (autoPlay) dan.AutoPlayed = true;   // オートの結果は記録に残さない
             }
 
+            OptionBadges.ReplayOptions = Replay?.Options();
             LoadChart();
             if (!localPlay || localLeader) LoadSong();
             LoadHitSounds();
@@ -509,6 +511,7 @@ namespace TakeTaikoSimulator.Scenes
             PreloadPlayImages();
             chara.Load(IsDan);
             Restart();
+            PrepareReplay();
             EnterDanOnline();
             if (isTraining && course != null) EnterTraining(course);
 
@@ -532,6 +535,10 @@ namespace TakeTaikoSimulator.Scenes
                 danShutter.StartFirst(title, subtitle);
                 nowMs = -DanFirstSongStartMs;   // 1曲目の 0秒は、画面が明るくなり始めてから 6.69秒
             }
+            long warmStarted = Stopwatch.GetTimestamp();
+            PlayEnd.Prepare(dan != null);
+            int warmedImages = SkinManager.WarmTextures();   // 初めて描く画像の準備を、演奏が始まる前に済ませる
+            DebugLog.Event("画像", $"演奏の前に {warmedImages} 枚を GPU で準備した", Stopwatch.GetElapsedTime(warmStarted).TotalMilliseconds, 0);
             // ウィンドウを作ったスレッドだけを監視する。開始できなくても従来の演奏は継続。
             // F8がOFFでもWindows側の時刻を拾う。使えなければRaylib取得時刻で代用。
             windowsInput.CaptureEnabled = windowsInput.Start();
@@ -543,6 +550,7 @@ namespace TakeTaikoSimulator.Scenes
             chart = null;
             course = null;
             error = "";
+            doron = Replay?.Doron ?? ConfigManager.Game.Doron;
             try
             {
                 chart = TjaParser.Load(path);
@@ -553,7 +561,7 @@ namespace TakeTaikoSimulator.Scenes
                     : chart.GetPreferredCourse();
                 if (course == null) error = "譜面（#START〜#END）が見つかりませんでした";
                 // 演奏オプションの あべこべ・ランダム（譜面は読むたびに新しく作るので、ここで書きかえてよい）
-                else if (!IsOnline) NoteOptions.Apply(course, ConfigManager.Game.Abekobe, ConfigManager.Game.Random, noteRandom);
+                else if (!IsOnline) ApplyNoteOptions(course);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -578,6 +586,7 @@ namespace TakeTaikoSimulator.Scenes
             foreach (Aup2 anime in danBackground) anime.Unload();
             danBackground.Clear();
             if (isTraining) ExitTraining();
+            if (IsReplay) OptionBadges.ReplayOptions = null;
             SkinManager.SystemSkin = false; // ほかの画面は、いつものスキンで
         }
 
@@ -731,6 +740,9 @@ namespace TakeTaikoSimulator.Scenes
             if (course != null) judges = new Judge?[course.Notes.Count];
             nextHittable = 0;
             goodCount = okCount = badCount = combo = maxCombo = 0;
+            recordedHits.Clear();
+            advancedMs = double.NegativeInfinity;
+            replayCursor = 0;
             hitLog.Clear();
             tapLog.Clear();
             ResetBaton();
@@ -759,7 +771,15 @@ namespace TakeTaikoSimulator.Scenes
                 long best = 0;
                 if (!autoPlay && dan == null && !isTraining && !localPlay && !IsOnline)
                 {
-                    try { best = SongHistory.GetRecord(SongHistory.KeyFor(path), course.Type).Score; }
+                    try
+                    {
+                        if (Replay == null)
+                        {
+                            var (clear, score, rank) = SongHistory.GetRecord(SongHistory.KeyFor(path), course.Type);
+                            bestBefore = new SongBestRecord(clear, score, rank);
+                        }
+                        best = Replay?.Before.Score ?? bestBefore.Score;
+                    }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Text.Json.JsonException) { best = 0; }
                 }
                 if (!preserveTrainingVisuals) hud.SetBestScore(best);
@@ -849,6 +869,7 @@ namespace TakeTaikoSimulator.Scenes
                 return;
             }
             if (UpdatePause(dt)) return;   // 一時停止中は、時計も判定も進めない
+            if (UpdateReplay(dt)) return;
             danPanel?.Update(dt);
             danShutter?.Update(dt);
             danBackgroundTime += dt;
@@ -1029,7 +1050,8 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.Event("演奏", $"演奏が終わった：{chart?.Title}　{end.Result}　スコア {stats.Score}");
             PlayResultData data = new()
             {
-                AutoPlayed = autoPlay || SongHistory.IsGuest || IsOnline || SlowPlay,   // ゲストも記録を残さない
+                Fair = !autoPlay && !SlowPlay,
+                AutoPlayed = Replay?.NotSaved ?? (autoPlay || SongHistory.IsGuest || IsOnline || SlowPlay),   // ゲストも記録を残さない
                 Baton = Baton != null,
                 Title = chart?.Title ?? "",
                 Course = course?.Type ?? CourseType.Oni,
@@ -1045,7 +1067,7 @@ namespace TakeTaikoSimulator.Scenes
                 Rivals = Match == null || online == null || Baton != null ? null : ResultRivals(),
             };
             // オンラインの演奏は記録しない（12/23 たけらい「オンラインは記録保存されないようにして」）
-            if (!autoPlay && !isTraining && course != null && !IsOnline && !SlowPlay)
+            if (!autoPlay && !isTraining && course != null && !IsOnline && !SlowPlay && !(Replay?.NotSaved ?? false))
             {
                 SongClearType clear = end.Result switch
                 {
@@ -1054,13 +1076,17 @@ namespace TakeTaikoSimulator.Scenes
                     PlayResult.Clear => SongClearType.Cleared,
                     _ => SongClearType.None,
                 };
-                data.RecordUpdate = SongHistory.SaveRecord(SongHistory.KeyFor(path), course.Type,
+                data.RecordUpdate = Replay != null
+                    ? Replay.Before.Improve(clear, stats.Score, stats.ScoreRank + 1) with { Saved = true }   // リプレイ：演奏したときと同じ表示にするだけ。記録は変えない
+                    : SongHistory.SaveRecord(SongHistory.KeyFor(path), course.Type,
                     clear, stats.Score, stats.ScoreRank + 1);
             }
+            data.Replay = FinishReplayRecord(data);
+            data.IsReplay = IsReplay;
             online?.Report(CurrentMatchStats(), CurrentMatchDetail());
             online?.Finish(CurrentMatchStats());
             sentResult = true;
-            SceneManager.ChangeScene(new ResultScene(data, returnToSelect, path) { Online = online });
+            SceneManager.ChangeScene(new ResultScene(data, returnToSelect, path) { Online = online, FromReplayList = fromReplayList });
         }
 
         // 段位道場：今の曲の成績を DanPlay に入れる(条件パネルが今の数を出せるように、毎フレーム)
@@ -1107,7 +1133,7 @@ namespace TakeTaikoSimulator.Scenes
             }
             if (endFadeElapsed < 0f)
             {
-                bool shown = end.Started ? end.IsFinished : danCombo == null && danEnd.Elapsed >= DanEndShowSeconds;
+                bool shown = danCombo != null ? end.IsFinished : danEnd.Elapsed >= DanEndShowSeconds;
                 if (shown && gameMs >= course.EndTimeMs + EndAfterChartEndMs) endFadeElapsed = 0f;
                 return;
             }
@@ -1136,6 +1162,15 @@ namespace TakeTaikoSimulator.Scenes
                 danCombo = !passed || DanView.Total(DanExamType.Miss) > 0 ? null
                     : DanView.Total(DanExamType.Good) > 0 ? PlayResult.FullCombo : PlayResult.DondaFullCombo;
                 SoundConfig sound = ConfigManager.Sound;
+                // 字のとなりでキャラが倒れる・踊る（12/30 たけらい「クリア失敗とかの表示が簡素すぎる」。前は字だけだった）
+                //   フルコンボ・ドンダフルコンボの大きい字は、始まってから1.03秒で出る（ゲーセンの六段の動画：402.0秒「合格」→ 403.0秒）
+                if (PlayEnd.HasDan)
+                {
+                    PlayResult shown = !passed ? PlayResult.Failed : danCombo ?? PlayResult.Clear;
+                    end.StartDan(shown, result == DanResultType.Gold);
+                    (endSounds[(int)shown] ?? endSounds[(int)PlayResult.Clear])?.Play((float)sound.GetFinalVolume(sound.SeVolume));
+                    return;
+                }
                 endSounds[(int)(result == DanResultType.Failed ? PlayResult.Failed : PlayResult.Clear)]?
                     .Play((float)sound.GetFinalVolume(sound.SeVolume));
                 return;
@@ -1255,7 +1290,6 @@ namespace TakeTaikoSimulator.Scenes
         // 曲の再生位置に合わせて時間を直す
         private void UpdateSongSync()
         {
-            TakeAudioOutput.CheckHealth();
             if (song == null) return;
 
             // 時間が0(曲の頭)になったら鳴らし始める
@@ -1281,6 +1315,9 @@ namespace TakeTaikoSimulator.Scenes
                 if (Math.Abs(diff) > ResyncThresholdMs) nowMs += diff;
                 else nowMs += diff * SyncRate;
             }
+            // 曲だけ途中で切れたら（読み込みが間に合わなかった・音の出力先が変わった）、譜面はそのまま進めて、曲を続きから鳴らす（12/29）
+            else if (nowMs < song.LengthMs - 500 && song.TryResume(nowMs))
+                DebugLog.Event("曲を続きから再生", $"{nowMs / 1000.0:0.00} 秒", nowMs);
         }
 
         // ===== 叩く・判定 =====
@@ -1350,7 +1387,7 @@ namespace TakeTaikoSimulator.Scenes
                     SetDiagnosticMessage(showDiagnostics ? "入力診断：ON（F3 の表示も ON のときに出ます）" : "入力診断：OFF");
                 }
                 else if (isTraining && IsTrainingKey(pressed)) { }
-                else if (!autoPlay && TryGetDrumPart(pressed, out DrumPart part))
+                else if (!autoPlay && !IsReplay && TryGetDrumPart(pressed, out DrumPart part))
                 {
                     long collectedAt = Stopwatch.GetTimestamp();
                     WindowsKeyEvent? native = windowsInput.Match(pressed, collectedAt);
@@ -1370,6 +1407,11 @@ namespace TakeTaikoSimulator.Scenes
                 key = NextLocalKey();
             }
 
+            if (IsReplay)
+            {
+                ProcessReplay(gameMs);
+                return;
+            }
             if (autoPlay)
             {
                 ProcessAutoPlay(gameMs);
@@ -1401,6 +1443,7 @@ namespace TakeTaikoSimulator.Scenes
                 branches.Advance(eventMs);
             }
             ProcessMisses(ms);
+            advancedMs = Math.Max(advancedMs, ms);
         }
 
         // 測る用：音が聞こえるまでの遅れの目安を、ならして覚えておく(曲が鳴っている間だけ)
@@ -1566,6 +1609,7 @@ namespace TakeTaikoSimulator.Scenes
         private void HandleScheduledHit(ScheduledDrumHit item)
         {
             // 取り出し時刻ではなく、元の入力時刻（または60打/秒制限で送った時刻）で判定。
+            RecordReplayHit(item.Input.Part, item.JudgeGameMs);
             AdvanceTo(item.JudgeGameMs);
             long startedAt = Stopwatch.GetTimestamp();
             Hit(item.Input.Part, item.Input.Key, item.JudgeGameMs);
@@ -1853,6 +1897,7 @@ namespace TakeTaikoSimulator.Scenes
             }
             maxCombo = Math.Max(maxCombo, combo);
             Note note = course!.Notes[index];
+            if (replaySilent && judge != Judge.Good) AddReplayMark(note.TimeMs, judge == Judge.Bad);
             PlayJudgement result = judge switch
             {
                 Judge.Good => PlayJudgement.Good,
@@ -1872,7 +1917,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // コンボの声(50・100…コンボになった瞬間。OpenTaiko と同じく、切れてからまた届けばまた鳴る)
             //   演奏オプションの「ボイス」が「しない」なら鳴らさない
-            if (judge != Judge.Bad && ConfigManager.Game.ComboVoice && comboVoices.TryGetValue(combo, out SoundEffect? voice))
+            if (judge != Judge.Bad && !replaySilent && ConfigManager.Game.ComboVoice && comboVoices.TryGetValue(combo, out SoundEffect? voice))
             {
                 SoundConfig sound = ConfigManager.Sound;
                 voice.Play((float)sound.GetFinalVolume(sound.VoiceVolume));
@@ -1921,7 +1966,7 @@ namespace TakeTaikoSimulator.Scenes
         public override void OnBack()
         {
             if (isTraining && course != null) { TrainingBack(); return; }
-            if (!IsOnline && HandlePauseBack()) return;
+            if (!IsOnline && !IsReplay && HandlePauseBack()) return;
             // オンラインで始まったあとは、2秒以内にもう一度 Esc で退出（開始前はすぐ戻る）
             if (IsOnline && (online ?? Match) is { Started: true } && Environment.TickCount64 > escArmedUntil)
             {
@@ -1945,6 +1990,7 @@ namespace TakeTaikoSimulator.Scenes
                 SceneManager.Simple(new DanSelectScene());
             }
             else if (IsOnline) SceneManager.Simple(online?.ReturnScene() ?? Match?.ReturnScene() ?? new OnlineScene());
+            else if (fromReplayList) SceneManager.Simple(new ReplayListScene());
             else if (returnToSelect) SceneManager.Simple(new SongSelectScene(training: isTraining, afterPlay: true));
             else SceneManager.Simple(new ModeSelectScene());
         }
@@ -2052,7 +2098,7 @@ namespace TakeTaikoSimulator.Scenes
             DrawBatonLines(viewMs);
             UpdateNoteFace(course, viewMs);
 
-            DrawNotes(course, viewMs, ConfigManager.Game.Doron);
+            DrawNotes(course, viewMs, doron);
             DrawBatonFlags(viewMs, gameMs);
 
             DrawTrainingReview(viewMs);
@@ -2129,7 +2175,7 @@ namespace TakeTaikoSimulator.Scenes
                 // 段位：良・可・不可・連打数は、ふつうと同じスコアボード（スキンの絵）に全部の曲の合計を出す。場所は左上
                 scoreboard.Set((int)DanView!.Total(DanExamType.Great), (int)DanView.Total(DanExamType.Good),
                     (int)DanView.Total(DanExamType.Miss), (int)DanView.Total(DanExamType.Roll));
-                scoreboard.Draw(PlayScoreboard.DanBoardX, PlayScoreboard.DanBoardY);
+                scoreboard.DrawDan();
                 using (DanText()) danPanel.DrawTop();   // 段位専用：魂ゲージの上の「魂ゲージ ○%以上」の札
                 DrawDanMates();
             }
@@ -2162,7 +2208,9 @@ namespace TakeTaikoSimulator.Scenes
 
             // オートのときは記録を残さないので、始まってからしばらく、右上に帯で知らせる（TaikøNauts と同じ場所・同じ文）
             //   ゲストのときも同じ（記録を残さない）。オンラインは、ルーム一覧に書いてあるので出さない（12/23）
-            if ((autoPlay || SongHistory.IsGuest || SlowPlay) && !IsOnline && !isTraining && !localPlay)
+            if (Replay != null)
+                InfoBar.Draw(InfoBar.PlayX, InfoBar.PlayY, $"リプレイ　{Replay.PlayedAt:yyyy年M月d日 H:mm}", InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));
+            if (!IsReplay && (autoPlay || SongHistory.IsGuest || SlowPlay) && !IsOnline && !isTraining && !localPlay)
                 InfoBar.Draw(selfShift == 0 ? InfoBar.PlayX : 20, selfShift == 0 ? InfoBar.PlayY : 12, InfoBar.NotSavedText, InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));
 
             if (online != null)
@@ -2177,6 +2225,7 @@ namespace TakeTaikoSimulator.Scenes
                     : online.Status + (online.Started ? "" : "　Esc 戻る"), DuelBanner.PlayTop);
                 if (!band && Baton == null && dan == null) RivalPanel.Draw(online.Rivals);
             }
+            DrawReplay();
             DrawPause();   // 一時停止のメニュー・再開のカウント（いちばん上に）
 
             // 演奏が終わって次の画面へ行く前に、だんだん暗くする
@@ -2260,7 +2309,7 @@ namespace TakeTaikoSimulator.Scenes
             float frameHeight = anime.Height / (float)BalloonAnimeFrames;
             Rectangle source = new Rectangle(0, frame * frameHeight, anime.Width, frameHeight);
             // A-Styleの口元は判定枠の中心より右。先端の透明な余白も含む。
-            float balloonX = SkinManager.CurrentName == "A-Style" ? JudgeX + 35f : JudgeX - NoteHalf;
+            float balloonX = SkinManager.StyleName == "A-Style" ? JudgeX + 35f : JudgeX - NoteHalf;
             Rectangle dest = new Rectangle(balloonX, NoteY - frameHeight / 2f, anime.Width, frameHeight);
             Raylib.DrawTexturePro(anime, source, dest, Vector2.Zero, 0f, Color.White);
         }

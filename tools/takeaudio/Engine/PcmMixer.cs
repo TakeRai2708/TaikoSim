@@ -163,14 +163,20 @@ internal sealed class PcmMixer(int sampleRate, int voiceCount = 32, int queueCap
         if (Volatile.Read(ref song) is { } songStream)
         {
             // 止めてと頼まれた曲は、このブロックから鳴らさない（書いた長さは増やさず、状態だけ Stopped にする）
-            PcmSongStream.Block block = songStream.StopRequested
-                ? new PcmSongStream.Block(0, SongSubmissionState.Stopped)
-                : songStream.Render(output);
+            PcmSongStream.Block block;
+            long firstOutput = submittedFrame;
+            if (songStream.StopRequested) block = new PcmSongStream.Block(0, SongSubmissionState.Stopped);
+            else
+            {
+                (long offset, firstOutput, int skipped) = songStream.PlanStart(submittedFrame);
+                block = offset * 2 >= output.Length ? default : songStream.Render(output[(int)(offset * 2)..]);
+                if (skipped > 0) block = block with { Frames = block.Frames + skipped };   // 飛ばした分も、鳴らし終えた長さに数える
+            }
             if (block.State != SongSubmissionState.Waiting)
             {
                 stagedSong = songStream;
                 stagedSongBlock = block;
-                stagedSongOutputFrame = submittedFrame;
+                stagedSongOutputFrame = firstOutput;
             }
         }
         if (Volatile.Read(ref bus) is { } busSource)

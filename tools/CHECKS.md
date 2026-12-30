@@ -58,6 +58,7 @@ dotnet run --project tools/room-check    # ルーム・配布・みんなで演�
 | `font-check`・`record-render-check`・`resolution-check`・`ui-aa-check`・`dancer-check` | 画面を描くので、Linux 用の raylib と Mesa の EGL が要る |
 | `rename-check` | 前後2つの dll を引数で渡す道具（単体のテストではない） |
 | `latency-check`・`takeaudio` | Windows の音の機器が要る |
+| `takeaudio-check` | Windows の本物の BASS が要る（音の機器はいらない）。CI の「Windows 版」で流れる |
 
 ## E. EOS の部分の文法チェック（本物の SDK が無いとき）
 

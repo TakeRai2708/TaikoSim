@@ -142,8 +142,9 @@ namespace TakeTaikoSimulator.Input
         // 文字を入力させたい画面が、そのフレームの Update で呼ぶ
         //   area  … 入力の箱(キャンバスの座標)。候補の一覧はここに重ならないように出る
         //   caret … 変換中の文字を描き始める位置(キャンバスの座標。文字の左上)
-        public static void RequestTextInput(Rectangle area, Vector2 caret)
+        internal static void RequestTextInput(Rectangle area, Vector2 caret, UI.TextInputBuffer? field = null)
         {
+            touchField = field;
             requested = true;
             requestArea = area;
             requestCaret = caret;
@@ -168,6 +169,17 @@ namespace TakeTaikoSimulator.Input
         // Android 版：文字の入力欄にいるか。いたら、スマホの文字入力の窓を出して、入れた文字を AddText で渡してもらう（mobile/Game/TouchDrum.cs）
         internal static bool TouchWanted { get; private set; }
         internal static void AddText(string text) => resultText += text;
+
+        // スマホの窓に、はじめから出しておく字。決定したら、欄の字を窓の字に入れかえる
+        //   （12/30 たけらいの録画：窓はいつも空で、決めた字は後ろに足されていた。「ス・」のあと「ス」と打ち直すと「ス・ス」になった）
+        private static UI.TextInputBuffer? touchField;
+        internal static string TouchText => touchField?.Text ?? "";
+        internal static bool TouchMultiline => touchField?.Multiline ?? false;   // 改行も入れられる欄か
+        internal static void SetTouchText(string text)
+        {
+            touchField?.Reset("");
+            AddText(text);
+        }
 
         // 確定した文字を取り出す(取り出したら空になる)
         public static string TakeResultText()

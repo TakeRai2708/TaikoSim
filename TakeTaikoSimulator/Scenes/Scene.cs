@@ -24,6 +24,11 @@
         // スマホ：今この画面で使えるキーを、画面のボタンにする（検索・お気に入り・やり直しなど。12/26）
         public virtual (string Text, Raylib_cs.KeyboardKey Key)[] TouchKeys => [];
 
+        // スマホ：下の太鼓を出さない（下の方にあるボタンを、直接さわる画面。12/30）
+        public virtual bool TouchDrumHidden => false;
+        // スマホ：太鼓を出している画面で、太鼓より先に押せる所か（座標は1920×1080。12/30）
+        public virtual bool TouchHit(System.Numerics.Vector2 at) => false;
+
         // 画面に入ったとき1回だけ呼ばれる
         public virtual void Enter() { }
 

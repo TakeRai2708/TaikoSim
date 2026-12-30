@@ -41,8 +41,11 @@ public sealed class TimingCalibrationScene : Scene
 
     private static readonly Rectangle Panel = new(360, 150, 1200, 780);
     private static readonly Vector2 Center = new(960, 470);
-    private static readonly Rectangle StartButton = new(1270, 840, 230, 56);
-    private static readonly Rectangle SecondButton = new(1020, 840, 230, 56);
+    // スマホは、指で押せる大きさにする。測っている間だけ太鼓を出す（12/30：太鼓に取られて「はじめる」が押せなかった）
+    private static bool Phone => Platform.MobileHost.Active;
+    private static Rectangle StartButton => Phone ? new(1160, 796, 340, 104) : new(1270, 840, 230, 56);
+    private static Rectangle SecondButton => Phone ? new(800, 796, 340, 104) : new(1020, 840, 230, 56);
+    public override bool TouchDrumHidden => phase != Phase.Running;
     private static readonly Rectangle BackButton = new(420, 840, 190, 56);
 
     public override bool CanOpenSettings => false;
@@ -205,8 +208,8 @@ public sealed class TimingCalibrationScene : Scene
             case Phase.Result: DrawResult(); break;
         }
 
-        if (error.Length > 0) FontManager.Draw(error, 420, 790, 24, UiTheme.P.Error);
-        if (Gui.Button(BackButton, "戻る")) OnBack();
+        if (error.Length > 0) FontManager.Draw(error, 420, Phone ? 744 : 790, 24, UiTheme.P.Error);
+        if (!Phone && Gui.Button(BackButton, "戻る")) OnBack();
     }
 
     private void DrawReady()

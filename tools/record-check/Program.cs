@@ -76,6 +76,14 @@ try
     SongHistory.SaveRecord("test.tja", CourseType.Normal, SongClearType.AllPerfect, 5000, 3);
     Check(SongHistory.GetSummary(TakeTaikoSimulator.Configs.RecordGroup.Normal).DondaFullCombo == 1
         && SongHistory.GetSummary(TakeTaikoSimulator.Configs.RecordGroup.Normal).Cleared == 0, "保存後は5集計のキャッシュも更新");
+    // 段位の条件ごとの自己ベスト：不合格でも残る。可・不可は少ない方、ほかは多い方。合格の印は付かない
+    SongHistory.SaveDanBest("test/dan.json", [("Gauge", 100, false), ("Good", 146, true), ("Roll:0", 200, false)]);
+    SongHistory.SaveDanBest("test/dan.json", [("Gauge", 60, false), ("Good", 180, true), ("Roll:0", 344, false)]);
+    SongHistory.SelectProfile(SongHistory.ActiveProfile);   // 読み直しても残るか
+    var danBest = SongHistory.GetDanBest("test/dan.json");
+    Check(danBest?["Gauge"] == 100 && danBest["Good"] == 146 && danBest["Roll:0"] == 344, "段位の自己ベストは条件ごとに良い方");
+    Check(SongHistory.GetDanRecord("test/dan.json") is { Gold: false, Combo: SongClearType.None }
+        && SongHistory.GetEarnedDanRanks(SongHistory.ActiveProfile).Count == 0, "自己ベストだけでは合格にならない");
     // まだフォルダの無いデータ枠の初回保存。テスト前のフォルダは丸ごと戻す。
     string thirdFolder = Path.GetDirectoryName(SongHistory.ProfilePath(3))!;
     string thirdBackup = thirdFolder + ".record-check-" + Guid.NewGuid().ToString("N");
@@ -337,6 +345,50 @@ for (int i = 0; i < 1000 && previewState.HasPlaybackRequest; i++)
 }
 Check(!previewState.HasPlaybackRequest, "読めないプレビューでBGMを消したままにしない");
 previewState.Dispose();
+// リプレイのファイル（12/29）
+{
+    var replay = new ReplayData
+    {
+        Title = "曲名 ☆", Key = "曲/a.tja", ChartHash = Enumerable.Range(0, 32).Select(i => (byte)i).ToArray(), Course = CourseType.Edit, Level = 10,
+        PlayedAt = new DateTime(2026, 12, 29, 15, 26, 1, 234), Profile = 2, Player = "たけらい", Score = 997170, Good = 612, Ok = 6, Bad = 0, Roll = 48, MaxCombo = 618,
+        Result = PlayResult.FullCombo, Before = new SongBestRecord(SongClearType.Cleared, 900000, 5), PlaySpeed = 1.1, HiSpeed = 2.5f, Doron = true,
+        Random = NoteRandom.Kimagure, IsKa = [true, false, true],
+        Hits = [new(DrumPart.LeftDon, 1000.1, 1000.1), new(DrumPart.RightKa, 1234.5678901234, 1250.25)],
+    };
+    using var file = new MemoryStream();
+    replay.Write(file);
+    file.Position = 0;
+    ReplayData back = ReplayData.Read(file);
+    Check(back.Title == replay.Title && back.Player == replay.Player && back.PlayedAt == replay.PlayedAt && back.Before == replay.Before
+        && back.Course == replay.Course && back.PlaySpeed == replay.PlaySpeed && back.HiSpeed == replay.HiSpeed && back.Doron && !back.Abekobe
+        && back.Random == replay.Random && back.ChartHash.SequenceEqual(replay.ChartHash), "リプレイの見出しが同じに戻る");
+    Check(back.Hits.SequenceEqual(replay.Hits) && back.IsKa.SequenceEqual(replay.IsKa), "リプレイの打が1つも変わらない");
+    byte[] bytes = file.ToArray();
+    bytes[ReplayData.ProtectedOffset] = 1;
+    Check(ReplayData.Read(new MemoryStream(bytes), body: false).Protected, "保護の印は決まった場所の1バイト");
+    foreach (byte[] broken in new[] { [], bytes[..20], bytes[..^12], "これはリプレイではない"u8.ToArray() })
+    {
+        bool refused = false;
+        try { ReplayData.Read(new MemoryStream(broken)); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException) { refused = true; }
+        Check(refused, "こわれたリプレイは読まない");
+    }
+}
+// 自動スクショ：4つの設定は、それぞれ自分の条件だけを見る
+{
+    SongRecordUpdate Update(long before, long now) => new SongBestRecord(SongClearType.Cleared, before, 1).Improve(SongClearType.Cleared, now, 1) with { Saved = true };
+    bool Shot(bool best, bool full, bool donda, bool every, PlayResult result, SongRecordUpdate? update = null, bool fair = true) => ResultScene.WantsShot(
+        new GameConfig { ResultShotBest = best, ResultShotFullCombo = full, ResultShotDonda = donda, ResultShotEvery = every },
+        new PlayResultData { Result = result, RecordUpdate = update, Fair = fair });
+    var up = Update(700000, 800000);
+    Check(Shot(true, false, false, false, PlayResult.Clear, up), "自己ベスト更新で撮る");
+    Check(!Shot(true, false, false, false, PlayResult.Clear, Update(0, 800000)) && !Shot(true, false, false, false, PlayResult.Clear, Update(900000, 800000)), "初めて・更新なしは撮らない");
+    Check(!Shot(false, true, true, false, PlayResult.Clear, up), "自己ベストがオフなら、更新しても撮らない");
+    Check(Shot(false, true, false, false, PlayResult.FullCombo) && !Shot(false, true, false, false, PlayResult.DondaFullCombo), "フルコンボだけ");
+    Check(Shot(false, false, true, false, PlayResult.DondaFullCombo) && !Shot(false, false, true, false, PlayResult.FullCombo), "ドンダフルコンボだけ");
+    Check(!Shot(false, true, true, false, PlayResult.FullCombo, fair: false) && !Shot(false, true, true, false, PlayResult.DondaFullCombo, fair: false), "オート・遅い演奏のフルコンボは撮らない");
+    Check(Shot(false, false, false, true, PlayResult.Failed, fair: false) && !Shot(false, false, false, false, PlayResult.DondaFullCombo, up), "すべて・全部オフ");
+}
 Console.WriteLine($"PASS: {passed} total record/local-player checks");
 
 [System.Text.Json.Serialization.JsonSourceGenerationOptions(UseStringEnumConverter = true)]

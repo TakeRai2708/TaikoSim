@@ -44,6 +44,7 @@ public class MainActivity : TakeActivity
     {
         MobileHost.Version = AppVersion(this);
         MobileHost.SaveLog = ShareLog;
+        MobileHost.SavePicture = SavePicture;
         MobileHost.ConfigLoaded = TouchDrum.FixConfig;
         MobileHost.BeforeUpdate = TouchDrum.Update;
         MobileHost.AfterCompose = TouchDrum.Draw;

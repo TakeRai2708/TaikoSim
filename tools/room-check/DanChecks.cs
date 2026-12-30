@@ -116,6 +116,14 @@ internal static class DanChecks
         Check(hard.Play.Overall() == DanResultType.Failed, "ハードだと 550 必要なので不合格");
         a.Update(mine, []);
         Check(a.People == 1 && a.Play.Total(DanExamType.Great) == 270 && a.Play.Course.Exams[0].Thresholds[0].Red == 250 && a.Play.Gauge == 99, "抜けたら、成績も条件も残った人数");
+        // 配られた段位には絵が無いので、自分の段位フォルダの絵を借りる
+        DanCourse Own(string title, int index, string folder) => new() { Title = title, DanIndex = index, FolderPath = folder, PlatePath = "p.png", ShodanTextPaths = ["s.png"] };
+        DanCourse[] owned = [Own("去年の四段", 8, "old"), Own("四段", 8, "new"), Own("外伝A", 19, "a")];
+        DanCourse Got(string title, int index) { var got = new DanCourse { Title = title, DanIndex = index }; got.UseImagesOf(owned); return got; }
+        Check(Got("四段", 8) is { } same && same.PlatePath == Path.Combine("new", "p.png") && same.ShodanTextFor(true).SequenceEqual([Path.Combine("new", "s.png")]), "同じ段位の看板と昇段の絵");
+        Check(Got("友達の四段", 8) is { } near && near.PlatePath == Path.Combine("old", "p.png") && near.ShodanTextPaths.Length == 0, "同じ番号なら看板だけ");
+        Check(Got("外伝B", 19).PlatePath == "" && Got("五段", 9).PlatePath == "", "別物の絵は出さない");
+        Check(new DanTeam(Got("四段", 8), 100, 100).Play.Course.PlatePath.Length > 0, "ゲージ共有の結果でも看板を出す");
         Console.WriteLine("PASS: dan shared gauge, scaled conditions, same result on every PC, leaver");
 
         static DanCourse Songs(int count)

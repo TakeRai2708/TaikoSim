@@ -57,7 +57,7 @@ namespace TakeTaikoSimulator.Scenes
             int song = Math.Clamp(dan.SongIndex, 0, Math.Max(0, dan.SongCount - 1));
 
             MenuSkin.Whole(RowBase, new Rectangle(BaseX, BaseY + dy, 1530f, 150f), Color.White);
-            Centered(Label(exam.Type), new Rectangle(LabelCenterX - 150f, LabelCenterY + dy - 18f, 300f, 36f), 26f, new Color(40, 28, 20, 255));
+            Heading(Label(exam.Type), new Rectangle(LabelCenterX - 147.5f, LabelCenterY + dy - 16f, 300f, 36f), 26f);
 
             int contextCell = exam.PerSong ? Math.Min(1 + song, 3) : 0;
             MenuSkin.Part(Context, new Rectangle(0, contextCell * 65f, 220f, 65f), new Rectangle(ContextX, ContextY + dy, 220f, 65f), Color.White);
@@ -155,6 +155,14 @@ namespace TakeTaikoSimulator.Scenes
                 MenuSkin.Part(path, new Rectangle(d * cellWidth, row * cellHeight, cellWidth, cellHeight),
                     new Rectangle(x + i * advance, y, cellWidth, cellHeight), tint);
             }
+        }
+
+        // 見出し（「魂ゲージ」「可の数」）：白い字に 4px の黒い縁（12/30 の本家の録画とスクショで測った。前は黒い字だけだった）
+        internal const float HeadingOutline = 4f;
+        internal static void Heading(string text, Rectangle area, float size)
+        {
+            using OutlineRatioScope outline = UseOutlineRatio(HeadingOutline / size);
+            Outlined(text, area, size, Color.White, new Color(24, 18, 16, 255));
         }
 
         internal static string Label(DanExamType type) => type switch

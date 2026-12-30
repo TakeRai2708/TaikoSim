@@ -69,10 +69,12 @@ tap 165 110; sleep 1; tap 1645 160; sleep 1; tap 1645 160; sleep 1; tap 1650 970
 tap 165 545; sleep 1; tap 1700 740; sleep 2; shot 1b-settings
 drag() { adb shell input swipe $((L / 2 - 200)) $((S * $1 / 100)) $((L / 2 - 200)) $((S * $2 / 100)) 300; sleep 2; }
 drag 80 30; shot 1c-scrolled; drag 30 80; drag 30 80; tap 1700 740; sleep 1
+# 「画面」：結果を全部スクショする（いちばん下の行）を ON にする
+tap 165 255; sleep 1; drag 80 20; tap 1700 985; sleep 1; shot 1d-shot
 notes | grep -q '設定.* FPS' || bad '設定が開いていない'
 back; sleep 2
 CONFIG="$(adb shell "cat $DIR/Config/GameConfig.json" | tr -d ' \r')"
-for want in '"TouchDrumSize":110' '"TouchVibration":true' '"DopagakiMode":false'; do echo "$CONFIG" | grep -q "$want" || bad "設定が保存されていない：$want"; done
+for want in '"TouchDrumSize":110' '"TouchVibration":true' '"DopagakiMode":false' '"ResultShotEvery":true'; do echo "$CONFIG" | grep -q "$want" || bad "設定が保存されていない：$want"; done
 to_mode
 sleep 3; shot 3-mode; don
 wait_scene SongSelectScene 30 || bad '選曲まで行かない'
@@ -81,6 +83,13 @@ sleep 4; shot 4-songs
 asked=$(notes | grep -c '文字入力の窓'); tap 2025 300; sleep 4; pressed Search; shot 4b-search
 [ "$(notes | grep -c '文字入力の窓')" -gt "$asked" ] || bad 'さがすで文字の窓が出ない'
 adb shell input text zz; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 4c-search   # 当てはまる曲が無いので、検索の板は開いたまま
+# 検索の板：ジャンルを開いて選んでも、文字の窓が勝手に出ない（太鼓も出ない）。「文字」では、前の字が出ている窓が開く
+asked=$(notes | grep -c '文字入力の窓'); tap 1468 418; sleep 2; shot 4c2-genre; tap 1468 581; sleep 4; shot 4c3-picked
+[ "$(notes | grep -c '文字入力の窓')" = "$asked" ] || bad 'ジャンルを選んだら文字の窓が勝手に出た'
+[ "$(scene)" = SongSelectScene ] || bad '検索の板から出てしまった'
+tap 2025 170; sleep 4; pressed Text; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q 'text="zz"' || bad '文字の窓に、前の字が出ていない'
+adb shell input text yy; sleep 1; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q 'text="yy"' || bad '打った字に入れかわらない'
+adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 4c4-replaced
 back; sleep 3; shot 4d-songs
 for _ in 1 2 3; do
   don; sleep 4; [ "$(scene)" = SongSelectScene ] || break
@@ -98,6 +107,10 @@ hold 2025 100 1200; sleep 2; pressed Retry
 for n in $(seq 1 60); do if [ $((n % 2)) = 1 ]; then don; else ka_right; fi; [ $n = 12 ] && shot 6-play; [ "$(scene)" = PlayScene ] || break; done
 wait_scene ResultScene 60 || bad '結果まで行かない'
 sleep 5; shot 7-result
+# 結果の画面が「写真」に入る →「リプレイ」→「戻る」→「もう一度」で同じ曲がまた始まる
+for _ in $(seq 1 30); do adb shell ls /sdcard/Pictures/TakeTaiko 2>/dev/null | grep -q png && break; sleep 1; done
+adb shell ls -l /sdcard/Pictures/TakeTaiko | tail -2; adb shell ls /sdcard/Pictures/TakeTaiko | grep -q png || bad '結果の画面が「写真」に入っていない'
+shot 7-result2; tap 2025 100; wait_scene PlayScene 30 || bad '「もう一度」で始まらない'; pressed Extra0; sleep 2; shot 7-again
 
 # 音だけ軽くした同じ曲の zip を送っても、記録が残るか（曲の見分け方は .tja の場所なので、残るはず）
 records() { adb shell "find $DIR/Config -name SongHistory.json -exec cat {} \\;" | python3 -c 'import json,sys; d=json.JSONDecoder(); s=sys.stdin.read().lstrip("\ufeff"); print(json.dumps(d.raw_decode(s)[0].get("Records"), ensure_ascii=False) if s.strip() else "")'; }
@@ -143,12 +156,23 @@ hold -105 100 2500; wait_scene SongSelectScene 20 || bad '特訓の「もどる�
 
 # 着せ替え：名前を書きかえて「適用」。前の名前の後ろにくっつかないこと
 sleep 3; back; wait_scene ModeSelectScene 20 || bad '特訓からモード選択に戻れない'
+# リプレイ：太鼓が出ないので、下のボタンをさわって再生できる →「戻る」で一覧 → 削除の確認を「戻る」で閉じる
+sleep 3; ka_right; sleep 2; don; wait_scene ReplayListScene 20 || bad 'リプレイの一覧に入れない'
+sleep 4; shot 9e-replays; tap 1507 882; wait_scene PlayScene 30 || bad '「再生する」をさわっても始まらない'
+sleep 6; tap 960 300; sleep 3; shot 9f-replay; back; wait_scene ReplayListScene 30 || bad 'リプレイの「戻る」で一覧に戻れない'
+sleep 4; tap 1688 980; sleep 3; shot 9g-delete; back; sleep 2; [ "$(scene)" = ReplayListScene ] || bad '削除をさわっていない'
+back; wait_scene ModeSelectScene 20 || bad 'リプレイからモード選択に戻れない'
 sleep 3; ka_right; sleep 2; don; wait_scene DressingScene 20 || bad '着せ替えに入れない'
 sleep 4; shot 10-dressing; for n in 1 2 3; do tap 165 $((118 + 160 * n)); sleep 2; shot "10-dressing$n"; done
 tap 1141 116; sleep 4; adb shell input text Taro; sleep 1; adb shell input keyevent KEYCODE_ENTER; sleep 4; shot 10a-name
 tap 2025 150; sleep 3; pressed Apply; shot 10b-applied
 adb shell "find $DIR -name NamePlateConfig.json -exec grep -H '\"name\"' {} \;" > names.txt; cat names.txt; grep -q '"Taro"' names.txt || bad '着せ替えの名前が保存されていない'
 back; wait_scene ModeSelectScene 20 || bad '着せ替えから戻れない'
+# タイミング調整：太鼓を出さないで「はじめる」をさわれる → 測っている間は太鼓が出る →「戻る」
+sleep 2; tap 2025 100; sleep 3; tap 165 545; sleep 1; tap 1700 65; wait_scene TimingCalibrationScene 20 || bad 'タイミング調整に入れない'
+sleep 3; shot 11-timing; tap 1330 848; sleep 4; shot 11a-timing
+back; sleep 3; [ "$(scene)" = TimingCalibrationScene ] || bad '「はじめる」で測り始めていない'   # 測っている間の「戻る」は、測るのをやめるだけ
+back; wait_scene ModeSelectScene 20 || bad 'タイミング調整から戻れない'
 
 notes | grep -E '振動' || bad '振動の準備をしていない'
 adb shell dumpsys vibrator_manager 2>/dev/null | grep -i takerai | tail -3

@@ -140,13 +140,23 @@ internal static class RecycleBin
             {
                 try
                 {
-                    byte[] data = File.ReadAllBytes(record);
+                    byte[] data = ReadRecordFile(record);
                     if (ReadRecord(data) is not (string original, long time) || into.TryGetValue(original, out var known) && time <= known.Time) continue;
                     string content = Path.Combine(user, "$R" + Path.GetFileName(record)[2..]);
                     if (File.Exists(content) || Directory.Exists(content)) into[original] = (content, record, time);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
+    }
+
+    // 入れた直後は、ほかのソフト（ウイルス対策など）が記録を開いていて読めないことがある。飛ばすと「見つからない」になるので、少し待って読み直す
+    private static byte[] ReadRecordFile(string record)
+    {
+        for (int tries = 0; ; tries++)
+        {
+            try { return File.ReadAllBytes(record); }
+            catch (IOException ex) when (tries < 4 && ex is not FileNotFoundException) { Thread.Sleep(50); }
+        }
     }
 
     internal static (string Path, long Time)? ReadRecord(byte[] data)

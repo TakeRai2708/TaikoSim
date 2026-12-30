@@ -45,6 +45,8 @@ namespace TakeTaikoSimulator.Graphics
         private static DancerType?[] slotTypes = Array.Empty<DancerType?>();
         private static float[] slotPercent = Array.Empty<float>();
         private static readonly List<Texture2D> loaded = new();
+        internal static IReadOnlyList<Texture2D> LoadedTextures => loaded;   // 演奏の前に GPU で準備しておく用（SkinManager.WarmTextures）
+        internal static int LoadCount { get; private set; }   // 捨てた絵の番号は使い回されるので、読み直した回数で見分ける
 
         // ===== 1曲ぶんの動き =====
         private enum State { Hidden, In, Loop, Out }
@@ -58,6 +60,7 @@ namespace TakeTaikoSimulator.Graphics
         {
             foreach (Texture2D texture in loaded) Raylib.UnloadTexture(texture);
             loaded.Clear();
+            LoadCount++;
             slotTypes = Array.Empty<DancerType?>();
             slotPercent = Array.Empty<float>();
         }

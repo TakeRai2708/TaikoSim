@@ -10,6 +10,7 @@ Visual Studioでは **TakeTaikoSimulator → Scenes → 画面名** の順に開
 | 曲・難易度選択 | [Scenes/SongSelect](TakeTaikoSimulator/Scenes/SongSelect) | `SongSelectScene.cs`：ジャンル・曲一覧、検索、難易度選択。`LocalDifficultyScene.cs`：2Pの難易度選択。`SongLoading.cs`：曲開始前の幕 |
 | 演奏 | [Scenes/Play](TakeTaikoSimulator/Scenes/Play) | `PlayScene.cs`：ノーツ・判定・入力・同期。`PlayScene.Local.cs` / `LocalPlayScene.cs`：2P。その他のファイルは下表 |
 | 特訓 | [Scenes/Training](TakeTaikoSimulator/Scenes/Training) | `TrainingScene.cs`：一時停止・再開など。`TrainingTimeline.cs`：小節・時刻。`TrainingScrollMotion.cs`：小節移動のイージング |
+| リプレイ | [Scenes/Replay](TakeTaikoSimulator/Scenes/Replay) | `ReplayListScene.cs`：一覧・保護・削除。再生は `Scenes/Play/PlayScene.Replay.cs`、保存は `Charts/Replay.cs` |
 | 通常リザルト | [Scenes/Result](TakeTaikoSimulator/Scenes/Result) | `ResultScene.cs`：結果表示・自己ベスト更新の帯 |
 | 段位道場 | [Scenes/Dan](TakeTaikoSimulator/Scenes/Dan) | `DanSelect*`：段位選択。`DanPanel*`：演奏中の条件。`DanShutter.cs`：曲間。`DanLoading.cs`：開始演出。`DanResult*`：結果。`AStyle`はスキン描画部分 |
 | 着せ替え | [Scenes/Dressing](TakeTaikoSimulator/Scenes/Dressing) | `DressingScene.cs`：名前・獲得済み段位・どんちゃん・ぷちキャラ・プレートの選択と適用 |

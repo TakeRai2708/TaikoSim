@@ -26,7 +26,9 @@ namespace TakeTaikoSimulator.UI
         private static readonly float[] SpeedValues =
             { 1.1f, 1.2f, 1.3f, 1.4f, 1.5f, 1.6f, 1.7f, 1.8f, 1.9f, 2.0f, 2.5f, 3.0f, 3.5f, 4.0f };
 
-        private static GameConfig Cfg => ConfigManager.Game;
+        /// <summary>リプレイを見ている間：演奏したときのオプション（今の設定ではなく、こちらの札を出す）。null なら今の設定</summary>
+        public static GameConfig? ReplayOptions { get; set; }
+        public static GameConfig Cfg => ReplayOptions ?? ConfigManager.Game;
 
         /// <summary>特訓だけのオート（P キー）。設定は変えないので、ここで札だけ合わせる。null なら設定どおり</summary>
         public static bool? AutoOverride { get; set; }

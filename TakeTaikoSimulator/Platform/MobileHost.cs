@@ -10,6 +10,13 @@ public static class MobileHost
     // ログを保存して、送る画面を開く（設定の「データ」）
     public static Func<bool>? SaveLog;
 
+    // 結果の画面の絵（PNG のファイル）を、「写真」に入れる。裏のスレッドから呼ばれる。入れられたら true（iPhone は許可を待つので、頼めたら true）
+    public static Func<string, bool>? SavePicture;
+    // 曲や段位の足し方（曲が無い画面・設定の「曲」）
+    public static string AddSongs => OperatingSystem.IsIOS()
+        ? "「ファイル」アプリの TakeTaiko に、曲やスキンの zip かフォルダを置いて、アプリを開き直します"
+        : "パソコンの「スマホに入れる.cmd」で送るか、zip をスマホの Android/media/（TakeTaiko）/Songs に置いて、アプリを開き直します";
+
     // 設定を読んだあと（スマホ用の初期値を入れる）
     public static Action? ConfigLoaded;
     // 毎フレーム、画面の処理の前（タッチを、太鼓のキーに直す）

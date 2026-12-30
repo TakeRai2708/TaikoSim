@@ -291,6 +291,14 @@ namespace TakeTaikoSimulator.UI
             FontManager.Draw(text, x, y, size, TextColor);
         }
 
+        // 漢字1文字の、見えている所のまん中（字の行の上から測った距離）。文が違っても同じ値なので、横に並べた字の高さがそろう
+        public static float InkMiddle(float size) => FontManager.MeasureInk("国", size) is var ink ? ink.Y + ink.Height / 2f : 0f;
+
+        /// <summary>middle：字の上下のまん中を置く高さ。横に並ぶボタンやスイッチと、同じ値を渡せばそろう
+        ///   （12/30 たけらい「ところどころ文字の位置バラバラなところ多くない？」：字の行の上を1つずつ手で決めていて、ボタンと最大 6px ずれていた）</summary>
+        public static void TextAt(string text, float x, float middle, float size, Color color) =>
+            FontManager.Draw(text, x, MathF.Round(middle - InkMiddle(size)), size, color);
+
         // 四角の真ん中に文字を書く
         public static void DrawCentered(string text, Rectangle area, float size, Color color)
         {
@@ -337,7 +345,7 @@ namespace TakeTaikoSimulator.UI
         public static bool Checkbox(Rectangle area, string text, bool value)
         {
             bool hover = Hovering(area);
-            Label(text, area.X, area.Y + 4, 26);
+            TextAt(text, area.X, area.Y + area.Height / 2f, 26, TextColor);
 
             // ON/OFF は共通の丸いノブにする。丸は 0.1秒くらいでスッとすべって、色もじわっと変わる
             Rectangle track = new Rectangle(area.X + area.Width - 70, area.Y + (area.Height - 34) / 2f, 66, 34);
@@ -564,7 +572,7 @@ namespace TakeTaikoSimulator.UI
                 Rectangle item = new Rectangle(area.X + 3f + i * cell, area.Y + 3f, cell, area.Height - 6f);
                 bool hover = Hovering(item);
                 float h = Approach($"seg:{id}:{i}", hover && i != selected ? 1f : 0f, 18f);
-                DrawCentered(options[i], item, 22, i == selected ? OnAccentColor : Lerp(SubTextColor, TextColor, h));
+                DrawCentered(options[i], item, TouchSized(area) ? 32 : 22, i == selected ? OnAccentColor : Lerp(SubTextColor, TextColor, h));
                 if (Clicked(item)) result = i;
             }
             return result;
@@ -598,8 +606,9 @@ namespace TakeTaikoSimulator.UI
             SmoothShapes.Border(area, ControlRadius, 1.5f, Lerp(BorderColor, AccentColor, openGlow));
 
             string text = (selected >= 0 && selected < options.Length) ? options[selected] : "-";
-            FontManager.Draw(FitDropdownText(text, area.Width - 58), area.X + 16,
-                area.Y + (area.Height - FontManager.Measure(text, 26).Y) / 2f, 26, TextColor);
+            float size = DropdownSize(area);
+            FontManager.Draw(FitDropdownText(text, area.Width - 58, size), area.X + 16,
+                area.Y + (area.Height - FontManager.Measure(text, size).Y) / 2f, size, TextColor);
             // 下向きの「く」の字(線で描く。字の「▼」より細くてきれい)
             Vector2 chevron = new Vector2(area.X + area.Width - 28, area.Y + area.Height / 2f + 3);
             SmoothShapes.Line(chevron + new Vector2(-8, -8), chevron, 2.5f, SubTextColor);
@@ -613,18 +622,24 @@ namespace TakeTaikoSimulator.UI
                 popupOptions = options;
                 popupSelected = selected;
                 popupRows = Math.Min(options.Length, Math.Max(1, maxVisibleRows));
+                if (TouchSized(area)) popupRows = Math.Min(popupRows, Math.Max(1, (int)((Math.Max(area.Y, Screen.Height - area.Y - area.Height) - 12) / DropdownRow(area))));   // 画面に入る数だけ
                 popupFirst = Math.Clamp(selected - popupRows / 2, 0, Math.Max(0, options.Length - popupRows));
             }
 
             return selected;
         }
 
+        // 高さ 80px 以上のプルダウンは、指でさわる用（スマホの検索）。字も、開いた一覧の1行も大きくする
+        private static bool TouchSized(Rectangle area) => area.Height >= 80;
+        private static float DropdownSize(Rectangle area) => TouchSized(area) ? 36 : 26;
+        private static float DropdownRow(Rectangle area) => TouchSized(area) ? 74 : 40;
+
         // プルダウンの一覧を描く(他の部品より上に出したいので、全部描いた最後に呼ぶ)
         public static void DrawPopups()
         {
             if (popupId == null) return;
 
-            const float itemHeight = 40f;
+            float itemHeight = DropdownRow(popupAnchor), size = DropdownSize(popupAnchor);
             Rectangle list = new Rectangle(popupAnchor.X, popupAnchor.Y + popupAnchor.Height, popupAnchor.Width, itemHeight * popupRows);
 
             // 下にはみ出すなら上に出す
@@ -651,8 +666,8 @@ namespace TakeTaikoSimulator.UI
                 if (i == popupSelected || hover) SmoothShapes.Rectangle(pill, 7f, i == popupSelected ? BoxHoverColor : BoxColor);
                 if (i == popupSelected) SmoothShapes.Rounded(new Rectangle(pill.X, pill.Y + 8, 4, pill.Height - 16), 1f, 4, AccentColor);
 
-                FontManager.Draw(FitDropdownText(popupOptions[i], item.Width - 32), item.X + 16,
-                    item.Y + (item.Height - FontManager.Measure(popupOptions[i], 26).Y) / 2f, 26, i == popupSelected || hover ? TextColor : SubTextColor);
+                FontManager.Draw(FitDropdownText(popupOptions[i], item.Width - 32, size), item.X + 16,
+                    item.Y + (item.Height - FontManager.Measure(popupOptions[i], size).Y) / 2f, size, i == popupSelected || hover ? TextColor : SubTextColor);
 
                 if (hover && mousePressed && !popupJustOpened)
                 {
@@ -676,11 +691,11 @@ namespace TakeTaikoSimulator.UI
         }
 
         // 長いスキン名なども矢印やパネルの外に重ならないようにする
-        private static string FitDropdownText(string text, float maxWidth)
+        private static string FitDropdownText(string text, float maxWidth, float size)
         {
-            if (FontManager.Measure(text, 26).X <= maxWidth) return text;
+            if (FontManager.Measure(text, size).X <= maxWidth) return text;
             string cut = text;
-            while (cut.Length > 1 && FontManager.Measure(cut + "…", 26).X > maxWidth)
+            while (cut.Length > 1 && FontManager.Measure(cut + "…", size).X > maxWidth)
                 cut = cut[..^1];
             return cut + "…";
         }

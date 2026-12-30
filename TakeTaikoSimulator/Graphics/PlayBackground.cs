@@ -21,14 +21,19 @@ namespace TakeTaikoSimulator.Graphics
         // 上の背景がクリアに変わるときの濃さ(0.2秒でじわっと)。11/19 TaikøNauts の録画で、上の背景の色が約0.18秒で変わっていた
         //   12/28：クリアでなくなったときも同じ長さで戻す。前は1コマで消えていて、ゲージが線の前後にいると背景がチカチカした
         private const double ClearFadeSeconds = 0.2;
+        // 下の背景が消える・戻る長さ。12/29 たけらい「クリアに切り替わるとき急に切り替わるときある」：
+        //   ・消えかけでクリアに戻ると、1コマで濃さ 100% になっていた → 今の濃さから続けて濃くする
+        //   ・下の帯が1コマで消えていた → 上の背景と同じ長さでだんだん変える
+        //   ・初めから出すときは、雲や波がせり上がる素材の登場の動きを、薄くせずそのまま見せる
+        private const double LowerFadeSeconds = 0.25;
 
         // クリアの背景の出かた。amount … 濃さの進み(0〜1)、seconds … 出てからの秒（消えていく間も動きは続ける）
         internal struct ClearLook
         {
             private bool on;
-            private double amount;
+            private double amount, lower;
             public double Seconds { get; private set; }
-            public readonly bool Visible => on || amount > 0;
+            public readonly bool Visible => on || amount > 0 || lower > 0;
             public readonly bool On => on;
 
             public void Update(double dt, bool isClear)
@@ -36,14 +41,18 @@ namespace TakeTaikoSimulator.Graphics
                 dt = Math.Max(0, dt);
                 bool shown = Visible;
                 if (shown) Seconds += dt;
-                if (isClear && !shown) Seconds = 0;   // 消えきる前にクリアに戻ったら、登場の動きをやり直さず続ける
-                if (isClear == on) amount = Math.Clamp(amount + (on ? dt : -dt) / ClearFadeSeconds, 0, 1);
+                if (isClear && !shown) { Seconds = 0; lower = 1; }   // 消えきる前にクリアに戻ったら、登場の動きをやり直さず続ける
+                if (isClear == on)
+                {
+                    amount = Math.Clamp(amount + (on ? dt : -dt) / ClearFadeSeconds, 0, 1);
+                    lower = Math.Clamp(lower + (on ? dt : -dt) / LowerFadeSeconds, 0, 1);
+                }
                 on = isClear;
             }
 
             public readonly float Fade => (float)(1 - (1 - amount) * (1 - amount)); // はじめ速く、あとゆっくり
-            // 下の背景は、出るときは素材の登場の動きにまかせて、消えるときだけだんだん薄くする
-            public readonly float LowerFade => on ? 1f : Fade;
+            // 下の背景の濃さ（始まりと終わりをゆるやかに）
+            public readonly float LowerFade => (float)(lower * lower * (3 - 2 * lower));
         }
         private int generation = -1;
 
@@ -131,11 +140,12 @@ namespace TakeTaikoSimulator.Graphics
             Screen.EndScissorMode();
 
             if (scale != 1) Screen.BeginScissorMode(viewportX, viewportY, (int)(1920 * scale), (int)(1080 * scale));
-            bool useFooter = clear.On && skin.LowerClear.Length > 0
-                ? skin.ClearUseFooter : skin.NormalUseFooter;
-            if (useFooter && skin.Footer is Texture2D footer)
+            // 帯を出すかどうかが、ふつうとクリアで違うときは、背景と一緒にだんだん変える
+            float footerNormal = skin.NormalUseFooter ? 1f : 0f, footerClear = skin.LowerClear.Length == 0 ? footerNormal : skin.ClearUseFooter ? 1f : 0f;
+            float footerAlpha = footerNormal + (footerClear - footerNormal) * clear.Fade;
+            if (footerAlpha > 0f && skin.Footer is Texture2D footer)
                 Raylib.DrawTextureEx(footer, new Vector2(skin.FooterX, 1080 - footer.Height + skin.FooterY),
-                    0f, 1f, Color.White);
+                    0f, 1f, Raylib.ColorAlpha(Color.White, footerAlpha));
             if (scale != 1) Screen.EndScissorMode();
 
             // 魂ゲージ MAX の演出(Mob)。aup2 は 1920×1080 の画面まるごとのキャンバスなので y=0 で置く
@@ -169,6 +179,15 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         internal static void ReloadSkin() => Randomize();
+
+        // 動きのファイルが無いことを、選曲に戻ったときに1回だけ知らせる（null まだ無い → true 知らせる → false 知らせた）
+        private static bool? missingNotice;
+        internal static bool TakeMissingNotice()
+        {
+            if (missingNotice != true) return false;
+            missingNotice = false;
+            return true;
+        }
 
         // 曲ごとに、上の背景・下の背景・クリアの背景・下の帯(Footer)を、それぞれランダムに選び直す
         //   11/19 たけらい「背景全体の種類をランダムで表示」。TaikøNauts の説明書：フォルダ単位でランダム（songGenreID が default のものだけ）
@@ -262,6 +281,13 @@ namespace TakeTaikoSimulator.Graphics
                     // 提供スキンのreferencePoint=0（左上基準）。別形式は誤った位置に描かない。
                     if (ReadInt(footer, "referencePoint", 0) == 0)
                         skin.Footer = SkinManager.GetTexture(footer + "/0.png");
+                }
+                // 絵はあるのに動きのファイル（Anime.aup2）が無いと、何も描けずに真っ暗になる。前のスマホ用の zip は .aup2 を入れ忘れていた
+                //   （12/25・12/30 たけらいの S25：背景が出ない・踊り子が組によって出ない）
+                if (upper != null && skin.UpperNormal.Length == 0 && normal != null && skin.LowerNormal.Length == 0)
+                {
+                    Console.WriteLine("[Background] 背景を動かすファイル（Anime.aup2）がスキンに無いので、背景を表示できません");
+                    missingNotice ??= true;
                 }
                 Console.WriteLine($"[Background] 上:{upper ?? "なし"} 下:{normal ?? "なし"} クリア:{clear ?? "なし"} 帯:{footer ?? "なし"}");
             }

@@ -13,6 +13,7 @@ namespace TakeTaikoSimulator.Charts
     {
         public static int ActiveProfile => 1;
         public static string KeyFor(string path) => path;
+        public static void SaveDanBest(string key, IEnumerable<(string Key, long Value, bool Less)> values) => throw new InvalidOperationException();
         public static void SaveDanRecord(string key, DanClearRecord record, int danIndex = -1) => throw new InvalidOperationException();
     }
     internal static class Chart

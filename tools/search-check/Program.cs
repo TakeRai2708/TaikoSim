@@ -16,4 +16,6 @@ var spaced=new SongEntry {Title="Angel  Dream",Subtitle="さいたま　２０�
 bool Spaced(string text)=>SongSearch.MatchesFilters(spaced,loose,SongSearch.Normalize(text));
 Check(Spaced("angeldream"),"曲名のスペースを無視");Check(Spaced("angel dream"),"スペースの数が違っても一致");Check(Spaced(" An gel　Dream "),"入力のスペース（全角も）を無視");
 Check(Spaced("さいたま2000"),"全角スペースを無視");Check(Spaced("　 "),"スペースだけなら条件なし");Check(!Spaced("dreamさい"),"曲名とサブタイトルをつないで一致させない");
+var dots=new SongEntry {Title="ス・マ・イ・ル"};bool Dots(string text)=>SongSearch.MatchesFilters(dots,loose,SongSearch.Normalize(text));
+Check(Dots("スマイル")&&Dots("ス・マ・イ・ル")&&Dots("す·ま"),"「・」があってもなくても一致");Check(!Dots("スイル"),"「・」のほかは飛ばさない");
 Console.WriteLine($"PASS: {passed} search filter checks");

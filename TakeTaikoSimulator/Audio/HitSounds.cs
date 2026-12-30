@@ -146,8 +146,8 @@ namespace TakeTaikoSimulator.Audio
             Entry selected = list[FindIndex(key)];
             string? don = Existing(selected.Don) ?? list[0].Don;
             string? ka = Existing(selected.Ka) ?? list[0].Ka;
-            return (don == null ? null : SoundEffect.Load(don, out _, 1),
-                    ka == null ? null : SoundEffect.Load(ka, out _, 1));
+            return (don == null ? null : SoundEffect.Load(don, out _, 1, trimHead: true),
+                    ka == null ? null : SoundEffect.Load(ka, out _, 1, trimHead: true));
         }
 
         private static string? Existing(string? path) => path != null && File.Exists(path) ? path : null;

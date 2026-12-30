@@ -5,6 +5,7 @@ using CoreGraphics;
 using Foundation;
 using ManagedBass;
 using ObjCRuntime;
+using Photos;
 using UIKit;
 
 namespace TakeTaiko.Mobile;
@@ -149,6 +150,28 @@ internal static class TakeActivity
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.WriteLine("ログを保存できない: " + ex.Message); return null; }
     }
 
+    // 絵（PNG のファイル）を「写真」に入れて、元のファイルを消す。はじめの1回だけ、許可を聞かれる。裏のスレッドから呼ぶこと
+    internal static bool SavePicture(string path)
+    {
+        using var done = new ManualResetEventSlim();
+        bool saved = false;
+        PHPhotoLibrary.RequestAuthorization(PHAccessLevel.AddOnly, status =>
+        {
+            if (status is not (PHAuthorizationStatus.Authorized or PHAuthorizationStatus.Limited)) { Console.WriteLine("[iOS] 写真に入れる許可がない: " + status); done.Set(); return; }
+            PHPhotoLibrary.SharedPhotoLibrary.PerformChanges(
+                () => PHAssetCreationRequest.CreationRequestForAsset().AddResource(PHAssetResourceType.Photo, NSUrl.FromFilename(path), null),
+                (ok, error) =>
+                {
+                    if (ok) { try { File.Delete(path); } catch (IOException) { } }
+                    Console.WriteLine(ok ? "[iOS] 写真に入れた" : "[iOS] 写真に入れられない: " + error?.LocalizedDescription);
+                    saved = ok;
+                    done.Set();
+                });
+        });
+        done.Wait();   // 許可の窓を閉じるまで待つ（裏のスレッドなので、ゲームは止まらない）
+        return saved;
+    }
+
     // ログを、保存・コピー・共有画面を開く。保存できたら true
     internal static bool ShareLog()
     {
@@ -173,13 +196,13 @@ internal static class TakeActivity
     }
 
     // 文字入力の窓を出す（日本語も入れられる）。［決定］で入れた文字、やめたら null を渡す（画面のスレッドから呼ばれる）
-    internal static void AskText(Action<string?> done)
+    internal static void AskText(string now, bool lines, Action<string?> done)
     {
         UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
         {
             if (screen == null || screen.PresentedViewController != null) { done(null); return; }
             UIAlertController box = UIAlertController.Create("文字を入力", null, UIAlertControllerStyle.Alert);
-            box.AddTextField(field => field.ReturnKeyType = UIReturnKeyType.Done);
+            box.AddTextField(field => { field.ReturnKeyType = UIReturnKeyType.Done; field.Text = now.Replace('\n', ' '); field.ClearButtonMode = UITextFieldViewMode.WhileEditing; });
             void Send(string? text)
             {
                 done(text);
@@ -189,7 +212,7 @@ internal static class TakeActivity
             box.AddAction(UIAlertAction.Create("キャンセル", UIAlertActionStyle.Cancel, _ => Send(null)));
             box.AddAction(enter);
             box.PreferredAction = enter;   // キーボードの「完了」でも決定になる
-            screen.PresentViewController(box, true, null);
+            screen.PresentViewController(box, true, () => box.TextFields?[0].SelectAll(null));   // 今の字を全部選んでおく（打てば入れかわる）
         });
     }
 

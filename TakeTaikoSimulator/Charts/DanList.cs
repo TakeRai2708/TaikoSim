@@ -39,6 +39,10 @@ namespace TakeTaikoSimulator.Charts
             thread.Start();
         }
 
+        /// <summary>みんなで段位：配られた段位には絵が入っていないので、自分の段位フォルダの絵を使う
+        ///   （12/30 たけらい「切り替えアニメの時の段プレート表示されてない」）</summary>
+        internal static void BorrowImages(DanCourse course) => course.UseImagesOf(Categories.SelectMany(c => c.Courses));
+
         /// <summary>もう一度読み直す(段位選択画面の F2)</summary>
         public static void Reload()
         {

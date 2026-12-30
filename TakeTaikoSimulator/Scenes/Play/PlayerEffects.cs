@@ -179,10 +179,17 @@ namespace TakeTaikoSimulator.Scenes
         //               0.22秒から薄くなって、0.33秒で消える
         //   音符：白い光(Note_Flush)が0.17秒かけて重なって真っ白になり、そのあと0.15秒で消える
         private const float FlightSeconds = 0.50f;
+        // 飛ぶ道：円の弧の上を、同じ速さで回る（12/30 たけらい「ノーツが飛んでいく軌道が微妙に違うわ」）
+        //   録画 2026-12-30 01-03-13.mkv（60fps）の 11個・169点を測ると、中心 (1271.4, 686.3)・半径 719・1コマ 3.89度・30コマで、ずれは最大 1.6px。
+        //   前は「まっすぐ＋sin の山」で、途中で最大 75px ずれていた（右へ早く進みすぎ・山が低い）
+        //   下の数字は、音符の絵(195×195)の真ん中を置く場所（絵の丸の中心は、真ん中から右へ 0.5・上へ 1.5px ずれている）
+        private const float ArcX = 1271.4f, ArcY = 688.3f, ArcRadius = 719f, ArcFrom = 205.08f, ArcTurn = 116.70f;
         // 魂の場所・山なりの高さ（マイナスなら下へ）・着いたときの大きさ。ふだんは1人で遊ぶときの値
         //   オンラインの3〜4人では、ほかの人の段を通らないように低く飛ばす（12/22 たけらい。PlayScene.Band.cs の BandFlight）
-        private float soulX = 1833f, soulY = 246f, flightHeight = 330f, soulScale = 1f;
-        public void SetFlight(float x, float y, float height, float scale) => (soulX, soulY, flightHeight, soulScale) = (x, y, height, scale);
+        public const float SoulX = 1836.5f, SoulY = 243.5f;
+        private float soulX = SoulX, soulY = SoulY, soulScale = 1f;
+        private float? flightHeight;   // null なら円の弧（魂が判定枠より下なら、上下を逆にした弧）
+        public void SetFlight(float x, float y, float? height, float scale) => (soulX, soulY, flightHeight, soulScale) = (x, y, height, scale);
         private const float ArrivalSeconds = 0.33f;
         private const float SoulRingYellowAt = 0.075f, SoulRingRedAt = 0.22f;
         private const float SoulRingFadeStart = 0.22f, SoulRingFadeEnd = 0.33f;
@@ -426,8 +433,15 @@ namespace TakeTaikoSimulator.Scenes
         private Vector2 FlightPosition(float age)
         {
             float progress = Math.Clamp(age / FlightSeconds, 0f, 1f);
+            if (flightHeight is not float height)
+            {
+                float angle = (ArcFrom + ArcTurn * progress) * MathF.PI / 180f;
+                float y = ArcY + MathF.Sin(angle) * ArcRadius;
+                if (soulY > judgeY) y = judgeY + (judgeY - y) * (soulY - judgeY) / (judgeY - SoulY);
+                return new Vector2(ArcX + MathF.Cos(angle) * ArcRadius, y);
+            }
             return new Vector2(judgeX + (soulX - judgeX) * progress,
-                judgeY + (soulY - judgeY) * progress - MathF.Sin(progress * MathF.PI) * flightHeight);
+                judgeY + (soulY - judgeY) * progress - MathF.Sin(progress * MathF.PI) * height);
         }
 
         // 通常音符も連打も同じ軌道。魂の到着演出は飛翔が終わった瞬間に開始する。
@@ -752,17 +766,23 @@ namespace TakeTaikoSimulator.Scenes
             //   左は面が上・右は縁が上になって、左右で見た目がちがった（12/23 たけらい「4つ同時に押した時を見て」）
             foreach (int part in ConfigManager.Game.MiniTaikoKaOnTop ? MiniTaikoKaTop : MiniTaikoDonTop)
             {
-                if (drumLight[part] <= 0f) continue;
-                float alpha = MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]) * MiniTaikoLightMax;
+                float alpha = MiniTaikoLight(part);
                 if (alpha <= 0f) continue;
-                DrawMiniTaikoFrame(texture, frameOf[part], frameHeight, alpha);
+                // 自分の側はそのまま。まん中をこえたにじみは、反対側の同じ所（面どうし・縁どうし）が光っている分だけ引っこめる
+                bool right = part is (int)DrumPart.RightDon or (int)DrumPart.RightKa;
+                DrawMiniTaikoHalf(texture, frameOf[part], frameHeight, right, alpha);
+                DrawMiniTaikoHalf(texture, frameOf[part], frameHeight, !right, alpha - MiniTaikoLight(3 - part));
             }
         }
+
+        // いまの光の濃さ（光っていなければ 0）。DrumPart は左右対称の並び（左縁・左面・右面・右縁）なので、反対側は 3 − 番号
+        private float MiniTaikoLight(int part) =>
+            drumLight[part] <= 0f ? 0f : MiniTaikoAlpha(MiniTaikoSeconds - drumLight[part]) * MiniTaikoLightMax;
 
         // 光のいちばん濃いところ（12/21 たけらい「A-styleは80でrは１００かな」：サンプルで見くらべて決めた）
         //   A-Style の MiniTaiko.png の光は不透明（255）で、下の太鼓の点々が見えない → 8割にして少し透けさせる
         //   12/25 R-Style：TaikøNauts の録画と絵を重ねたら、4か所とも絵の濃さ × 0.90 だった → 0.9
-        private static float MiniTaikoLightMax => SkinManager.CurrentName switch { "A-Style" => 0.8f, "R-Style" => 0.9f, _ => 1f };
+        private static float MiniTaikoLightMax => SkinManager.StyleName switch { "A-Style" => 0.8f, "R-Style" => 0.9f, _ => 1f };
 
         // 叩いてからの秒 → 濃さ（MiniTaikoCurve を直線でつなぐ）
         private static float MiniTaikoAlpha(float t)
@@ -777,12 +797,24 @@ namespace TakeTaikoSimulator.Scenes
             return 0f;
         }
 
-        // 光の絵はまわりがぼけていて、太鼓のまん中の線を 8px くらいこえて、反対側にうすくにじむ。TaikøNauts も同じなので、切らない
+        // 光の絵はまわりがぼけていて、太鼓のまん中の線を 8px くらいこえて、反対側にうすくにじむ。TaikøNauts も同じなので、片側だけのときは切らない
         //   （12/23 に一度まん中で切ったが、12/25 の録画で、にじみの濃さが絵のとおりだったので戻した）
+        //   12/29 たけらい「中心の交わるところが微妙に重なっててそこだけ色が濃くなっちゃう」→ 左右が両方光るときは、にじみが相手に重なって
+        //   まん中の約 20px だけ濃くなっていた。半分ずつに分けて描き、相手が光っている分だけにじみを引っこめる
         private static void DrawMiniTaikoFrame(Texture2D texture, int frame, float frameHeight, float alpha)
         {
             Rectangle source = new Rectangle(0, frame * frameHeight, texture.Width, frameHeight);
             Rectangle dest = new Rectangle(MiniTaikoX, MiniTaikoY, texture.Width, frameHeight);
+            Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, alpha));
+        }
+
+        // 光の絵の、太鼓のまん中から右半分／左半分だけを描く
+        private static void DrawMiniTaikoHalf(Texture2D texture, int frame, float frameHeight, bool right, float alpha)
+        {
+            if (alpha <= 0f) return;
+            float half = texture.Width / 2, x = right ? half : 0f, width = right ? texture.Width - half : half;
+            Rectangle source = new Rectangle(x, frame * frameHeight, width, frameHeight);
+            Rectangle dest = new Rectangle(MiniTaikoX + x, MiniTaikoY, width, frameHeight);
             Raylib.DrawTexturePro(texture, source, dest, Vector2.Zero, 0f, Raylib.ColorAlpha(Color.White, alpha));
         }
 

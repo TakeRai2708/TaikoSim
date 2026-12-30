@@ -145,15 +145,15 @@ internal sealed partial class RoomPanel
     // チャットの場所：曲が決まる前は右の列、準備中は右下に重ねて開く
     static readonly Rectangle ChatColumn = new(1290, 176, 566, 856), ChatPopup = new(1254, 470, 602, 570);
     Rectangle ChatArea => matchState is "gathering" or "playing" ? ChatPopup : ChatColumn;
-    static Rectangle ChatInner(Rectangle field) => new(field.X + 24, field.Y + 15, field.Width - 48, 32);
+    static Rectangle ChatInner(Rectangle field) => new(field.X + 24, TextField.CenterY(field, 24), field.Width - 48, 32);
     static Rectangle ChatField(Rectangle area) => new(area.X + 30, area.Y + area.Height - 82, area.Width - 60, 56);
 
     void DrawChat(Rectangle area, bool popup)
     {
         if (popup) SmoothShapes.Rectangle(area, 32, Gui.BackgroundColor);   // 後ろの字が透けて読みにくくならないように
         Panel(area, 32);
-        FontManager.Draw("チャット", area.X + 34, area.Y + 24, 28, Gui.SubTextColor);
-        if (popup) FontManager.Draw("Esc で閉じる", area.X + area.Width - 170, area.Y + 30, 20, Gui.MutedTextColor);
+        Gui.TextAt("チャット", area.X + 40, area.Y + 44, 26, Gui.SubTextColor);
+        if (popup) Gui.TextAt("Esc で閉じる", area.X + area.Width - 170, area.Y + 44, 20, Gui.MutedTextColor);
 
         // 新しいものを下から積む。入りきらない古いものは出さない
         Rectangle field = ChatField(area);
@@ -176,18 +176,18 @@ internal sealed partial class RoomPanel
             float x = line.Me ? area.X + area.Width - 30 - width : area.X + 30, y = bottom;
             if (!line.Me)
             {
-                FontManager.Draw(line.Name, x + 6, y, 18, Gui.MutedTextColor);
+                Gui.TextAt(line.Name, x + 6, y + 10, 18, Gui.MutedTextColor);
                 y += 24;
             }
             SmoothShapes.Rectangle(new(x, y, width, box), 20, line.Me ? Gui.AccentColor : Gui.BoxHoverColor);
             for (int k = 0; k < line.Lines.Count; k++)
-                FontManager.Draw(line.Lines[k], x + 20, y + 9 + k * lineHeight, ChatTextSize, line.Me ? Gui.OnAccentColor : Gui.TextColor);
+                Gui.TextAt(line.Lines[k], x + 20, y + 9 + (k + 0.5f) * lineHeight, ChatTextSize, line.Me ? Gui.OnAccentColor : Gui.TextColor);
         }
 
         SmoothShapes.Rectangle(field, 28, Gui.BoxColor);
         SmoothShapes.Border(field, 28, chatting ? 2f : 1.5f, chatting ? Gui.AccentColor : Gui.BorderColor);
         if (chatting) TextField.Draw(chatInput, field, ChatInner(field), 24, true);
-        else FontManager.Draw("メッセージ（Enter で送信）", field.X + 24, field.Y + 16, 22, Gui.MutedTextColor);
+        else Gui.TextAt("メッセージ（Enter で送信）", field.X + 30, field.Y + field.Height / 2, 22, Gui.MutedTextColor);
         if (Gui.Clicked(field)) chatting = true;
     }
 
@@ -199,16 +199,17 @@ internal sealed partial class RoomPanel
         SmoothShapes.Border(area, area.Height / 2, 1.5f, hover ? Gui.AccentColor : Gui.BorderColor);
         string text = chat.Count == 0 ? "チャット（クリックで開く）"
             : chat[^1].Notice ? chat[^1].Lines[0] : $"{chat[^1].Name}：{string.Concat(chat[^1].Lines)}";
-        FitText(text, area.X + 28, area.Y + 16, area.Width - 56, 24, chat.Count == 0 ? Gui.MutedTextColor : Gui.TextColor);
+        FitText(text, area.X + 28, area.Y + area.Height / 2, area.Width - 56, 24, chat.Count == 0 ? Gui.MutedTextColor : Gui.TextColor);
         if (Gui.Clicked(area)) chatting = true;
     }
 
     // ===== 部品 =====
 
-    static void FitText(string text, float x, float y, float width, float size, Color color)
+    // middle：字の上下のまん中の高さ（Gui.TextAt と同じ）
+    static void FitText(string text, float x, float middle, float width, float size, Color color)
     {
         float w = FontManager.Measure(text, size).X;
-        FontManager.Draw(text, x, y, w > width ? size * width / w : size, color);
+        Gui.TextAt(text, x, middle, w > width ? size * width / w : size, color);
     }
 
     static void Panel(Rectangle area, float radius)
@@ -329,13 +330,13 @@ internal sealed partial class RoomPanel
     void DrawHeader()
     {
         RoomClient room = client!;
-        FitText(room.Name, 64, 34, 1060, 54, Gui.TextColor);
+        FitText(room.Name, 64, 64, 1060, 54, Gui.TextColor);
         if (Gui.Button(new(1146, 46, 124, 60), "設定", 23)) Game.OpenSettingsPanel();
         float x = Pill(Labels[Math.Max(0, Array.IndexOf(Modes, room.Mode))], 64, 110, 36, true);
         x = Pill($"{count} / {roomMax} 人", x, 110, 36, false);
         // 公開ルームなのに一覧に載せられていないときは、理由を出す（ID を教えれば入れる）
         string notice = message.Length == 0 && room.Host && room.Mode == "public" ? connector!.ListProblem : message;
-        FitText(notice, x + 10, 114, 1260 - x, 24, Gui.SakuraColor);
+        FitText(notice, x + 10, 128, 1260 - x, 24, Gui.SakuraColor);
 
         Rectangle id = new(1290, 46, 310, 60);
         if (room.Mode == "invite")
@@ -353,7 +354,7 @@ internal sealed partial class RoomPanel
             Rectangle copy = new(id.X + id.Width - 96, id.Y + 8, 86, 44), body = new(id.X, id.Y, id.Width - 100, id.Height);
             SmoothShapes.Rectangle(id, 30, Gui.BoxColor);
             SmoothShapes.Border(id, 30, 1.5f, Gui.IsMouseOver(body) ? Gui.AccentColor : Gui.BorderColor);
-            FitText(showId ? connector!.Share(room.Id) : "ID ●●●●●●", id.X + 26, id.Y + (showId ? 22 : 16), id.Width - 136, showId ? 20 : 26, Gui.SubTextColor);
+            FitText(showId ? connector!.Share(room.Id) : "ID ●●●●●●", id.X + 26, id.Y + id.Height / 2, id.Width - 136, showId ? 20 : 26, Gui.SubTextColor);
             if (Gui.Clicked(body)) showId = !showId;
             if (Gui.Button(copy, "コピー", 20))
             {
@@ -424,7 +425,7 @@ internal sealed partial class RoomPanel
         Panel(card, 36);
         bool again = matchState == "finished" && offer.Length == 4 && DanOffer == style.IsDan;   // 遊び方を変えたら、選び直し
         string thing = style.IsDan ? "段位" : "曲";
-        FontManager.Draw(again ? "さっきの" + thing : "つぎの" + thing, 104, 206, 26, Gui.SubTextColor);
+        Gui.TextAt(again ? "さっきの" + thing : "つぎの" + thing, 104, 220, 26, Gui.SubTextColor);
         DrawBatonRule();
         DrawPlayStyle(new(778, 196, 448, 48));
         string picker = members.FirstOrDefault(m => m.Picker)?.Plate.Name ?? "ホスト";
@@ -477,20 +478,21 @@ internal sealed partial class RoomPanel
     void DrawPlayers()
     {
         RoomClient room = client!;
-        FontManager.Draw("プレイヤー", 64, 628, 28, Gui.SubTextColor);
+        const float row = 639;   // この行の字・ボタン・スイッチのまん中
+        Gui.TextAt("プレイヤー", 64, row, 26, Gui.SubTextColor);
         if (room.Host)
         {
             // 選曲担当の決め方（ホストだけ）
-            FontManager.Draw("カードを押すと、選曲担当を変更できます", 222, 634, 20, Gui.MutedTextColor);
-            if (Gui.Button(new(650, 614, 250, 50), "ランダムで決める", 24)) SetPicker(0);
-            bool on = Gui.Checkbox(new(930, 616, 312, 46), "1曲ごとに交代", rotate);
+            Gui.TextAt("カードを押すと、選曲担当を変更できます", 222, row, 20, Gui.MutedTextColor);
+            if (Gui.Button(new(650, row - 25, 250, 50), "ランダムで決める", 24)) SetPicker(0);
+            bool on = Gui.Checkbox(new(930, row - 23, 320, 46), "1曲ごとに交代", rotate);
             if (on != rotate)
             {
                 rotate = on;
                 Run(async () => { await room.Rotate(on); return () => next = 0; });
             }
         }
-        else if (rotate) FontManager.Draw("選曲担当は、参加した順に1曲ごとに交代します", 222, 634, 20, Gui.MutedTextColor);
+        else if (rotate) Gui.TextAt("選曲担当は、参加した順に1曲ごとに交代します", 222, row, 20, Gui.MutedTextColor);
         for (int i = 0; i < roomMax; i++)
         {
             Rectangle slot = new(64 + i % 4 * 298, 676 + i / 4 * 176, 282, 160);
@@ -558,7 +560,7 @@ internal sealed partial class RoomPanel
         if (!style.Baton && !style.IsDan) return;
         if (!CanStyle)
         {
-            FitText(StyleText(style), 226, 208, 536, 23, Gui.SakuraColor);
+            FitText(StyleText(style), 226, 220, 536, 23, Gui.SakuraColor);
             return;
         }
         float x = 222;
@@ -607,8 +609,8 @@ internal sealed partial class RoomPanel
         if (!style.IsDan || style.Dan != DanMode.Shared || !CanStyle) { danCustom = false; return; }
         void Row(string title, string note, float y, int value, Func<int, PlayStyle> set)
         {
-            FontManager.Draw(title, 124, y, 26, Gui.TextColor);
-            FontManager.Draw(note, 124, y + 36, 20, Gui.MutedTextColor);
+            Gui.TextAt(title, 124, y + 15, 26, Gui.TextColor);
+            Gui.TextAt(note, 124, y + 48, 20, Gui.MutedTextColor);
             (string Text, int Step)[] steps = [("−0.50", -50), ("−0.05", -5), ("＋0.05", 5), ("＋0.50", 50)];
             for (int i = 0; i < steps.Length; i++)
                 if (Gui.Button(new(620 + i * 118 + (i >= 2 ? 118 : 0), y + 4, 110, 54), steps[i].Text, 22))
@@ -707,7 +709,7 @@ internal sealed partial class RoomPanel
             return;
         }
         if (!Roles(member, slot.X + 18, slot.Y + 106, 30))
-            FontManager.Draw(member.Me ? "あなた" : "参加中", slot.X + 24, slot.Y + 110, 22, Gui.SubTextColor);
+            Gui.TextAt(member.Me ? "あなた" : "参加中", slot.X + 24, slot.Y + 121, 22, Gui.SubTextColor);
         if (!member.Picker) return;
         // 点滅する丸：外へ広がりながら消える輪
         Vector2 at = new(slot.X + slot.Width - 34, slot.Y + 121);
@@ -761,11 +763,11 @@ internal sealed partial class RoomPanel
         bool playing = matchState == "playing";
         string tag = playing ? "演奏中" : "準備中";
         Pill(tag, 960 - (FontManager.Measure(tag, 46 * 0.62f).X + 46) / 2, 161, 46, true);
-        FontManager.Draw(OfferName().Genre, 266, 208, 22, Gui.SakuraColor);
+        Gui.TextAt(OfferName().Genre, 266, 218, 22, Gui.SakuraColor);
         if (style.Baton || style.IsDan)
         {
             string rule = StyleText(style);
-            FontManager.Draw(rule, 1654 - FontManager.Measure(rule, 22).X, 208, 22, Gui.SakuraColor);
+            Gui.TextAt(rule, 1654 - FontManager.Measure(rule, 22).X, 218, 22, Gui.SakuraColor);
         }
         DrawSongBoard(new(260, 238, 1400, 120), readyCourse);
         if (playing)
@@ -849,6 +851,7 @@ internal sealed partial class RoomPanel
     {
         DanCourse dan = DanJson.ReadCourse(json);
         DanList.FillSongInfo(dan);
+        DanList.BorrowImages(dan);
         return dan.Playable ? dan : null;
     }
 
@@ -861,7 +864,7 @@ internal sealed partial class RoomPanel
     // AUTO を入れる（ホストだけ）。難易度はホストと同じ。入れた AUTO は席に残る
     void DrawAddBot()
     {
-        FontManager.Draw("AUTO を追加", 540, 398, 24, Gui.SubTextColor);
+        Gui.TextAt("AUTO を追加", 540, 412, 24, Gui.SubTextColor);
         for (int i = 0; i < BotLevels.Length; i++)
             if (Gui.Button(new(740 + i * 162, 386, 150, 52), BotSkill.Name(BotLevels[i]))) AddAuto(BotLevels[i]);
     }

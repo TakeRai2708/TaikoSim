@@ -66,6 +66,34 @@ namespace TakeTaikoSimulator.Graphics
         {
             FilePath = path;
             fileData = data;
+            if (Platform.MobileHost.Active) store = new GlyphStore(path);
+        }
+
+        // 計算した文字を残しておく所（スマホだけ。Graphics/GlyphStore.cs）
+        private readonly GlyphStore? store;
+        private volatile bool disposed;
+
+        // これから使う文字を、裏で少しずつ計算して残しておく（選曲画面の曲名など。使うときは読むだけになる）。スマホだけ
+        public void PrepareAhead(Func<IEnumerable<string>> texts)
+        {
+            if (store == null) return;
+            var known = glyphs.Keys.ToHashSet();
+            Task.Run(() =>
+            {
+                try
+                {
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    int[] wanted = texts().SelectMany(t => t.EnumerateRunes()).Select(r => r.Value).Where(c => c >= 0x20 && !known.Contains(c))
+                        .Distinct().Where(c => !store.Has(c)).ToArray();
+                    foreach (int[] part in wanted.Chunk(40))
+                    {
+                        if (disposed) return;
+                        if (Rasterize(part, threads: 3) is { } made) store.Add(made);
+                    }
+                    if (wanted.Length > 0) Console.WriteLine($"[Font] 裏で {wanted.Length}文字を用意しました（{watch.ElapsedMilliseconds} ms）");
+                }
+                catch (Exception ex) { Console.WriteLine($"[Font] 裏での用意に失敗しました：{ex.Message}"); }   // 使うときに計算するので、続けてよい
+            });
         }
 
         // フォントを読み込む(最初に読んでおく文字を渡す)。失敗したら null
@@ -247,22 +275,43 @@ namespace TakeTaikoSimulator.Graphics
             if (missing != null) AddGlyphs(missing.ToArray());
         }
 
-        // 1文字分の、距離の画像(ページに詰める前)
-        private sealed class Prepared
-        {
-            public int Codepoint;
-            public int Width, Height;        // ページの px(BaseSize のとき)
-            public float OffsetX, OffsetY;   // 描く位置から、この画像の左上まで
-            public float Advance;
-            public byte[]? Pixels;           // null なら絵の無い文字(空白など)
-        }
-
         // 渡した文字を読み込んで、距離の画像にして、ページに詰める
         //   フォントに無い文字は「読めない」と覚えておく(何度も読みに行かないように)
-        private unsafe bool AddGlyphs(int[] codepoints)
+        private bool AddGlyphs(int[] codepoints)
         {
             if (codepoints.Length == 0) return true;
             var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            // 前に計算して残してある文字は、読むだけ
+            int[] rest = codepoints;
+            List<GlyphStore.Item> ready = store?.Take(codepoints, out rest) ?? new();
+            GlyphStore.Item[]? made = rest.Length == 0 ? [] : Rasterize(rest);
+            if (made == null)
+            {
+                foreach (int codepoint in rest) glyphs.TryAdd(codepoint, new Glyph(-1, default, 0, 0, 0));
+                if (ready.Count == 0) return false;
+                made = [];
+            }
+            if (store != null && made.Length > 0) Task.Run(() => store.Add(made));
+
+            // ページに詰めて、変わったところだけ GPU に送る
+            foreach (GlyphStore.Item p in ready) if (!p.Absent) Pack(p);
+            foreach (GlyphStore.Item p in made) if (!p.Absent) Pack(p);
+            foreach (Page page in pages) Upload(page);
+
+            // フォントに無かった文字は「読めない」
+            foreach (int codepoint in codepoints) glyphs.TryAdd(codepoint, new Glyph(-1, default, 0, 0, 0));
+
+            DebugLog.Event("文字の追加", $"{Path.GetFileName(FilePath)} に {codepoints.Length}文字を足した（ページ {pages.Count}）",
+                watch.Elapsed.TotalMilliseconds, codepoints.Length);
+            if (watch.ElapsedMilliseconds >= 30)
+                Console.WriteLine($"[Font] 文字を足すのに {watch.ElapsedMilliseconds} ms（{codepoints.Length}文字{(ready.Count > 0 ? $"・残してあった {ready.Count}文字" : "")}、ページ {pages.Count}）");
+            return true;
+        }
+
+        // 文字の絵を作って、距離の画像にする（GPU は使わないので、裏のスレッドでもよい）。読めなければ null
+        private unsafe GlyphStore.Item[]? Rasterize(int[] codepoints, int threads = -1)
+        {
 
             // ① 128px で文字の絵を作る(Raylib の中の stb_truetype)
             GlyphInfo* infos;
@@ -276,8 +325,7 @@ namespace TakeTaikoSimulator.Graphics
             if (infos == null)
             {
                 Console.WriteLine($"[Font] {Path.GetFileName(FilePath)} の文字を読み込めませんでした");
-                foreach (int codepoint in codepoints) glyphs.TryAdd(codepoint, new Glyph(-1, default, 0, 0, 0));
-                return false;
+                return null;
             }
 
             // ② 絵を取り出す(Raylib のメモリは、ここで写してすぐ返す)
@@ -291,25 +339,16 @@ namespace TakeTaikoSimulator.Graphics
             Raylib.UnloadFontData(infos, count);
 
             // ③ 距離を計算して半分にする(文字ごとに別々なので、CPU のコアを全部使う)
-            var prepared = new Prepared[count];
-            Parallel.For(0, count, i =>
+            var prepared = new GlyphStore.Item[count];
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = threads }, i =>
             {
                 var s = sources[i];
                 prepared[i] = MakeDistanceGlyph(s.Codepoint, s.W, s.H, s.OffX, s.OffY, s.Advance, s.Gray);
             });
 
-            // ④ ページに詰めて、変わったところだけ GPU に送る
-            foreach (Prepared p in prepared) Pack(p);
-            foreach (Page page in pages) Upload(page);
-
-            // フォントに無かった文字は「読めない」
-            foreach (int codepoint in codepoints) glyphs.TryAdd(codepoint, new Glyph(-1, default, 0, 0, 0));
-
-            DebugLog.Event("文字の追加", $"{Path.GetFileName(FilePath)} に {count}文字を足した（ページ {pages.Count}）",
-                watch.Elapsed.TotalMilliseconds, count);
-            if (watch.ElapsedMilliseconds >= 30)
-                Console.WriteLine($"[Font] 文字を足すのに {watch.ElapsedMilliseconds} ms（{count}文字、ページ {pages.Count}）");
-            return true;
+            // フォントに無い文字も、無いことを覚えておく
+            var found = prepared.Select(p => p.Codepoint).ToHashSet();
+            return prepared.Concat(codepoints.Where(c => !found.Contains(c)).Select(c => new GlyphStore.Item { Codepoint = c, Absent = true })).ToArray();
         }
 
         // Raylib の画像から、1ピクセル1バイトの濃さだけを写す
@@ -337,9 +376,9 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // 1文字分：128px の絵 → すき間を埋める → 距離 → 半分(64px)
-        private static Prepared MakeDistanceGlyph(int codepoint, int w, int h, int offX, int offY, int advance, byte[] gray)
+        private static GlyphStore.Item MakeDistanceGlyph(int codepoint, int w, int h, int offX, int offY, int advance, byte[] gray)
         {
-            var result = new Prepared { Codepoint = codepoint, Advance = advance / (float)RasterScale };
+            var result = new GlyphStore.Item { Codepoint = codepoint, Advance = advance / (float)RasterScale };
             bool any = false;
             for (int i = 0; i < gray.Length && !any; i++) any = gray[i] >= 128;
             if (!any) return result; // 空白など：絵は無くて、幅だけ
@@ -498,7 +537,7 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // ページの空いているところに詰める(左から右へ、いっぱいになったら次の段へ)
-        private void Pack(Prepared p)
+        private void Pack(GlyphStore.Item p)
         {
             if (p.Pixels == null)
             {
@@ -538,20 +577,20 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // 変わった行だけ GPU に送る(はじめてのページは、画像を作ってから)
-        private static void Upload(Page page)
+        private static unsafe void Upload(Page page)
         {
             if (page.DirtyBottom < 0) return;
             if (!page.HasTexture)
             {
-                Image image = Raylib.GenImageColor(PageSize, PageSize, Color.Black);
-                Raylib.ImageFormat(ref image, PixelFormat.UncompressedGrayscale);
-                page.Texture = Raylib.LoadTextureFromImage(image);
-                Raylib.UnloadImage(image);
+                // 今の中身のまま画像にする（黒い絵を別に作ってから送り直すと、2倍かかる）
+                fixed (byte* pixels = page.Pixels)
+                    page.Texture = Raylib.LoadTextureFromImage(new Image { Data = pixels, Width = PageSize, Height = PageSize, Mipmaps = 1, Format = PixelFormat.UncompressedGrayscale });
                 // 距離の画像は、なめらかに広げて読む(ミップマップは使わない。SDF なので縮めてもにじまない)
                 Raylib.SetTextureFilter(page.Texture, TextureFilter.Bilinear);
                 page.HasTexture = true;
-                page.DirtyTop = 0;
-                page.DirtyBottom = PageSize;
+                page.DirtyTop = int.MaxValue;
+                page.DirtyBottom = -1;
+                return;
             }
             int top = page.DirtyTop, rows = page.DirtyBottom - top;
             Raylib.UpdateTextureRec(page.Texture, new Rectangle(0, top, PageSize, rows),
@@ -563,6 +602,7 @@ namespace TakeTaikoSimulator.Graphics
         // 後片付け
         public void Dispose()
         {
+            disposed = true;
             coverage?.Dispose(); coverage = null;
             foreach (Page page in pages)
                 if (page.HasTexture) Raylib.UnloadTexture(page.Texture);
