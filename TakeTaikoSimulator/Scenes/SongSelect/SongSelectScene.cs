@@ -1997,8 +1997,8 @@ namespace TakeTaikoSimulator.Scenes
         // 両わきのキャラ：Box_Pop/番号.png(1344×486)を原寸で (288, 271) に。枠が出たときから0.13秒でじわっと出て、カーソルが動くと消える
         private const float PopX = 288, PopY = 271, PopFade = 0.13f;
         // 曲の数の吹き出し：Maker_Balloon.png(870×122)を原寸で、開いた板の左上から (+33, -94) に(= 528, 291)
-        //   板が開ききってから0.07秒で出る。文字は吹き出しの (435, 58) が真ん中
-        private const float BalloonX = 33, BalloonY = -94, BalloonWidth = 870, BalloonHeight = 122, BalloonFade = 0.07f;
+        //   板が開ききってから0.07秒で出る。文字は、白い所のまんなか (435, 60) に
+        private const float BalloonX = 33, BalloonY = -94, BalloonWidth = 870, BalloonHeight = 122, BalloonFade = 0.07f, BalloonCenterY = 60f;
         // 段位道場えらびの左右の矢印（吹き出しの白いところの左右のはし。50×50 はモード選択と同じ大きさ）
         private const string DanArrowImage = "Image/01.Entry/DanCategorySelect/Cursor.png";
         private const float DanArrowSize = 50f, DanArrowInset = 62f, DanArrowY = 34f;
@@ -2042,7 +2042,7 @@ namespace TakeTaikoSimulator.Scenes
             if (item.Special == Special.DanSongs && danPick)
             {
                 // 「◀ 段位道場の名前 ▶」（黄色い矢印は、カッで変えられる合図）
-                Centered(DanCatTitle, new Rectangle(balloon.X + 110, balloon.Y + 58 - 25, BalloonWidth - 220, 50), 36, Fade(BalloonTextColor, a));
+                CenteredInk(DanCatTitle, new Vector2(balloon.X + BalloonWidth / 2f, balloon.Y + BalloonCenterY), BalloonWidth - 220, 36, Fade(BalloonTextColor, a));
                 // 11/27 たけらい「ここ矢印ない」：前は文字の「◀▶」で描いていたが、A-Style のフォントにこの字が無くて何も出ていなかった。
                 //   モード選択の段位道場えらびと同じく、01.Entry/DanCategorySelect/Cursor.png（左向き）を使い、右は左右反対にする。
                 //   ゆっくり明るくなったり暗くなったりするのもモード選択と同じ。絵が無いスキンは、黄色い三角を描く
@@ -2065,7 +2065,7 @@ namespace TakeTaikoSimulator.Scenes
             // 曲の数：TaikøNauts は黒い太い縁に白い字（11/28 たけらい「吹き出しの文字の色違くない？」。前は縁なしの濃い灰色）
             string count = item.SongCount > 0 ? $"全 {item.SongCount} 曲" : "曲がありません";
             using (UseOutlineRatio(BalloonOutline / BalloonTextSize))
-                Outlined(count, new Rectangle(balloon.X + 60, balloon.Y + 58 - 25, BalloonWidth - 120, 50), BalloonTextSize, Fade(Color.White, a), Fade(Color.Black, a));
+                CenteredInk(count, new Vector2(balloon.X + BalloonWidth / 2f, balloon.Y + BalloonCenterY), BalloonWidth - 120, BalloonTextSize, Fade(Color.White, a), Fade(Color.Black, a));
         }
 
         // 1本の板。open は開き具合(0→1)。framed は黄色い枠が出ている(選んで止まっている)板
