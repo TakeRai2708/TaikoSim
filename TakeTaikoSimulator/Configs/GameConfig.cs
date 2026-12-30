@@ -211,6 +211,9 @@ namespace TakeTaikoSimulator.Configs
         //   前は、データを作ると "00" が書かれていた（選んでいなくても）。変えたあとに着せ替えで 00 を選べば、そのまま 00
         public bool NamePlateAutoMigrated { get; set; } = false;
 
+        // エントリーで 60秒さわらないときに、スキンのデモ画面を流すか（12/30。Scenes/Entry/DemoScene.cs）
+        public bool DemoScreen { get; set; } = true;
+
         // リザルトの自動スクリーンショット
         //   12/30 たけらい「自己べ以外にもフルコンボ、ドンダフルコンボでとれるように設定項目増やそ」→ 1つずつオンオフ
         public bool ResultShotBest { get; set; } = true;

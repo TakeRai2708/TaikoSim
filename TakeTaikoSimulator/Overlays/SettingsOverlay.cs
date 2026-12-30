@@ -797,6 +797,13 @@ namespace TakeTaikoSimulator.Overlays
                 game.DopagakiMode = fast;
                 if (fast) DrawFastOptions(game);
             }
+            if (!Platform.MobileHost.Active)
+            {
+                SubHeader("デモ画面");
+                game.DemoScreen = CheckboxRow("デモ画面を表示する", game.DemoScreen);
+                NoteRow(DemoScene.HasMaterial ? $"エントリー画面で{DemoScene.IdleSeconds:0}秒間操作しないと再生します。何か押すとエントリー画面に戻ります。"
+                    : "現在のスキンには、デモ画面の素材がありません。");
+            }
             SubHeader("記録表示");
             game.RecordGroup = (RecordGroup)DropdownRow("recordGroup", "王冠・ランクの集計", new[] { "かんたん", "ふつう", "むずかしい", "おに", "おに＋裏" }, (int)game.RecordGroup);
             NoteRow("獲得数を集計する難易度です。曲ごとの記録は、難易度別に保存されます。");

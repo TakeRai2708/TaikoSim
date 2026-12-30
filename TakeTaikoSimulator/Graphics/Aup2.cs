@@ -13,12 +13,12 @@ namespace TakeTaikoSimulator.Graphics
     //     グループ制御：X / Y だけ（下の「対象レイヤー数」ぶんのレイヤーをずらす）
     //     拡大率（フィルタ）：拡大率 / X / Y
     //     時間制御は「開始点と終了点」の2点だけ（直線移動、直線移動(時間制御)）
-    //   音声・動画は読まない（ドキュメントでも音声はデモ画面だけ）。
+    //   音声は「いつ・どのファイルを・どの大きさで」だけ読む（Sounds）。鳴らすのはデモ画面だけ（ドキュメントと同じ）。動画は読まない。
     //
     //   座標：AviUtl は画面のまんなかが (0, 0)。画像は「位置 (X, Y)」に「画像のまんなか＋中心X/Y」の点を合わせて置き、
     //         拡大・回転もその点を軸にする（扉 Loading-Right.png：X=960・中心X=480 → 画像の右はしが画面の右はしに来る）。
     //   コマ：60コマ/秒（video.rate）。オブジェクトは frame=開始,終了 のコマの間だけ出る（両はし含む）。
-    public sealed class Aup2
+    public sealed partial class Aup2
     {
         private enum Blend { Normal, Add, Multiply }
 
@@ -72,7 +72,14 @@ namespace TakeTaikoSimulator.Graphics
             public int GroupLayers;               // グループ制御のときだけ：下の何レイヤーに効くか
             public bool IsGroup;
             public bool FlipX, FlipY;
+            public string? Sound;                 // 音声のファイル名
+            public double SoundStart;             // 音声の頭出し（秒）
+            public float SoundVolume = 1f;
         }
+
+        /// <summary>音声。Start〜End のコマの間だけ鳴らす。Offset は音声のどこから鳴らすか（秒）</summary>
+        public readonly record struct SoundCue(string Path, int Start, int End, double Offset, float Volume);
+        public IReadOnlyList<SoundCue> Sounds { get; private set; } = [];
 
         private readonly List<Item> items = new();
         private readonly string folder;
@@ -172,7 +179,9 @@ namespace TakeTaikoSimulator.Graphics
             }
             Flush();
 
-            // 画像も効果も無いもの（音声など）は捨てる
+            Sounds = items.Where(i => i.Sound != null).OrderBy(i => i.Start)
+                .Select(i => new SoundCue(Path.Combine(folder, i.Sound!), i.Start, i.End, i.SoundStart, i.SoundVolume)).ToArray();
+            // 画像も効果も無いもの（音声など）は、絵の一覧からは捨てる
             items.RemoveAll(i => i.Image == null && !i.IsGroup);
             items.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : a.Start.CompareTo(b.Start));
         }
@@ -187,6 +196,14 @@ namespace TakeTaikoSimulator.Graphics
                     // 作った人の PC の絶対パスのこともあるので、ファイル名だけ取る
                     string file = v.GetValueOrDefault("ファイル") ?? "";
                     item.Image = file.Replace('\\', '/').Split('/').Last();
+                    break;
+                case "音声ファイル":
+                    item.Sound = (v.GetValueOrDefault("ファイル") ?? "").Replace('\\', '/').Split('/').Last();
+                    if (item.Sound.Length == 0) item.Sound = null;
+                    item.SoundStart = Math.Max(0, Track.Parse(v.GetValueOrDefault("再生位置"), 0).From);
+                    break;
+                case "音声再生":
+                    item.SoundVolume = Math.Clamp(Track.Parse(v.GetValueOrDefault("音量"), 100).From / 100f, 0f, 1f);
                     break;
                 case "標準描画":
                     item.X = Track.Parse(v.GetValueOrDefault("X"), 0);
@@ -338,6 +355,7 @@ namespace TakeTaikoSimulator.Graphics
         private Texture2D? Texture(string name)
         {
             if (textures.TryGetValue(name, out Texture2D tex)) return tex.Id == 0 ? null : tex;
+            if (uses != null) return null;   // 裏で読んでいるところ（Aup2.Stream.cs）
             string path = Path.Combine(folder, name);
             if (File.Exists(path) && ImagePrefetch.NeedsBleed(path) && ImagePrefetch.Decode(path) is Image image)   // 名札の絵は、ふちが黒くにじまないように
             {
@@ -362,6 +380,7 @@ namespace TakeTaikoSimulator.Graphics
 
         public void Unload()
         {
+            StopStreaming();
             foreach (Texture2D tex in textures.Values)
                 if (tex.Id != 0) Raylib.UnloadTexture(tex);
             textures.Clear();
