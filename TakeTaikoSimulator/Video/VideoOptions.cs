@@ -26,11 +26,11 @@ internal readonly record struct VideoOptions(int Fps, int Mbps, int Height, int 
     public VideoOptions Limited(bool keepSize) => !TooFast ? this : keepSize ? this with { Fps = 60 } : this with { Height = 1440 };
 
     /// <summary>選べない値（設定ファイルを手で変えたときなど）を、初めの値にする</summary>
-    public VideoOptions Fixed() => this with
+    public VideoOptions Fixed() => (this with
     {
         Fps = FpsChoices.Contains(Fps) ? Fps : Default.Fps, Mbps = MbpsChoices.Contains(Mbps) ? Mbps : Default.Mbps,
         Height = HeightChoices.Contains(Height) ? Height : Default.Height, Music = Math.Clamp(Music, 0, 100), Se = Math.Clamp(Se, 0, 100),
-    }.Limited(true);
+    }).Limited(true);
 
     // 裏の TakeTaiko へ渡す形
     public string ToText() => string.Join(',', new[] { Fps, Mbps, Height, Music, Se, Result ? 1 : 0, Scoreboard ? 1 : 0 }.Select(n => n.ToString(CultureInfo.InvariantCulture)));
