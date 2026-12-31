@@ -17,6 +17,8 @@ public partial class PlayScene
     // スマホは、横の黒い所と下の大きいボタンを使う（TrainingTouch.cs）ので、PC のボタンは画面の外へ
     private static Rectangle TrainingButton(int i) => Platform.MobileHost.Active ? new(-9999, 0, 1, 1) : new(1490, 704 + i * 104, 406, 84);
 
+    private static Rectangle TrainingClearButton => Platform.MobileHost.Active ? new(-9999, 0, 1, 1) : new(TrainingBarX + TrainingBarWidth - 108, 638, 100, 44);   // 案内の1行の右はし
+
     private void DrawTraining()
     {
         double logicalTime = nowMs;
@@ -133,10 +135,18 @@ public partial class PlayScene
         string start = TrainingKey(SystemAction.TrainingPause);
         string text = trainingNotice.Length > 0 ? trainingNotice
             : trainingPaused ? $"小節を選んで、{start} でスタート" : "練習中（成績は保存されません）";
-        TrainingText(text, bubble.X + 24, bubble.Y + 13, 27, Gui.TextColor, 900);
+        TrainingText(text, bubble.X + 24, bubble.Y + 13, 27, Gui.TextColor, trainingPaused && trainingSection.Start != null ? 790 : 900);
         string state = (trainingSection.Ready ? $"区間演奏 {(trainingSection.Enabled ? "オン" : "オフ")}（{trainingSection.Start + 1}〜{trainingSection.End + 1}）" : "")
             + (course!.HasBranch ? $"　分岐 {TrainingBranchName(trainingBranch)}" : "") + (autoPlay ? "　オート" : "");
-        TrainingText(state, bubble.X + bubble.Width - 24, bubble.Y + 15, 25, Gui.SakuraColor, 440, right: true);
+        bool clear = trainingPaused && trainingSection.Start != null;   // 止めている間は、ここでジャンプポイントを外せる
+        if (clear)
+        {
+            bool over = Gui.IsMouseOver(TrainingClearButton) && !trainingMenuOpen && !trainingFlowOpen;
+            SmoothShapes.Rectangle(TrainingClearButton, 10, over ? Gui.AccentColor : Gui.PanelColor);
+            SmoothShapes.Border(TrainingClearButton, 10, 2, over ? Gui.SakuraColor : Gui.BorderColor);
+            Gui.DrawCentered("解除", TrainingClearButton, 25, over ? Gui.OnAccentColor : Gui.TextColor);
+        }
+        TrainingText(state, clear ? TrainingClearButton.X - 16 : bubble.X + bubble.Width - 24, bubble.Y + 15, 25, Gui.SakuraColor, 440, right: true);
 
         // 操作の案内。押しているキーは光る。止めているときだけ使えるキーは、演奏中はうすくする
         Rectangle panel = new(TrainingBarX, 704, 960, 356);
