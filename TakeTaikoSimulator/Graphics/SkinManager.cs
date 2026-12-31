@@ -359,7 +359,7 @@ namespace TakeTaikoSimulator.Graphics
             Texture2D? result = null;
             if (GetTexture(relativePath) is Texture2D source)
             {
-                Image image = Raylib.LoadImageFromTexture(source);
+                Image image = Screen.ReadTexture(source);
                 // 明るさ +255 で、色は全部白になる。透明度(アルファ)は変わらない
                 Raylib.ImageColorBrightness(ref image, 255);
                 Texture2D texture = Raylib.LoadTextureFromImage(image);
@@ -401,7 +401,7 @@ namespace TakeTaikoSimulator.Graphics
             SoulExplosionDotCount = hasOuterRing ? 12 : 8;
             float center = (size - 1) / 2f;
             float sectorSlope = MathF.Tan(MathF.PI / SoulExplosionDotCount);
-            Image source = Raylib.LoadImageFromTexture(atlas);
+            Image source = Screen.ReadTexture(atlas);
             try
             {
                 if (source.Width < tileX + size || source.Height < size) return;
@@ -456,8 +456,8 @@ namespace TakeTaikoSimulator.Graphics
                 || frame.Width < 1195 || frame.Height < 84 || glow.Width < 120 || glow.Height < 83)
                 return;
 
-            Image mask = Raylib.LoadImageFromTexture(frame);
-            Image bloom = Raylib.LoadImageFromTexture(glow);
+            Image mask = Screen.ReadTexture(frame);
+            Image bloom = Screen.ReadTexture(glow);
             try
             {
                 if (mask.Width < 1195 || mask.Height < 84 || bloom.Width < 120 || bloom.Height < 83) return;

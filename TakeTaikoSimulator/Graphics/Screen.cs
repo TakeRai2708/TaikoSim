@@ -119,8 +119,21 @@ namespace TakeTaikoSimulator.Graphics
         {
             PrepareCanvas(width, height);
             AppWindow.BeginTextureMode(canvas);
+            drawTarget = canvas.Id;
             AppWindow.BeginMode2D(new Camera2D { Offset = new(canvasX, canvasY), Target = Vector2.Zero, Rotation = 0, Zoom = canvasScale });
             IsDrawingCanvas = true;
+        }
+
+        private static uint drawTarget;   // 今描いている先
+
+        // GPU の絵を読み返す。描いている途中で Raylib.LoadImageFromTexture を直接使わないこと：
+        //   OpenGL ES（DirectX 11 の ANGLE・スマホ）では、読んだあと描く先がウィンドウに変わって、そのコマの残りの絵がキャンバスに入らない
+        //   （12/31 動画の1コマ目だけ、レーンや太鼓が無かった。ふだんの画面でも1コマ欠けていたはず）。描いていた先に戻す
+        internal static Image ReadTexture(Texture2D texture)
+        {
+            Image image = Raylib.LoadImageFromTexture(texture);
+            if (IsDrawingCanvas && drawTarget != 0) Rlgl.EnableFramebuffer(drawTarget);
+            return image;
         }
 
         // 別の絵（1920×1080）に1枚描く（動画のコマ。Video/ReplayVideo.cs）。描画の外で呼ぶ
@@ -129,6 +142,7 @@ namespace TakeTaikoSimulator.Graphics
             var (x, y, scale) = (canvasX, canvasY, canvasScale);
             (canvasX, canvasY, canvasScale) = (0f, 0f, 1f);
             AppWindow.BeginTextureMode(target);
+            drawTarget = target.Id;
             AppWindow.BeginMode2D(new Camera2D { Zoom = 1f });
             IsDrawingCanvas = true;
             try

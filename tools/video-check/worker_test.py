@@ -123,6 +123,11 @@ if done:
     check(abs(len(frames) / 60 - float(done[3])) < 0.1, f"コマの数 {len(frames)}（{float(done[3]):.2f}秒）")
     flat = np.nonzero(frames.std(axis=1) <= 5)[0]   # 始まり・演奏からリザルトへ・終わりの暗転だけは、一色になる
     check(len(flat) < len(frames) * 0.1, f"一色のコマは暗転だけ（{len(flat)}コマ：{sorted({int(f) // 60 for f in flat})}秒のあたり）")
+    check(frames[0].mean() < 24, f"最初のコマは真っ暗（明るさ {frames[0].mean():.0f}）")
+    # 1コマだけ、前後と大きく違う（レーンや点数が一瞬消える）所が無いか
+    diff = lambda a, b: np.abs(a - b).mean(axis=1)
+    alone = np.minimum(diff(frames[:-2], frames[1:-1]), diff(frames[1:-1], frames[2:])) - diff(frames[:-2], frames[2:])
+    check(alone.max() < 4, f"一瞬だけ欠けるコマが無い（いちばん違う所 {alone.argmax() + 1}コマ目・{alone.max():.1f}）")
     check((np.abs(np.diff(frames[60:], axis=0)).sum(axis=1) > 0).mean() > 0.3, "絵が動いている")
     pcm = np.frombuffer(subprocess.run([ffmpeg, "-loglevel", "error", "-i", path, "-ac", "1", "-ar", "48000", "-af", "bandpass=f=1000:w=60", "-f", "f32le", "-"], capture_output=True).stdout, np.float32)
     level = np.abs(pcm); on = []
@@ -131,6 +136,11 @@ if done:
         j = int(np.argmax(level[i:] > level.max() * 0.4))
         if level[i + j] <= level.max() * 0.4: break
         on.append((i + j) / 48.0); i += j + 24000
+    # 打音：「ピッ」（1000Hz）を消した残りに、0.5秒ごとの音符の音があるか（12/31：全部の打音が入っていなかった）
+    rest = np.abs(np.frombuffer(subprocess.run([ffmpeg, "-loglevel", "error", "-i", path, "-ac", "1", "-ar", "48000", "-af", "bandreject=f=1000:w=700,bandreject=f=1000:w=700", "-f", "f32le", "-"], capture_output=True).stdout, np.float32))
+    hits = [float(rest[int((on[0] + at) * 48):int((on[0] + at) * 48) + 2400].max()) for at, _ in notes if at % 1000 == 500]
+    quiet = float(rest[int((on[0] - 400) * 48):int((on[0] - 100) * 48)].max())
+    check(min(hits) > max(0.01, quiet * 4), f"打音が入っている {[round(h, 3) for h in hits]}（何も無い所 {quiet:.4f}）")
     gaps = np.diff(on[:7])
     check(len(gaps) >= 5 and np.abs(gaps - 1000).max() < 15, f"曲の「ピッ」が1秒ごと {[round(float(g), 1) for g in gaps]}")
 

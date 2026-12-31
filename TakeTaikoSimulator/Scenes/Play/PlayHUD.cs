@@ -855,7 +855,7 @@ namespace TakeTaikoSimulator.Scenes
             cellMask = default;
             cellMaskSource = (light.Id, SkinManager.Generation);
             if (light.Width < 21 || light.Height < 66) return null;
-            Image image = Raylib.LoadImageFromTexture(light);
+            Image image = Screen.ReadTexture(light);
             Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8A8);
             Raylib.ImageCrop(ref image, new Rectangle(0, 33, 21, 33));
             for (int y = 0; y < image.Height; y++)
@@ -878,7 +878,7 @@ namespace TakeTaikoSimulator.Scenes
             crispMarks = default;
             crispMarksSource = (frame.Id, SkinManager.Generation);
             if (frame.Height < MarkRowTop + 3 * 84) return null;
-            Image image = Raylib.LoadImageFromTexture(frame);
+            Image image = Screen.ReadTexture(frame);
             Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8A8);
             Raylib.ImageCrop(ref image, new Rectangle(0, MarkRowTop, frame.Width, 3 * 84));
             for (int y = 0; y < image.Height; y++)
@@ -910,7 +910,7 @@ namespace TakeTaikoSimulator.Scenes
                 cell = default;
                 if (source.X >= 0 && source.Y >= 0 && source.X + source.Width <= light.Width && source.Y + source.Height <= light.Height)
                 {
-                    Image image = Raylib.LoadImageFromTexture(light);
+                    Image image = Screen.ReadTexture(light);
                     Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8A8);
                     Raylib.ImageCrop(ref image, source);
                     cell = Raylib.LoadTextureFromImage(image);

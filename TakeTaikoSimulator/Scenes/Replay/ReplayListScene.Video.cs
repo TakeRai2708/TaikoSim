@@ -191,7 +191,7 @@ public sealed partial class ReplayListScene
                 return;
             case VideoJobState.Done:
                 FontManager.Draw(Fit(video.FileName, width, VideoText(24)), x, y, VideoText(24), Gui.TextColor);
-                FontManager.Draw($"{VideoTime(video.VideoSeconds)}　{video.FileBytes / 1048576.0:0} MB　{(Phone ? "「写真」に保存しました" : "「ビデオ」の TakeTaiko フォルダに保存しました")}", x, y + VideoText(34), VideoText(20), Gui.SubTextColor);
+                FontManager.Draw(Fit($"{VideoTime(video.VideoSeconds)}　{video.FileBytes / 1048576.0:0} MB　{VideoQueue.SavedText(video)}", width, VideoText(20)), x, y + VideoText(34), VideoText(20), Gui.SubTextColor);
                 return;
         }
         float progress = Gui.Approach("video:progress", video.Progress, 10f);
@@ -241,6 +241,22 @@ public sealed partial class ReplayListScene
     }
 
     private static string VideoTime(double seconds) => $"{(int)seconds / 60}:{(int)seconds % 60:00}";
+
+    // ビデオの TakeTaiko フォルダを開く。まだ1本も作っていなくても、フォルダを作って開く
+    private void OpenVideoFolder()
+    {
+        MenuSounds.Don();
+        try
+        {
+            Directory.CreateDirectory(ReplayVideo.Folder);
+            using (Process.Start(new ProcessStartInfo(ReplayVideo.Folder) { UseShellExecute = true })) { }
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[動画] フォルダを開けません：{ex.Message}");
+            Say("動画フォルダを開けませんでした");
+        }
+    }
 
     private void OpenVideo(bool select)
     {

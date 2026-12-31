@@ -77,6 +77,8 @@ internal static class VideoQueue
     private static ReplayVideo? inside;     // スマホ：このアプリの中で作っているもの（できたあとも、絵を出すために残す）
 
     public static bool Available => ReplayVideo.Available;
+    /// <summary>「（場所）に保存されました」</summary>
+    public static string SavedText(VideoJob job) => Inside ? "「写真」に保存されました" : $"{Path.GetDirectoryName(job.FilePath)} に保存されました";
     /// <summary>このアプリの中で作るか（スマホ）</summary>
     public static bool Inside => MobileHost.Active;
     public static VideoJob? Current => current;

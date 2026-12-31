@@ -30,7 +30,7 @@ public static class SongRecordPanel
         if (cleanBestPanel is Texture2D old) Raylib.UnloadTexture(old);
         cleanBestPanel = null;
         if (SkinManager.GetTexture(Folder + "BestScorePanel/Panel.png") is not Texture2D tex || tex.Width != 340 || tex.Height != 105) return null;
-        Image img = Raylib.LoadImageFromTexture(tex);
+        Image img = Screen.ReadTexture(tex);
         Raylib.ImageFormat(ref img, PixelFormat.UncompressedR8G8B8A8);
         byte* px = (byte*)img.Data;
         const int x0 = 119, x1 = 216;
@@ -61,7 +61,7 @@ public static class SongRecordPanel
         cleanSummaryPanel = null;
         const int w = 340, h = 200, rows = 5, shadow = 5, x = w / 2;
         if (SkinManager.GetTexture(Folder + "ScorePanel.png") is not Texture2D tex || tex.Width != w || tex.Height != h * rows) return null;
-        Image img = Raylib.LoadImageFromTexture(tex);
+        Image img = Screen.ReadTexture(tex);
         Raylib.ImageFormat(ref img, PixelFormat.UncompressedR8G8B8A8);
         byte* px = (byte*)img.Data;
         // 影は、上から下へだんだん濃くなる。途中で薄くなっていたら、行がずれている
@@ -233,7 +233,7 @@ public static class SongRecordPanel
         if (digitArt.TryGetValue(path, out var cached)) return cached;
         int cell = texture.Width / 10;
         int left = cell, top = texture.Height, right = -1, bottom = -1;
-        Image image = Raylib.LoadImageFromTexture(texture);
+        Image image = Screen.ReadTexture(texture);
         try
         {
             Color* colors = Raylib.LoadImageColors(image);

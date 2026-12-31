@@ -52,7 +52,7 @@ internal sealed class VideoAudio : IDisposable
     internal sealed class Voice(Task<float[]> data, long start, float volume)
     {
         public bool Done { get; private set; }
-        private long cutAt = long.MaxValue;
+        private long cutAt = long.MaxValue / 2;   // MaxValue だと、下で CutFrames を足したときに桁があふれて、全部の音が消えていた（12/31）
 
         public void Cut(long at) => cutAt = Math.Min(cutAt, at);
 

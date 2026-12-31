@@ -340,6 +340,8 @@ public sealed partial class ReplayListScene : Scene
         float title = Phone ? 54 : 44, small = Phone ? 32 : 24, y = Phone ? 44 : 28;   // スマホは、左上の FPS の下に来るように
         FontManager.Draw("リプレイ", View.X, y, title, Gui.SakuraColor);
         if (loading == null) FontManager.Draw($"{shown.Count}件", View.X + 24 + FontManager.Measure("リプレイ", title).X, y + title - small - 2, small, Gui.SubTextColor);
+        // できた動画の置き場所（12/31 たけらい「動画フォルダを見るみたいなボタンほしい」）。スマホは「写真」に入るので出さない
+        if (!Phone && Video.VideoQueue.Available && Gui.Button(new(400, 26, 260, 60), "動画フォルダを開く", 24)) OpenVideoFolder();
         int next = Gui.Segmented("replayTab", Phone ? new(1130, 22, 754, 88) : new(1316, 26, 540, 60), Tabs, tab);
         if (next != tab) PickTab(next);
     }
