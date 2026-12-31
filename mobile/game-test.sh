@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # エミュレーターで、本体の Android 版を通しで動かす：起動 → 名前 → モード → 選曲 → 演奏 → 結果 → ログを出す
 set -uo pipefail
-python3 -m pip install -q --break-system-packages pillow
+python3 -m pip install -q --break-system-packages pillow numpy
 APP=io.github.takerai2708.taketaiko
 DIR=/sdcard/Android/data/$APP/files     # ゲームのデータ
 INBOX=/sdcard/Android/media/$APP       # PC から置く所
@@ -171,10 +171,8 @@ if [ -n "$MP4" ]; then
   command -v ffprobe >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg >/dev/null; }
   ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration,start_time,color_space,color_range -of compact "$MP4"
   ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$MP4" | grep -q 1920,1080 || bad '動画の大きさが違う'
-  ffmpeg -v error -i "$MP4" -af silencedetect=noise=-45dB:d=0.3 -f null - 2>&1 | head -3; ffmpeg -v info -i "$MP4" -af silencedetect=noise=-45dB:d=0.3 -vn -f null - 2>&1 | grep silence_end | head -3 | tee sound.txt
-  # 曲は、演奏画面が出て3秒後に始まる（PlayScene）。ずれは 15ms まで
-  python3 -c "
-import re; at = float(re.search(r'silence_end: ([0-9.]+)', open('sound.txt').read())[1]); print('曲の始まり', at, 'ずれ', round((at - 3) * 1000, 1), 'ms'); raise SystemExit(abs(at - 3) > 0.015)" || bad '動画の音がずれている'
+  # 曲は、演奏画面が出て3秒後に始まる（PlayScene）。ずれは 15ms まで。前は「最初に音が出た所」で見ていたが、曲より先に叩いた打音を曲とまちがえた
+  python3 tools/video-check/song_start.py "$MP4" song/01/a.wav 3 || bad '動画の音がずれている'
   ffmpeg -v error -ss 8 -i "$MP4" -frames:v 1 shots/game-9k-frame.png; ffmpeg -v error -sseof -4 -i "$MP4" -frames:v 1 shots/game-9l-result.png; cp "$MP4" shots/made.mp4
 else bad '動画が「写真」に入っていない'; fi
 adb shell "ls $DIR/../cache/Video 2>/dev/null"; back; sleep 2; [ "$(scene)" = ReplayListScene ] || bad '動画のポップアップから戻れない'

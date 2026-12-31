@@ -1038,9 +1038,18 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // 演奏を終えてリザルト画面へ（段位道場のときは次の課題曲、または段位リザルトへ）
+        // 叩いたズレの平均を、いつものログにも残す（12/31 たけらい「android……やりずらいかも」。スマホでは F3 の表示が見られないので）
+        private void LogTiming()
+        {
+            if (autoPlay || IsReplay || deltaCount == 0) return;
+            Console.WriteLine($"[判定] {chart?.Title}：叩いたズレの平均 {deltaSumMs / deltaCount:+0.0;-0.0;0.0}ms（{deltaCount}回。プラスなら遅い）　良{goodCount} 可{okCount} 不可{badCount}　"
+                + $"音オフセット {ConfigManager.Game.AudioOffsetMs:+0;-0;0}（合計 {AudioOffsetMs:0}）　音の遅れ {AudioManager.MeasuredLatencyMs:0.0}ms");
+        }
+
         private void FinishPlay()
         {
             if (localPlay) { FinishLocal(); return; }
+            LogTiming();
             StopSong();
             if (dan != null)
             {
