@@ -156,7 +156,8 @@ public partial class PlayScene
 
         if (trainingPaused)
         {
-            if (move != 0) MoveTraining(TrainingMeasure + move);
+            if (TrainingClearKey || trainingSection.Start != null && Gui.Clicked(TrainingClearButton)) ClearTrainingSection();
+            else if (move != 0) MoveTraining(TrainingMeasure + move);
             else if (InputManager.IsSystemPressed(SystemAction.TrainingPreviousSection) || touch == TouchButton.PreviousSection)
                 MoveTraining(TrainingSection.MoveDivision(TrainingMeasure, trainingTimeline.Count, -1));
             else if (InputManager.IsSystemPressed(SystemAction.TrainingNextSection) || touch == TouchButton.NextSection)
@@ -174,6 +175,22 @@ public partial class PlayScene
         }
         return false;
     }
+
+    // ジャンプポイントを外す（12/31 たけらい「解除方法いまいちわからん」：前は譜面の流れの Delete だけだった）
+    private void ClearTrainingSection()
+    {
+        if (trainingSection.Start == null) return;
+        if (trainingFlowPlaying) ToggleFlowPlay();
+        else if (!trainingPaused) PauseTraining();
+        trainingSection.Clear();
+        MenuSounds.Ka();
+        double shown = trainingScroll.Position;
+        SeekTraining(trainingTimeline![TrainingMeasure]);   // 消えていた、区間より後ろの音符も見えるようにする
+        trainingScroll.MoveFrom(shown, nowMs);
+        trainingNotice = "ジャンプポイントを解除しました";
+    }
+
+    private static bool TrainingClearKey => KeyPresses.IsPressed(KeyboardKey.Delete) || KeyPresses.IsPressed(KeyboardKey.Backspace);
 
     // 止まっているときに、その小節へなめらかに動く
     private void MoveTraining(int measure)
