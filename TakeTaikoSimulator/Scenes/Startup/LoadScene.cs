@@ -217,6 +217,9 @@ namespace TakeTaikoSimulator.Scenes
                 Vector2 s = FontManager.Measure(skinLine, 26);
                 FontManager.Draw(skinLine, cx - s.X / 2f, 740, 26, SubColor);
             }
+            // 右下にバージョン（12/31 たけらい「起動の時にバージョン表示ほしいかもｗ」）。幕の中なので、いっしょに透けて消える
+            string version = Overlays.SettingsOverlay.AppVersionText;
+            FontManager.Draw(version, Screen.Width - 40 - FontManager.Measure(version, 26).X, Screen.Height - 60, 26, SubColor);
             detail?.Invoke();
         }
 
