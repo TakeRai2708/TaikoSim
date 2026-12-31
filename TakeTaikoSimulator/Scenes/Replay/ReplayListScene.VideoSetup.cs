@@ -122,6 +122,7 @@ public sealed partial class ReplayListScene
             SetupRow.Result => o with { Result = by < 0 },
             _ => o with { Scoreboard = by < 0 },
         };
+        setupOptions = setupOptions.Limited(row == SetupRow.Size);
         if (setupOptions != before) MenuSounds.Ka();
     }
 
@@ -202,14 +203,16 @@ public sealed partial class ReplayListScene
             SetupRow.Result => o with { Result = YesNo(o.Result, "入れる", "入れない") },
             _ => o with { Scoreboard = YesNo(o.Scoreboard, "出す", "消す") },
         };
+        setupOptions = setupOptions.Limited(row == SetupRow.Size);
     }
 
     private string SetupHelp(SetupRow row) => row switch
     {
-        SetupRow.Fps when setupOptions.Fps == 120 => "120fps：YouTube では 60fps になります。作る時間は 60fps の約2倍です",
+        SetupRow.Fps when setupOptions.Fps == 120 => "120fps：YouTube では 60fps になります。作る時間は約2倍。4K とは一緒に選べません",
         SetupRow.Fps => "60fps がおすすめです。30fps は、作る時間と大きさを減らしたいときに",
         SetupRow.Quality when setupOptions.Mbps < 24 && setupOptions.Height > 1080 => "1440p・4K には、24 以上がおすすめです",
         SetupRow.Quality => "数字が大きいほど、動きの速い所がきれいになり、ファイルも大きくなります",
+        SetupRow.Size when setupOptions.Height == 2160 => "4K は 60fps までです（120fps は選べません）。作る時間は長くなります",
         SetupRow.Size when setupOptions.Height > 1080 => "YouTube に上げたときの画質が落ちにくくなります。作る時間は長くなります",
         SetupRow.Size => "スキンの画像は 1080p 用なので、ふつうは 1080p で十分です",
         SetupRow.Music or SetupRow.Se => "この動画だけの音量です。ゲームの音量は変わりません",

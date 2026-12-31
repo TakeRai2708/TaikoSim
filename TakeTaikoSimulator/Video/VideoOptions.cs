@@ -20,12 +20,17 @@ internal readonly record struct VideoOptions(int Fps, int Mbps, int Height, int 
     /// <summary>1秒あたりのだいたいの大きさ（バイト）</summary>
     public double BytesPerSecond => (Mbps * 1000.0 + AudioKbps) * 1000 / 8;
 
+    // H.264 で決まっている上限（レベル 5.2）：4K は 64fps くらいまで。4K の 120fps は、作り始めで断られる（0xC00D36B4）
+    private bool TooFast => Height == 2160 && Fps == 120;
+    /// <summary>4K と 120fps は一緒に選べないので、今選んだ方を残して、もう片方を1つ下げる</summary>
+    public VideoOptions Limited(bool keepSize) => !TooFast ? this : keepSize ? this with { Fps = 60 } : this with { Height = 1440 };
+
     /// <summary>選べない値（設定ファイルを手で変えたときなど）を、初めの値にする</summary>
     public VideoOptions Fixed() => this with
     {
         Fps = FpsChoices.Contains(Fps) ? Fps : Default.Fps, Mbps = MbpsChoices.Contains(Mbps) ? Mbps : Default.Mbps,
         Height = HeightChoices.Contains(Height) ? Height : Default.Height, Music = Math.Clamp(Music, 0, 100), Se = Math.Clamp(Se, 0, 100),
-    };
+    }.Limited(true);
 
     // 裏の TakeTaiko へ渡す形
     public string ToText() => string.Join(',', new[] { Fps, Mbps, Height, Music, Se, Result ? 1 : 0, Scoreboard ? 1 : 0 }.Select(n => n.ToString(CultureInfo.InvariantCulture)));

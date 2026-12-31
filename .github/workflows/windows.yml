@@ -58,8 +58,8 @@ jobs:
           work/video-check/video-check.exe work/hw.mp4 6 hw
           if ($LASTEXITCODE -eq 0) { python tools/video-check/check.py $ff work/hw.mp4 6 }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # 動画の設定で選べる組み合わせ（fps・Mbps・高さ）
-          foreach ($set in @(@(30, 12, 1080), @(120, 40, 1080), @(60, 40, 1440), @(60, 80, 2160), @(120, 80, 2160))) {
+          # 動画の設定で選べる組み合わせ（fps・Mbps・高さ）。4K の 120fps は H.264 の上限を超えるので、選べない
+          foreach ($set in @(@(30, 12, 1080), @(120, 40, 1080), @(60, 40, 1440), @(60, 80, 2160), @(120, 80, 1440))) {
             $fps, $mbps, $height = $set
             work/video-check/video-check.exe work/set.mp4 3 fps=$fps mbps=$mbps height=$height
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
