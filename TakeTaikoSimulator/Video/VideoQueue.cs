@@ -23,6 +23,7 @@ internal sealed class VideoJob
     public required int KeySet { get; init; }
     public required int Profile { get; init; }
     public required int SongsPlayed { get; init; }
+    public required VideoOptions Options { get; init; }
 
     public VideoJobState State { get; internal set; }
     public float Progress { get; internal set; }
@@ -92,13 +93,13 @@ internal static class VideoQueue
 
     // ===== 頼む・やめる =====
 
-    public static VideoJob Add(ReplayData replay, string song)
+    public static VideoJob Add(ReplayData replay, string song, VideoOptions options)
     {
         int side = LocalSession.Controller;
         jobs.RemoveAll(j => j.Finished && j.Is(replay));
         var job = new VideoJob
         {
-            Replay = replay, Song = song, Side = side, KeySet = LocalSession.KeySets[side], Profile = SongHistory.ActiveProfile, SongsPlayed = LocalSession.SongsPlayed,
+            Replay = replay, Song = song, Side = side, KeySet = LocalSession.KeySets[side], Profile = SongHistory.ActiveProfile, SongsPlayed = LocalSession.SongsPlayed, Options = options,
         };
         jobs.Add(job);
         return job;
@@ -173,7 +174,7 @@ internal static class VideoQueue
         if (Inside)
         {
             inside?.Dispose();
-            inside = new ReplayVideo(job.Replay, job.Song);
+            inside = new ReplayVideo(job.Replay, job.Song, job.Options);
             return;
         }
         try
@@ -184,7 +185,7 @@ internal static class VideoQueue
             using (FileStream file = File.Create(replayFile)) job.Replay.Write(file);
 
             var (genre, color) = SongCounter.GenreInfo(job.Song);
-            var request = new VideoRequest(replayFile, job.Song, job.Side, job.KeySet, job.Profile, job.SongsPlayed, genre, color);
+            var request = new VideoRequest(replayFile, job.Song, job.Side, job.KeySet, job.Profile, job.SongsPlayed, genre, color, job.Options);
             ProcessStartInfo start = TestStart?.Invoke() ?? new ProcessStartInfo(Environment.ProcessPath!) { WorkingDirectory = AppContext.BaseDirectory };
             foreach (string argument in request.ToArguments()) start.ArgumentList.Add(argument);
             start.UseShellExecute = false;

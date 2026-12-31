@@ -15,19 +15,19 @@ using TakeTaikoSimulator.Scenes;
 namespace TakeTaikoSimulator.Video;
 
 /// <summary>裏で動画を作るときに、本体から渡すもの</summary>
-internal sealed record VideoRequest(string ReplayFile, string Song, int Side, int KeySet, int Profile, int SongsPlayed, string Genre, Color GenreColor)
+internal sealed record VideoRequest(string ReplayFile, string Song, int Side, int KeySet, int Profile, int SongsPlayed, string Genre, Color GenreColor, VideoOptions Options)
 {
     public IEnumerable<string> ToArguments() =>
         [VideoWorker.Mode, ReplayFile, Song, .. new[] { Side, KeySet, Profile, SongsPlayed }.Select(n => n.ToString(CultureInfo.InvariantCulture)),
-            Genre, $"{GenreColor.R:X2}{GenreColor.G:X2}{GenreColor.B:X2}"];
+            Genre, $"{GenreColor.R:X2}{GenreColor.G:X2}{GenreColor.B:X2}", Options.ToText()];
 
     public static VideoRequest? From(string[] args)
     {
-        if (args.Length != 9 || args[0] != VideoWorker.Mode) return null;
+        if (args.Length != 10 || args[0] != VideoWorker.Mode) return null;
         int[] numbers = new int[4];
         for (int i = 0; i < 4; i++) if (!int.TryParse(args[3 + i], CultureInfo.InvariantCulture, out numbers[i])) return null;
-        if (numbers[0] is < 0 or > 1 || numbers[1] is < 0 or > 1 || !int.TryParse(args[8], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int color)) return null;
-        return new(args[1], args[2], numbers[0], numbers[1], numbers[2], numbers[3], args[7], new Color((byte)(color >> 16), (byte)(color >> 8), (byte)color, (byte)255));
+        if (numbers[0] is < 0 or > 1 || numbers[1] is < 0 or > 1 || !int.TryParse(args[8], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int color) || VideoOptions.Parse(args[9]) is not { } options) return null;
+        return new(args[1], args[2], numbers[0], numbers[1], numbers[2], numbers[3], args[7], new Color((byte)(color >> 16), (byte)(color >> 8), (byte)color, (byte)255), options);
     }
 }
 
@@ -72,7 +72,7 @@ internal static class VideoWorker
             SongHistory.SelectProfile(request.Profile);
             LocalSession.Join(request.Side, request.KeySet, request.Profile);
             LocalSession.SongsPlayed = request.SongsPlayed;
-            if (LoadSkin()) Make(replay, request.Song);
+            if (LoadSkin()) Make(replay, request.Song, request.Options);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
@@ -151,9 +151,9 @@ internal static class VideoWorker
         return !quit;
     }
 
-    private static void Make(ReplayData replay, string song)
+    private static void Make(ReplayData replay, string song, VideoOptions options)
     {
-        using var video = new ReplayVideo(replay, song);
+        using var video = new ReplayVideo(replay, song, options);
         var report = Stopwatch.StartNew();
         var preview = Stopwatch.StartNew();
         RenderTexture2D small = Raylib.LoadRenderTexture(PreviewWidth, PreviewHeight);

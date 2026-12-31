@@ -6,8 +6,8 @@ namespace TakeTaikoSimulator.Video;
 //   Native AOT では COM のふつうの書き方（ComImport）が使えないので、関数の番号で直接呼ぶ（Updates/ShellShortcut.cs と同じ）
 internal sealed unsafe class MediaFoundationWriter : IVideoWriter
 {
-    public const int Width = 1920, Height = 1080;
-    private const int VideoBitrate = 12_000_000, AudioBytesPerSecond = 24_000;   // YouTube の 1080p60 のおすすめと同じ
+    private const int AudioBytesPerSecond = VideoOptions.AudioKbps * 1000 / 8;
+    private readonly VideoOptions options;
     private const long Second = 10_000_000;
 
     // 関数の番号（mfobjects.h・mfreadwrite.h の並び）
@@ -21,8 +21,9 @@ internal sealed unsafe class MediaFoundationWriter : IVideoWriter
     private readonly bool started;
     public bool Hardware { get; }
 
-    public MediaFoundationWriter(string path, bool hardware)
+    public MediaFoundationWriter(string path, bool hardware, VideoOptions options)
     {
+        this.options = options;
         Hardware = hardware;
         Check(MFStartup(0x00020070, 0), "MFStartup");
         started = true;
@@ -35,11 +36,11 @@ internal sealed unsafe class MediaFoundationWriter : IVideoWriter
             fixed (nint* to = &writer) Check(MFCreateSinkWriterFromURL(name, 0, attributes, to), "MFCreateSinkWriterFromURL");
 
             videoOut = VideoType("34363248-0000-0010-8000-00AA00389B71");                  // H264
-            Set(videoOut, "20332624-fb0d-4d9e-bd0d-cbf6786c102e", VideoBitrate);           // MF_MT_AVG_BITRATE
+            Set(videoOut, "20332624-fb0d-4d9e-bd0d-cbf6786c102e", (uint)options.Mbps * 1_000_000);           // MF_MT_AVG_BITRATE
             Set(videoOut, "ad76a80b-2d5c-4e0b-b375-64e520137036", 100);                    // MF_MT_MPEG2_PROFILE = High
             fixed (uint* to = &videoStream) Check(((delegate* unmanaged[Stdcall]<nint, nint, uint*, int>)Method(writer, AddStream))(writer, videoOut, to), "AddStream（映像）");
             videoIn = VideoType("3231564E-0000-0010-8000-00AA00389B71");                   // NV12
-            Set(videoIn, "644b4e48-1e02-4516-b0eb-c01ca9d49ac6", Width);                   // MF_MT_DEFAULT_STRIDE
+            Set(videoIn, "644b4e48-1e02-4516-b0eb-c01ca9d49ac6", (uint)options.Width);                   // MF_MT_DEFAULT_STRIDE
             Check(((delegate* unmanaged[Stdcall]<nint, uint, nint, nint, int>)Method(writer, SetInputMediaType))(writer, videoStream, videoIn, 0), "SetInputMediaType（映像）");
 
             audioOut = AudioType("00001610-0000-0010-8000-00AA00389B71", AudioBytesPerSecond);   // AAC
@@ -54,11 +55,11 @@ internal sealed unsafe class MediaFoundationWriter : IVideoWriter
         finally { foreach (nint item in new[] { attributes, videoOut, videoIn, audioOut, audioIn }) Release(item); }
     }
 
-    private static nint VideoType(string format)
+    private nint VideoType(string format)
     {
         nint type = NewType("73646976-0000-0010-8000-00AA00389B71", format);
-        Set64(type, "1652c33d-d6b2-4012-b834-72030849a37d", Width, Height);       // MF_MT_FRAME_SIZE
-        Set64(type, "c459a2e8-3d2c-4e44-b132-fee5156c7bb0", VideoClock.Fps, 1);   // MF_MT_FRAME_RATE
+        Set64(type, "1652c33d-d6b2-4012-b834-72030849a37d", (uint)options.Width, (uint)options.Height);       // MF_MT_FRAME_SIZE
+        Set64(type, "c459a2e8-3d2c-4e44-b132-fee5156c7bb0", (uint)options.Fps, 1);   // MF_MT_FRAME_RATE
         Set64(type, "c6376a1e-8d0a-4027-be45-6d9a0ad39bb6", 1, 1);                // MF_MT_PIXEL_ASPECT_RATIO
         Set(type, "e2724bb8-e676-4806-b4b2-a8d6efb44ccd", 2);                     // MF_MT_INTERLACE_MODE = Progressive
         Set(type, "3e23d450-2c75-4d25-a00e-b91670d12327", 1);                     // MF_MT_YUV_MATRIX = BT709
@@ -89,7 +90,7 @@ internal sealed unsafe class MediaFoundationWriter : IVideoWriter
 
     public void Video(byte[] nv12, long frame)
     {
-        long start = frame * Second / VideoClock.Fps, end = (frame + 1) * Second / VideoClock.Fps;
+        long start = frame * Second / options.Fps, end = (frame + 1) * Second / options.Fps;
         fixed (byte* data = nv12) Write(videoStream, data, nv12.Length, start, end - start);
     }
 

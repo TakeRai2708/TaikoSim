@@ -61,9 +61,9 @@ def tree():
 
 
 class Worker:
-    def __init__(self):
+    def __init__(self, options="60,24,1080,100,100,1,1"):
         self.lines, self.t0, self.stop = [], time.time(), False
-        self.p = subprocess.Popen([str(exe), "--make-video", str(replay), str(tja), "0", "0", "1", "1", "アニメ", "FD92DF"],
+        self.p = subprocess.Popen([str(exe), "--make-video", str(replay), str(tja), "0", "0", "1", "1", "アニメ", "FD92DF", options],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x08000000 if os.name == "nt" else 0)
         self.thread = threading.Thread(target=self.read, daemon=True)
         self.thread.start()
@@ -143,6 +143,23 @@ if done:
     check(min(hits) > max(0.01, quiet * 4), f"打音が入っている {[round(h, 3) for h in hits]}（何も無い所 {quiet:.4f}）")
     gaps = np.diff(on[:7])
     check(len(gaps) >= 5 and np.abs(gaps - 1000).max() < 15, f"曲の「ピッ」が1秒ごと {[round(float(g), 1) for g in gaps]}")
+
+# 設定を変えて：120fps・1440p・リザルトなし・曲の音量 0
+start = time.time()
+w = Worker("120,24,1440,0,100,0,0")
+w.wait(lambda: w.status("D") or w.status("F"), 600)
+second = w.status("D")
+check(second is not None, f"120fps・1440p でできた（{time.time() - start:.1f}秒） {second or w.status('F')}")
+w.p.wait(20)
+if second:
+    info = subprocess.run([ffmpeg, "-hide_banner", "-i", second[1]], capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    print("\n".join("    " + l.strip() for l in info.splitlines() if "Stream" in l or "Duration" in l))
+    check("2560x1440" in info and "120 fps" in info, "2560×1440・120fps")
+    check(done is None or float(second[3]) < float(done[3]) - 5, f"リザルトの分だけ短い（{second[3]}秒）")
+    pcm = np.abs(np.frombuffer(subprocess.run([ffmpeg, "-loglevel", "error", "-i", second[1], "-ac", "1", "-ar", "48000", "-f", "f32le", "-"], capture_output=True).stdout, np.float32))
+    levels = [float(pcm[int((3000 + at) * 48):int((3000 + at) * 48) + 2400].max()) for at, _ in notes]
+    empty = float(pcm[int(2500 * 48):int(2900 * 48)].max())
+    check(min(levels) > 0.05 and empty < 0.01, f"打音だけが、音符の時刻に入っている {[round(v, 2) for v in levels]}（前 {empty:.4f}）")
 
 for how in ("やめる", "本体が落ちる"):
     w = Worker()

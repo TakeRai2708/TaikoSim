@@ -136,14 +136,14 @@ namespace TakeTaikoSimulator.Graphics
             return image;
         }
 
-        // 別の絵（1920×1080）に1枚描く（動画のコマ。Video/ReplayVideo.cs）。描画の外で呼ぶ
+        // 別の絵（16:9。1920×1080 より大きければ、その細かさで描く）に1枚描く（動画のコマ。Video/ReplayVideo.cs）。描画の外で呼ぶ
         internal static void DrawTo(RenderTexture2D target, Action draw)
         {
             var (x, y, scale) = (canvasX, canvasY, canvasScale);
-            (canvasX, canvasY, canvasScale) = (0f, 0f, 1f);
+            (canvasX, canvasY, canvasScale) = (0f, 0f, target.Texture.Height / (float)Height);
             AppWindow.BeginTextureMode(target);
             drawTarget = target.Id;
-            AppWindow.BeginMode2D(new Camera2D { Zoom = 1f });
+            AppWindow.BeginMode2D(new Camera2D { Zoom = canvasScale });
             IsDrawingCanvas = true;
             try
             {

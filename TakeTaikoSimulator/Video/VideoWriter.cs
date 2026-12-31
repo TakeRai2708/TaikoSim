@@ -1,7 +1,7 @@
 namespace TakeTaikoSimulator.Video;
 
 // 動画のファイルを書く係（12/31）。Windows は MediaFoundationWriter。試験では別のものに差しかえる
-//   Video：1920×1080 の NV12（明るさ → 色）。Audio：48kHz・2ch・16bit。どちらも同じスレッドから、時間の順に呼ぶ
+//   Video：VideoOptions の大きさの NV12（明るさ → 色）。Audio：48kHz・2ch・16bit。どちらも同じスレッドから、時間の順に呼ぶ
 internal interface IVideoWriter : IDisposable
 {
     /// <summary>グラフィックボードの機能で作っているか（だめだったときに、CPU だけで作り直すため）</summary>

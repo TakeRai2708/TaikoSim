@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using Raylib_cs;
 using TakeTaikoSimulator.Charts;
+using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
 using TakeTaikoSimulator.Platform;
 using TakeTaikoSimulator.Scenes;
@@ -10,7 +11,7 @@ using TakeTaikoSimulator.UI;
 namespace TakeTaikoSimulator.Video;
 
 // リプレイを mp4 にする（12/31 たけらい「リプレイのやつを録画にする機能は？」「ポップアップで動画化の進捗具合を表示したい」）
-//   画面を録画するのではなく、演奏画面とリザルトを 1/60秒ずつ進めて、1コマずつ描いて書く。
+//   画面を録画するのではなく、演奏画面とリザルトを 1コマ分ずつ進めて、1コマずつ描いて書く。
 //   PC が重くても、動画の中のコマは抜けない。絵を描くのはメインのスレッド、mp4 にするのは裏のスレッド。
 //   Step を毎フレーム呼ぶ。1回に少しずつ進めるので、作っている間もポップアップは動く
 internal sealed class ReplayVideo : IDisposable
@@ -18,20 +19,21 @@ internal sealed class ReplayVideo : IDisposable
     public enum Phase { Preparing, Rendering, Finishing, Done, Failed }
 
     private const double StepMs = 26;              // 1回の Step で使う時間（ポップアップが 30 FPS くらいで動く）
-    private const int QueueFrames = 6;             // 書くのを待つコマ（1コマ 8MB）
+    private const int QueueFrames = 6;             // 書くのを待つコマ（1コマ 8MB。4K は 33MB）
     private const float FadeInSeconds = 0.4f;
     private const double ResultSeconds = 8.6;      // リザルトのだいたいの長さ（進み具合の計算だけに使う）
 
     /// <summary>動画を作れるか（Windows と Android。Android は、始まるときに CreateWriter を入れる）</summary>
     public static bool Available => CreateWriter != null || OperatingSystem.IsWindows() && !MobileHost.Active;
     /// <summary>mp4 を書く係を差しかえる（Android の MediaCodecWriter・試験）</summary>
-    internal static Func<string, bool, IVideoWriter>? CreateWriter;
+    internal static Func<string, bool, VideoOptions, IVideoWriter>? CreateWriter;
     /// <summary>作る場所を差しかえる（Android は、アプリの中の一時の場所。できたら「写真」へ移す）</summary>
     internal static string? OtherFolder;
     public static string Folder => OtherFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "TakeTaiko");
 
     private readonly ReplayData replay;
     private readonly string song;
+    private readonly VideoOptions options;
     private readonly Stopwatch clock = new();
     private string temporary = "";
     private Scene? scene;
@@ -57,7 +59,7 @@ internal sealed class ReplayVideo : IDisposable
     public string FileName { get; private set; } = "";
     public long FileBytes { get; private set; }
     public float Progress => State == Phase.Done ? 1f : shownProgress;
-    public double VideoSeconds => frame / (double)VideoClock.Fps;
+    public double VideoSeconds => frame / (double)options.Fps;
     public double ExpectedSeconds => Math.Max(expectedSeconds, VideoSeconds);
     public Texture2D? Preview => target.Id != 0 && frame > 0 ? target.Texture : null;
 
@@ -71,10 +73,11 @@ internal sealed class ReplayVideo : IDisposable
         }
     }
 
-    public ReplayVideo(ReplayData replay, string song)
+    public ReplayVideo(ReplayData replay, string song, VideoOptions options)
     {
         this.replay = replay;
         this.song = song;
+        this.options = options;
         PlayBackground.BeginPrepare();   // 背景の絵は、裏で読み始めておく
     }
 
@@ -119,17 +122,18 @@ internal sealed class ReplayVideo : IDisposable
 
     private void Begin()
     {
+        VideoClock.Fps = options.Fps;
         Directory.CreateDirectory(Folder);
         DeleteLeftovers();
         temporary = Path.Combine(Folder, $"作成中_{Environment.ProcessId}_{Guid.NewGuid():N}.mp4");
         frame = audioFrames = 0;
         writeError = null;
         audio = new VideoAudio();
-        if (target.Id == 0) target = Raylib.LoadRenderTexture(Screen.Width, Screen.Height);
+        if (target.Id == 0) target = Raylib.LoadRenderTexture(options.Width, options.Height);
         PlayScene play = PlayScene.ForReplay(replay, song, returnToSelect: false);
         InClock(() => { scene = play; entered = true; play.Enter(); });
         if (play.VideoSeconds is not double length) throw new VideoException("譜面を読めないので、動画にできません");
-        expectedSeconds = length + ResultSeconds;
+        expectedSeconds = length + (options.Result ? ResultSeconds : 0);
         CheckSpace();
 
         queue = new BlockingCollection<Item>(QueueFrames + 1);
@@ -163,7 +167,7 @@ internal sealed class ReplayVideo : IDisposable
         {
             string full = Path.GetFullPath(Folder);
             if ((OperatingSystem.IsWindows() ? Path.GetPathRoot(full) : full) is { Length: > 0 } root   // Windows 以外は、その場所そのものの空きを見る
-                && new DriveInfo(root).AvailableFreeSpace < (long)(expectedSeconds * 1_600_000) * (MobileHost.SaveVideo != null ? 2 : 1) + 200_000_000)
+                && new DriveInfo(root).AvailableFreeSpace < (long)(expectedSeconds * options.BytesPerSecond * 1.1) * (MobileHost.SaveVideo != null ? 2 : 1) + 200_000_000)
                 throw new VideoException("保存先の空き容量が足りません");
         }
         catch (ArgumentException) { }   // ネットワークの場所など、空きが分からないときは、そのまま進める
@@ -180,7 +184,7 @@ internal sealed class ReplayVideo : IDisposable
             VideoClock.Next = null;
             scene.Exit();
             entered = false;
-            if (next is not ResultScene) { ended = true; return; }   // リザルトから次の画面へ行く所で終わり
+            if (next is not ResultScene || !options.Result) { ended = true; return; }   // リザルトから次の画面へ行く所で終わり（リザルトを入れないなら、演奏が終わった所で）
             scene = next;
             entered = true;
             next.Enter();
@@ -214,9 +218,17 @@ internal sealed class ReplayVideo : IDisposable
     {
         VideoClock.Enter(VideoSeconds, audio!);
         OptionBadges.ReplayOptions = replay.Options();
+        // 音量と板は、動画の設定のものにする。BGM（リザルトの曲）は曲と、声は打音と同じ割合で変える
+        SoundConfig sound = ConfigManager.Sound;
+        GameConfig game = ConfigManager.Game;
+        var keep = (sound.MusicVolume, sound.SeVolume, sound.BgmVolume, sound.VoiceVolume, game.ShowScoreboard);
+        static int Along(int volume, int from, int to) => from <= 0 ? volume : Math.Clamp((int)Math.Round(volume * (double)to / from), 0, 100);
+        (sound.MusicVolume, sound.SeVolume, sound.BgmVolume, sound.VoiceVolume, game.ShowScoreboard) =
+            (options.Music, options.Se, Along(keep.BgmVolume, keep.MusicVolume, options.Music), Along(keep.VoiceVolume, keep.SeVolume, options.Se), options.Scoreboard);
         try { action(); }
         finally
         {
+            (sound.MusicVolume, sound.SeVolume, sound.BgmVolume, sound.VoiceVolume, game.ShowScoreboard) = keep;
             VideoClock.Leave();
             OptionBadges.ReplayOptions = null;
         }
@@ -231,7 +243,7 @@ internal sealed class ReplayVideo : IDisposable
             using IVideoWriter writer = Open(path, gpu);
             usedHardware = writer.Hardware;
             Console.WriteLine($"[動画] 書き始めました（{(writer.Hardware ? "グラフィックボードも使う" : "CPU だけ")}）");
-            byte[] nv12 = new byte[Screen.Width * Screen.Height * 3 / 2];
+            byte[] nv12 = new byte[options.Width * options.Height * 3 / 2];
             foreach (Item item in items.GetConsumingEnumerable())
             {
                 try
@@ -240,7 +252,7 @@ internal sealed class ReplayVideo : IDisposable
                     writer.Audio(item.Sound, item.FirstSound);
                     if (item.Picture.Data == null) continue;
                     if (item.Picture.Format != PixelFormat.UncompressedR8G8B8A8) throw new VideoException($"画面の絵の形式が違います（{item.Picture.Format}）");
-                    Nv12.Convert((byte*)item.Picture.Data, Screen.Width, Screen.Height, nv12);
+                    Nv12.Convert((byte*)item.Picture.Data, options.Width, options.Height, nv12);
                     writer.Video(nv12, item.Frame);
                 }
                 finally { if (item.Picture.Data != null) Raylib.UnloadImage(item.Picture); }
@@ -255,15 +267,15 @@ internal sealed class ReplayVideo : IDisposable
         }
     }
 
-    private static IVideoWriter Open(string path, bool gpu)
+    private IVideoWriter Open(string path, bool gpu)
     {
-        if (CreateWriter != null) return CreateWriter(path, gpu);
-        if (!gpu) return new MediaFoundationWriter(path, false);
-        try { return new MediaFoundationWriter(path, true); }
+        if (CreateWriter != null) return CreateWriter(path, gpu, options);
+        if (!gpu) return new MediaFoundationWriter(path, false, options);
+        try { return new MediaFoundationWriter(path, true, options); }
         catch (VideoException ex)
         {
             Console.WriteLine($"[動画] グラフィックボードでは作れないので、CPU だけで作ります：{ex.Message}");
-            return new MediaFoundationWriter(path, false);
+            return new MediaFoundationWriter(path, false, options);
         }
     }
 
@@ -296,7 +308,7 @@ internal sealed class ReplayVideo : IDisposable
         temporary = "";
         FilePath = to;
         State = Phase.Done;
-        Console.WriteLine($"[動画] {FileName}　{VideoSeconds:0.0}秒・{FileBytes / 1048576.0:0.0}MB を {clock.Elapsed.TotalSeconds:0.0}秒で作りました");
+        Console.WriteLine($"[動画] {FileName}　{options.Width}×{options.Height}・{options.Fps}fps・{options.Mbps}Mbps　{VideoSeconds:0.0}秒・{FileBytes / 1048576.0:0.0}MB を {clock.Elapsed.TotalSeconds:0.0}秒で作りました");
     }
 
     // だめだったとき。グラフィックボードを使っていたら、CPU だけで最初から1回だけやり直す

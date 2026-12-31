@@ -161,9 +161,9 @@ sleep 3; ka_right; sleep 2; don; wait_scene ReplayListScene 20 || bad 'リプレ
 sleep 4; shot 9e-replays; tap 1507 882; wait_scene PlayScene 30 || bad '「再生する」をさわっても始まらない'
 sleep 6; tap 960 300; sleep 3; shot 9f-replay; back; wait_scene ReplayListScene 30 || bad 'リプレイの「戻る」で一覧に戻れない'
 sleep 4; tap 1688 980; sleep 3; shot 9g-delete; back; sleep 2; [ "$(scene)" = ReplayListScene ] || bad '削除をさわっていない'
-# 動画にする：途中で「戻る」→「続ける」→ できあがったら「写真」に入る。中身（大きさ・長さ・音の始まり）も見る
+# 動画にする：設定 → 作る → 途中で「戻る」→「続ける」→ できあがったら「写真」に入る。中身（大きさ・長さ・音の始まり）も見る
 made() { adb shell "cat $DIR/Logs/*/System/TaikoSim.log" | grep -aoE '\[動画\] .*(で作りました|作れませんでした).*' | tail -1; }
-tap 1717 868; sleep 12; shot 9h-video; back; sleep 3; shot 9i-stop; back; sleep 2
+tap 1717 868; sleep 3; shot 9g-video-setup; tap 640 960; sleep 12; shot 9h-video; back; sleep 3; shot 9i-stop; back; sleep 2
 for _ in $(seq 1 180); do [ -n "$(made)" ] && break; sleep 5; done
 sleep 4; shot 9j-video-done; adb shell "cat $DIR/Logs/*/System/TaikoSim.log" | grep -a '動画' | cut -c1-250; made | grep -q 'で作りました' || bad '動画ができない'
 adb pull /sdcard/Movies/TakeTaiko movies | tail -1; MP4="$(ls movies/*.mp4 2>/dev/null | head -1)"

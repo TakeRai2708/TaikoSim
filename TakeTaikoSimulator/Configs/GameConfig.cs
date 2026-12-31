@@ -194,6 +194,15 @@ namespace TakeTaikoSimulator.Configs
         [System.Text.Json.Serialization.JsonIgnore]
         public FastOptions? EnabledFast => DopagakiMode && !Scenes.SceneManager.IsOnline ? Fast : null;
 
+        // リプレイを動画にするときの設定（12/31。選べる値は Video/VideoOptions.cs）。音量の -1 は「ゲームの音量のバランスに合わせる」
+        public int VideoFps { get; set; } = 60;
+        public int VideoMbps { get; set; } = 24;
+        public int VideoHeight { get; set; } = 1080;
+        public int VideoMusicVolume { get; set; } = -1;
+        public int VideoSeVolume { get; set; } = -1;
+        public bool VideoResult { get; set; } = true;
+        public bool VideoScoreboard { get; set; } = true;
+
         // FPSを表示するか
         public bool ShowFps { get; set; } = true;
 

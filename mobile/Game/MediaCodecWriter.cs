@@ -8,7 +8,7 @@ namespace TakeTaiko.Mobile;
 //   Windows の MediaFoundationWriter と同じ役目。全部、動画を書く裏のスレッドから呼ばれる
 internal sealed unsafe class MediaCodecWriter : IVideoWriter
 {
-    private const int Width = 1920, Height = 1080, VideoBitrate = 12_000_000, AudioBitrate = 192_000;   // Windows 版と同じ
+    private const int AudioBitrate = VideoOptions.AudioKbps * 1000;
     private const int TryAgain = -1, FormatChanged = -2;
     private const int AacDelay = 2048;   // Android の AAC の係が、頭に付ける空白（サンプル）。12/31 仮のスマホで作った動画の音が、ちょうどこの分（42.7ms）遅れていた
     private const long WaitUs = 10_000, GiveUpMs = 15_000;
@@ -38,14 +38,17 @@ internal sealed unsafe class MediaCodecWriter : IVideoWriter
 
     public bool Hardware => false;   // 「グラフィックボードなしで作り直す」は無い
 
-    public MediaCodecWriter(string path)
+    private readonly int Width, Height, fps;
+
+    public MediaCodecWriter(string path, VideoOptions options)
     {
+        (Width, Height, fps) = (options.Width, options.Height, options.Fps);
         try
         {
             using MediaFormat picture = MediaFormat.CreateVideoFormat("video/avc", Width, Height);
             picture.SetInteger("color-format", 0x7F420888);   // YUV420（並び方は GetInputImage で聞く）
-            picture.SetInteger("bitrate", VideoBitrate);
-            picture.SetInteger("frame-rate", VideoClock.Fps);
+            picture.SetInteger("bitrate", options.Mbps * 1_000_000);
+            picture.SetInteger("frame-rate", fps);
             picture.SetInteger("i-frame-interval", 2);
             picture.SetInteger("color-standard", 1);          // BT.709
             picture.SetInteger("color-transfer", 3);
@@ -86,12 +89,12 @@ internal sealed unsafe class MediaCodecWriter : IVideoWriter
         using (ByteBuffer whole = video.Codec.GetInputBuffer(at)!) size = whole.Capacity();
         using (Image image = video.Codec.GetInputImage(at) ?? throw new VideoException("この端末の動画の形式には対応していません"))
             Fill(image, nv12);
-        video.Codec.QueueInputBuffer(at, 0, size, frame * 1_000_000 / VideoClock.Fps, MediaCodecBufferFlags.None);
+        video.Codec.QueueInputBuffer(at, 0, size, frame * 1_000_000 / fps, MediaCodecBufferFlags.None);
         Drain(video, 0);
     });
 
     // 端末が決めた並び方（1行の長さ・色の間隔）に合わせて写す
-    private static void Fill(Image image, byte[] nv12)
+    private void Fill(Image image, byte[] nv12)
     {
         Image.Plane[] planes = image.GetPlanes()!;
         fixed (byte* from = nv12)

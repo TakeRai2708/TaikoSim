@@ -65,7 +65,7 @@ public sealed partial class ReplayListScene : Scene
 
     public override void OnBack()
     {
-        if (VideoBack()) return;
+        if (SetupBack() || VideoBack()) return;
         if (confirming) { confirming = false; MenuSounds.Ka(); return; }
         if (leaving) return;
         leaving = true;
@@ -138,7 +138,7 @@ public sealed partial class ReplayListScene : Scene
         bool decide = InputManager.IsDonPressed() || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
         int side = (InputManager.IsDrumPressed(DrumPart.RightKa) ? 1 : 0) - (InputManager.IsDrumPressed(DrumPart.LeftKa) ? 1 : 0);
         int across = (Hit(KeyboardKey.Right) ? 1 : 0) - (Hit(KeyboardKey.Left) ? 1 : 0);
-        if (UpdateVideo(dt, decide, side + across)) return;
+        if (UpdateSetup(dt, decide, side + across) || UpdateVideo(dt, decide, side + across)) return;
         if (confirming)
         {
             if (side + across != 0) { confirmDelete = side + across > 0; MenuSounds.Ka(); }
@@ -317,7 +317,7 @@ public sealed partial class ReplayListScene : Scene
         UiTheme.FillBackground(new Rectangle(0, 0, Screen.Width, Screen.Height));
         Gui.BeginFrame();
         // 確認の板が出ている間は、うしろを押せない
-        if (confirming || leaving || video != null) Gui.SetClip(new Rectangle(0, 0, 0, 0));
+        if (confirming || leaving || VideoOpen) Gui.SetClip(new Rectangle(0, 0, 0, 0));
 
         DrawHeader();
         if (loading != null) Gui.DrawCentered("読み込んでいます", View, 30, Gui.SubTextColor);
@@ -330,6 +330,7 @@ public sealed partial class ReplayListScene : Scene
         DrawFooter();
         if (confirming) DrawConfirm();
         DrawVideo();
+        DrawSetup();
         if (noticeTimer > 0) Gui.Notice(notice, noticeTimer);
     }
 
@@ -361,7 +362,7 @@ public sealed partial class ReplayListScene : Scene
 
     private void DrawRows()
     {
-        Rectangle clip = confirming || leaving || video != null ? new(0, 0, 0, 0) : View;
+        Rectangle clip = confirming || leaving || VideoOpen ? new(0, 0, 0, 0) : View;
         Gui.SetClip(clip);
         // 光が左右に少しはみ出すので、切り取りは広めにする
         Screen.BeginScissorMode((int)View.X - 16, (int)View.Y - 4, (int)View.Width + 28, (int)View.Height + 8);
@@ -374,7 +375,7 @@ public sealed partial class ReplayListScene : Scene
             if (grab < 0 && Gui.Clicked(row)) clicked = i;
         }
         Screen.EndScissorMode();
-        if (!confirming && !leaving && video == null) Gui.ResetClip();
+        if (!confirming && !leaving && !VideoOpen) Gui.ResetClip();
 
         if (MaxScroll > 0)
         {

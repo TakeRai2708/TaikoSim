@@ -27,18 +27,18 @@ public sealed partial class ReplayListScene
     private bool VideoWorking => video is { Finished: false };
 
     // スマホ：作っている間は、設定を開けない（スキンや音が変わると、動画の途中から変わってしまう）
-    public override bool CanOpenSettings => !(Phone && video != null) && base.CanOpenSettings;
+    public override bool CanOpenSettings => !(Phone && VideoOpen) && base.CanOpenSettings;
     public override void Exit() { if (Phone) CloseVideo(); }
 
     // 端の進み具合は、右上の絞り込みに重ならないように、その左に出す
     public override Vector2? VideoBadgePlace => new(1290, 27);
-    public override bool VideoBadgeHidden => video != null;   // ポップアップに、同じことが出ている
-    public override void VideoBadgePressed() { if (video == null && !confirming && !leaving && (VideoQueue.Current ?? VideoQueue.LastFinished) is { } job) { MenuSounds.Don(); ShowVideo(job); } }
+    public override bool VideoBadgeHidden => VideoOpen;   // ポップアップに、同じことが出ている
+    public override void VideoBadgePressed() { if (!VideoOpen && !confirming && !leaving && (VideoQueue.Current ?? VideoQueue.LastFinished) is { } job) { MenuSounds.Don(); ShowVideo(job); } }
 
-    // 選んでいるリプレイの動画：まだなら頼む。頼んであれば、ポップアップを出す
+    // 選んでいるリプレイの動画：まだなら設定を出す。頼んであれば、ポップアップを出す
     private void MakeVideo()
     {
-        if (!VideoQueue.Available || video != null || Current is not { } entry) return;
+        if (!VideoQueue.Available || VideoOpen || Current is not { } entry) return;
         if (VideoQueue.Find(entry.Data) is { State: not VideoJobState.Failed } made && (made.State != VideoJobState.Done || Phone || File.Exists(made.FilePath)))
         {
             MenuSounds.Don();
@@ -47,10 +47,7 @@ public sealed partial class ReplayListScene
         }
         if (OpenSelected() is not { } opened) return;
         MenuSounds.Don();
-        bool wait = VideoQueue.Busy;
-        VideoJob job = VideoQueue.Add(opened.Replay, opened.Song);
-        if (Phone) { ShowVideo(job); return; }
-        Say(wait ? "動画の順番待ちに追加しました" : "動画を作り始めました。ほかの画面に移っても続きます");
+        OpenSetup(opened.Replay, opened.Song);   // まず設定（ReplayListScene.VideoSetup.cs）
     }
 
     // 「動画にする」のボタンの文字
@@ -213,16 +210,18 @@ public sealed partial class ReplayListScene
     {
         const float gap = 14;
         float height = Phone ? 100 : 66, text = VideoText(26);
-        float half = (width - gap) / 2, third = (width - gap * 2) / 3;
+        float half = (width - gap) / 2, quarter = (width - gap * 3) / 4;
         switch (video!.State)
         {
             case VideoJobState.Done:
-                if (Gui.PrimaryButton(new(x, y, third, height), "動画を見る", text)) OpenVideo(select: false);
-                if (Gui.Button(new(x + third + gap, y, third, height), Phone ? "共有" : "フォルダを開く", text)) OpenVideo(select: true);
-                if (Gui.Button(new(x + (third + gap) * 2, y, third, height), "閉じる", text)) { MenuSounds.Ka(); CloseVideo(); }
+                if (Gui.PrimaryButton(new(x, y, quarter, height), "動画を見る", text)) OpenVideo(select: false);
+                if (Gui.Button(new(x + quarter + gap, y, quarter, height), Phone ? "共有" : "フォルダを開く", text)) OpenVideo(select: true);
+                if (Gui.Button(new(x + (quarter + gap) * 2, y, quarter, height), "作り直す", text)) { RemakeVideo(); return; }
+                if (Gui.Button(new(x + (quarter + gap) * 3, y, quarter, height), "閉じる", text)) { MenuSounds.Ka(); CloseVideo(); }
                 return;
             case VideoJobState.Failed:
-                if (Gui.PrimaryButton(new(x + width / 4, y, width / 2, height), "閉じる", text)) { MenuSounds.Ka(); CloseVideo(); }
+                if (Gui.Button(new(x + half + gap, y, half, height), "設定を変えて作り直す", text)) { RemakeVideo(); return; }
+                if (Gui.PrimaryButton(new(x, y, half, height), "閉じる", text)) { MenuSounds.Ka(); CloseVideo(); }
                 return;
         }
         if (videoStopping)

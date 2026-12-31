@@ -57,12 +57,20 @@ jobs:
           # ハードウェアの方は、この試験機に無ければ CPU になる
           work/video-check/video-check.exe work/hw.mp4 6 hw
           if ($LASTEXITCODE -eq 0) { python tools/video-check/check.py $ff work/hw.mp4 6 }
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # 動画の設定で選べる組み合わせ（fps・Mbps・高さ）
+          foreach ($set in @(@(30, 12, 1080), @(120, 40, 1080), @(60, 40, 1440), @(60, 80, 2160), @(120, 80, 2160))) {
+            $fps, $mbps, $height = $set
+            work/video-check/video-check.exe work/set.mp4 3 fps=$fps mbps=$mbps height=$height
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python tools/video-check/check.py $ff work/set.mp4 3 $fps $height
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: 配る形（Native AOT）で作れるか
         run: dotnet publish TakeTaikoSimulator/TakeTaikoSimulator.csproj -c Release -r win-x64 -o work/win-aot
       - name: 裏の動画作りの試験（配る形の exe）
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $ff = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"

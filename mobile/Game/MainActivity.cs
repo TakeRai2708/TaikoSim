@@ -47,7 +47,7 @@ public class MainActivity : TakeActivity
         MobileHost.SavePicture = SavePicture;
         MobileHost.SaveVideo = SaveVideo;
         MobileHost.OpenVideo = OpenVideo;
-        TakeTaikoSimulator.Video.ReplayVideo.CreateWriter = (path, _) => new MediaCodecWriter(path);
+        TakeTaikoSimulator.Video.ReplayVideo.CreateWriter = (path, _, options) => new MediaCodecWriter(path, options);
         TakeTaikoSimulator.Video.ReplayVideo.OtherFolder = Path.Combine(CacheDir!.AbsolutePath, "Video");
         MobileHost.ConfigLoaded = TouchDrum.FixConfig;
         MobileHost.BeforeUpdate = TouchDrum.Update;
