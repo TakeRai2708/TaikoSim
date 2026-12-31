@@ -2555,7 +2555,7 @@ namespace TakeTaikoSimulator.Overlays
 
         // アプリ名の横のバージョン（11/27 たけらい「アプリ名のところにバージョン表示あったらいい」。前の「/ F1」は「F1 で開いた」の意味だった）
         //   配る exe は Release-X.cmd が -p:Version=1.0.21.1 で作るので、その番号が出る。最後が .0 なら省く（1.0.21.0 → 1.0.21）
-        private static readonly string AppVersionText = MakeVersionText();
+        internal static readonly string AppVersionText = MakeVersionText();
         private static string MakeVersionText()
         {
             if (Platform.MobileHost.Version.Length > 0) return "v" + Platform.MobileHost.Version;   // スマホ版は、アプリの版を出す
