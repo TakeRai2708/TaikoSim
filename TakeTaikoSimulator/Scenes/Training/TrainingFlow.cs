@@ -23,11 +23,14 @@ public partial class PlayScene
     private int FlowColumns => FlowPerRow[trainingFlowZoom];
     private float FlowRowHeight => FlowRowHeights[trainingFlowZoom];
     private float FlowVisibleRows => (FlowBottom - FlowTop) / FlowRowHeight;
-    private static readonly string[] FlowButtons = { "縮小 Z", "拡大 X", "再生", "閉じる Esc" };
+    private static readonly string[] FlowButtons = { "縮小", "拡大", "再生", "閉じる Esc" };
     private static string FlowButtonText(int i) => Platform.MobileHost.Active ? FlowButtons[i].Split(' ')[0] : FlowButtons[i];
     private static Rectangle FlowButton(int i) => new(1130 + i * 178, 40, 166, 56);
     // 選ぶモードに切り替えるボタン（12/24 たけらい「ジャンプポイントもクリックして指定したい」）
     private static readonly Rectangle FlowPickButton = new(884, 40, 234, 56);
+
+    // ジャンプポイントを外すボタン。決まっているときだけ出す（選んでいる途中は「選択をキャンセル」）
+    private static readonly Rectangle FlowClearButton = new(744, 40, 128, 56);
 
     private void OpenTrainingFlow(bool pick)
     {
@@ -41,6 +44,7 @@ public partial class PlayScene
     private void CloseTrainingFlow()
     {
         if (trainingFlowPlaying) PauseTraining();
+        if (trainingSection.PickingEnd) trainingSection.Clear();   // 開始だけ選んで閉じたら、無かったことにする
         trainingFlowOpen = false;
         MenuSounds.Ka();
         ClearTrainingInput();
@@ -85,13 +89,14 @@ public partial class PlayScene
     private bool UpdateTrainingFlow(float dt)
     {
         int count = trainingTimeline!.Count, before = trainingFlowCursor;
+        float wheel = AppWindow.GetMouseWheelMove();
+        bool ctrl = AppWindow.IsKeyDown(KeyboardKey.LeftControl) || AppWindow.IsKeyDown(KeyboardKey.RightControl);   // Ctrl＋ホイールは拡大・縮小
         if (trainingFlowPlaying) trainingFlowCursor = TrainingMeasure;
         else if (trainingPaused)
         {
             int move = (TrainingPressed(KeyboardKey.Right) ? 1 : 0) - (TrainingPressed(KeyboardKey.Left) ? 1 : 0)
                 + ((TrainingPressed(KeyboardKey.Down) ? 1 : 0) - (TrainingPressed(KeyboardKey.Up) ? 1 : 0)) * FlowColumns;
-            float wheel = AppWindow.GetMouseWheelMove();
-            if (wheel != 0) move -= Math.Sign(wheel) * FlowColumns;
+            if (wheel != 0 && !ctrl) move -= Math.Sign(wheel) * FlowColumns;
             trainingFlowCursor = Math.Clamp(trainingFlowCursor + move, 0, count - 1);
             if (trainingFlowCursor != before) MenuSounds.Ka();
         }
@@ -99,11 +104,18 @@ public partial class PlayScene
         bool play = InputManager.IsSystemPressed(SystemAction.TrainingPause) || Gui.Clicked(FlowButton(2));
         int zoom = (KeyPresses.IsPressed(KeyboardKey.Z) || Gui.Clicked(FlowButton(0)) ? 1 : 0)
             - (KeyPresses.IsPressed(KeyboardKey.X) || Gui.Clicked(FlowButton(1)) ? 1 : 0);
+        if (ctrl && wheel != 0) zoom = -Math.Sign(wheel);
         if (Gui.Clicked(FlowButton(3))) { CloseTrainingFlow(); return true; }
+        if (TrainingClearKey || trainingSection.Ready && Gui.Clicked(FlowClearButton))
+        {
+            ClearTrainingSection();
+            return true;
+        }
         if (Gui.Clicked(FlowPickButton))
         {
             if (trainingFlowPlaying) ToggleFlowPlay();   // 再生中は小節を選べないので、止めてから
             trainingFlowPick = !trainingFlowPick;
+            if (!trainingFlowPick && trainingSection.PickingEnd) trainingSection.Clear();   // 開始だけ選んでやめた
             MenuSounds.Ka();
             ClearTrainingInput();
             return true;
@@ -125,7 +137,6 @@ public partial class PlayScene
         if (trainingFlowPlaying) return false;
 
         if (InputManager.IsSystemPressed(SystemAction.TrainingBranch)) CycleTrainingBranch();
-        if (KeyPresses.IsPressed(KeyboardKey.Delete) || KeyPresses.IsPressed(KeyboardKey.Backspace)) { trainingSection.Clear(); MenuSounds.Ka(); }
 
         bool decide = KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
         bool right = AppWindow.IsMouseButtonPressed(MouseButton.Right);
@@ -263,8 +274,15 @@ public partial class PlayScene
             ? trainingSection.PickingEnd ? $"開始：{trainingSection.Start + 1} 小節　→　終了の小節を選んでください" : "開始の小節を選んでください"
             : trainingSection.Ready ? $"ジャンプポイント：{trainingSection.Start + 1}〜{trainingSection.End + 1} 小節" : "ジャンプポイント：なし";
         if (course.HasBranch) sub += $"　　分岐：{TrainingBranchName(trainingBranch)}{(trainingBranch == null ? "（達人譜面を表示）" : "")}";
-        float subWidth = FontManager.Measure(sub, 26).X, subRoom = FlowPickButton.X - FlowLeft - 16;
+        float subWidth = FontManager.Measure(sub, 26).X, subRoom = (trainingSection.Ready ? FlowClearButton.X : FlowPickButton.X) - FlowLeft - 16;
         FontManager.Draw(sub, FlowLeft, 84, subWidth > subRoom ? 26 * subRoom / subWidth : 26, Gui.SakuraColor);
+        if (trainingSection.Ready)
+        {
+            bool over = Gui.IsMouseOver(FlowClearButton);
+            SmoothShapes.Rectangle(FlowClearButton, 14, over ? Gui.BoxHoverColor : Gui.BoxColor);
+            SmoothShapes.Border(FlowClearButton, 14, 2, Gui.SakuraColor);
+            Gui.DrawCentered("解除", FlowClearButton, 26, Gui.TextColor);
+        }
         SmoothShapes.Rectangle(FlowPickButton, 14, trainingFlowPick ? Gui.SakuraColor : Gui.IsMouseOver(FlowPickButton) ? Gui.BoxHoverColor : Gui.BoxColor);
         SmoothShapes.Border(FlowPickButton, 14, 2, trainingFlowPick ? Gui.AccentColor : Gui.BorderColor);
         Gui.DrawCentered(trainingFlowPick ? "選択をキャンセル" : "ジャンプポイント", FlowPickButton, 26, trainingFlowPick ? Gui.BackgroundColor : Gui.TextColor);
@@ -278,7 +296,7 @@ public partial class PlayScene
         }
         Raylib.DrawRectangleRec(new Rectangle(FlowLeft, FlowBottom + 8, FlowWidth, 2), Gui.BorderColor);
         string help = Platform.MobileHost.Active ? $"小節を押す：選択　{(trainingFlowPick ? "開始と終了の小節を順番に押してください" : "もう一度押す：この小節へ移動")}　なぞる：スクロール"
-            : $"← → ↑ ↓：小節を選択　Enter：{(trainingFlowPick ? "決定" : "この小節へ移動")}　{TrainingKey(SystemAction.TrainingPause)}：再生／停止　右クリック：ジャンプポイントを設定　Delete：削除"
+            : $"← → ↑ ↓：小節を選択　Enter：{(trainingFlowPick ? "決定" : "この小節へ移動")}　{TrainingKey(SystemAction.TrainingPause)}：再生／停止　右クリック：ジャンプポイント　Delete：解除　Ctrl＋ホイール：拡大・縮小"
             + (course.HasBranch ? $"　{TrainingKey(SystemAction.TrainingBranch)}：分岐" : "");
         Gui.DrawCentered(help, new Rectangle(FlowLeft, FlowBottom + 18, FlowWidth, 60), 26, Gui.SubTextColor);
     }
