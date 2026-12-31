@@ -8,6 +8,12 @@ namespace TakeTaikoSimulator
         [STAThread]
         static void Main(string[] args)
         {
+            // 本体が裏で動かす、動画だけを作る TakeTaiko（Video/VideoWorker.cs）。更新の確認や、2つ起動しないための鍵より先に分かれる
+            if (args.Length > 0 && args[0] == Video.VideoWorker.Mode)
+            {
+                Environment.ExitCode = Video.VideoWorker.Run(args);
+                return;
+            }
             if (!Updates.StartupUpdate.TryStartGame(args, out var applicationLock))
                 return;
             using var gameLock = applicationLock;

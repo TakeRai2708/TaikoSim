@@ -12,6 +12,10 @@ public static class MobileHost
 
     // 結果の画面の絵（PNG のファイル）を、「写真」に入れる。裏のスレッドから呼ばれる。入れられたら true（iPhone は許可を待つので、頼めたら true）
     public static Func<string, bool>? SavePicture;
+    // できた動画（mp4 のファイル）を「写真」に入れて、元のファイルを消す。返すのは、あとで開くときの名前。入れられなければ null
+    public static Func<string, string?>? SaveVideo;
+    // 「写真」に入れた動画を、見る（share が true なら、ほかのアプリに送る画面を出す）
+    public static Action<string, bool>? OpenVideo;
     // 曲や段位の足し方（曲が無い画面・設定の「曲」）
     public static string AddSongs => OperatingSystem.IsIOS()
         ? "「ファイル」アプリの TakeTaiko に、曲やスキンの zip かフォルダを置いて、アプリを開き直します"

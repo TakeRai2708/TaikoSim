@@ -541,7 +541,7 @@ namespace TakeTaikoSimulator.Scenes
             DebugLog.Event("画像", $"演奏の前に {warmedImages} 枚を GPU で準備した", Stopwatch.GetElapsedTime(warmStarted).TotalMilliseconds, 0);
             // ウィンドウを作ったスレッドだけを監視する。開始できなくても従来の演奏は継続。
             // F8がOFFでもWindows側の時刻を拾う。使えなければRaylib取得時刻で代用。
-            windowsInput.CaptureEnabled = windowsInput.Start();
+            if (!Video.VideoClock.Active) windowsInput.CaptureEnabled = windowsInput.Start();
         }
 
         // .tja を読んで、遊ぶ難易度を決める
@@ -2208,7 +2208,7 @@ namespace TakeTaikoSimulator.Scenes
 
             // オートのときは記録を残さないので、始まってからしばらく、右上に帯で知らせる（TaikøNauts と同じ場所・同じ文）
             //   ゲストのときも同じ（記録を残さない）。オンラインは、ルーム一覧に書いてあるので出さない（12/23）
-            if (Replay != null)
+            if (Replay != null && !Video.VideoClock.Active)
                 InfoBar.Draw(InfoBar.PlayX, InfoBar.PlayY, $"リプレイ　{Replay.PlayedAt:yyyy年M月d日 H:mm}", InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));
             if (!IsReplay && (autoPlay || SongHistory.IsGuest || SlowPlay) && !IsOnline && !isTraining && !localPlay)
                 InfoBar.Draw(selfShift == 0 ? InfoBar.PlayX : 20, selfShift == 0 ? InfoBar.PlayY : 12, InfoBar.NotSavedText, InfoBar.AlphaAt(infoBarAge, InfoBar.PlaySeconds));

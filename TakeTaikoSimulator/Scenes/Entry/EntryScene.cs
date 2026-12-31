@@ -225,13 +225,13 @@ public sealed class EntryScene : Scene
     // さわらないまま 60秒たったら、デモ画面へ。ほかのウィンドウを使っている間は数えない
     private bool UpdateIdle(float dt)
     {
-        if (!ConfigManager.Game.DemoScreen || Platform.MobileHost.Active || SceneManager.IsOnline
+        if (!ConfigManager.Game.DemoScreen || SceneManager.IsOnline
             || DemoScene.AnyInput() || AppWindow.GetMouseDelta() != Vector2.Zero || !AppWindow.IsWindowFocused())
         {
             idle = 0f;
             return false;
         }
-        idle += dt;
+        idle += Math.Min(dt, 0.25f);   // スマホで裏に回っていた時間は数えない
         if (idle < DemoScene.IdleSeconds) return false;
         idle = 0f;
         if (DemoScene.Create() is not DemoScene demo) return false;   // 素材が無いスキンは、エントリーのまま

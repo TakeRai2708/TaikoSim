@@ -907,7 +907,7 @@ namespace TakeTaikoSimulator.Scenes
             sparkleSource = (star.Id, SkinManager.Generation);
             sparkleWhite = default;
             sparkleHasOutline = false;
-            Image image = Raylib.LoadImageFromTexture(star);
+            Image image = Screen.ReadTexture(star);
             Raylib.ImageFormat(ref image, PixelFormat.UncompressedR8G8B8A8);
             Color[] pixels = new Color[image.Width * image.Height];
             for (int y = 0; y < image.Height; y++)

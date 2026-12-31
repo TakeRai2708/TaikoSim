@@ -54,6 +54,7 @@ public sealed class DemoScene : Scene
 
     private DemoScene(string[] files) => this.files = files;
 
+    public override bool TouchDrumHidden => true;    // スマホ：太鼓は出さない。どこをさわってもエントリーに戻る
     public override bool CanOpenSettings => false;   // 設定のキーでも、まずエントリーに戻る
 
     /// <summary>今のスキンのデモ画面。素材が無ければ null</summary>

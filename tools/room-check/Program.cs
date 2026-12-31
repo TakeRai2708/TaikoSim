@@ -261,6 +261,62 @@ foreach (var (label, Client) in transports)
     Console.WriteLine($"PASS: {label} match: gathering, admission, countdown, live rivals, ranking, drop, host leave");
 }
 
+// ===== 12/31：ほかの人の叩きが、遅れずに届く（たけらい「判定と連打が遅延してるのめっちゃ違和感」） =====
+//   片道 30ms の回線で3人。参加者1が連打して、ホストと参加者2に見えるまでの時間を測る（前は 0.28〜0.39秒だった）
+{
+    var slowLine = new FakeNetwork { LatencyMs = 30 };
+    var hosting = new PacketRoomConnector(slowLine.Join("LAGHOST"));
+    var host = hosting.ForCreate();
+    await host.Enter(true, "おくれ", "public", "");
+    var people = new List<RoomClient> { host };
+    foreach (string name in new[] { "LAG1", "LAG2" })
+    {
+        var guest = new PacketRoomConnector(slowLine.Join(name)).ForJoin(hosting.Share(host.Id), out string input);
+        await guest.Enter(false, input, "", "");
+        people.Add(guest);
+    }
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        string tja = Path.Combine(root.FullName, "sample.tja");
+        File.WriteAllText(tja, "TITLE:Lag\nWAVE:music.wav\nBPM:120\n#START\n1,\n#END");
+        File.WriteAllBytes(Path.Combine(root.FullName, "music.wav"), "RIFF0000WAVE"u8.ToArray());
+        await host.Upload(SharedSong.Pack(tja, "テスト"));
+        string match = await host.StartMatch((await people[1].Status()).Split('\n')[1]);
+        for (int i = 0; i < 3; i++) await people[i].Ready(match, 3, $"P{i}");
+        await host.Go(match);
+        var plays = people.Select(c => new RoomMatch(c, match, () => new OnlineScene())).ToArray();
+        foreach (var p in plays) p.Loaded(0);
+        await Until(() => plays.All(p => p.Started), "lag start");
+        var tapped = new List<double> { 0 };
+        var lag = new Dictionary<int, List<double>> { [0] = [], [2] = [] };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.Elapsed.TotalSeconds < 3)
+        {
+            double now = clock.Elapsed.TotalMilliseconds;
+            if (now < 2700 && now - tapped[^1] >= 60) tapped.Add(now);   // 1秒に約16打
+            plays[1].Report(new MatchStats(tapped.Count, 0, 0, 0, 0, 0), new MatchDetail(tapped.Count - 1, 0, []) { TapCount = tapped.Count - 1 });
+            foreach (var (viewer, times) in lag)
+                if (plays[viewer].Rivals.FirstOrDefault(r => r.Name == "P1") is { } rival)
+                    while (times.Count < rival.Detail.TapCount) times.Add(now - tapped[times.Count + 1]);
+            await Task.Delay(5);
+        }
+        foreach (var (viewer, times) in lag)
+        {
+            Check(times.Count == tapped.Count - 1);
+            double middle = times.Order().ElementAt(times.Count / 2);
+            if (middle > 200) throw new Exception($"ほかの人の叩きが遅い（{viewer}：{middle:0}ms）");
+            Console.WriteLine($"  叩いてから見えるまで（{(viewer == 0 ? "ホスト" : "参加者")}）：{middle:0}ms");
+        }
+        // 終わりまで、ちゃんと進む
+        foreach (var p in plays) p.Finish(new MatchStats(100, 10, 1, 1, 0, 0));
+        await Until(() => plays.All(p => p.Status.Contains("（3人中）")), "lag finish");
+        foreach (var p in plays) p.Close();
+    }
+    finally { root.Delete(true); }
+    Console.WriteLine("PASS: low latency rivals");
+}
+
 // ===== 12/17：全員が準備OKになったら始まる =====
 foreach (var (label, Client) in transports)
 {

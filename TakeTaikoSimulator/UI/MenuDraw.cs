@@ -50,6 +50,19 @@ namespace TakeTaikoSimulator.UI
             Text(text, x, y, size, color);
         }
 
+        // 札（白い細長い板）の文字：行の高さではなく、文字の見えている所のまんなかを center に合わせる。outline があれば縁つき
+        //   （12/31 たけらい「まだ文字ずれてね？」：フォントの行の高さでまんなかにすると、3px 上に寄っていた）
+        public static void CenteredInk(string text, Vector2 center, float maxWidth, float size, Color color, Color? outline = null)
+        {
+            if (text.Length == 0) return;
+            float limit = maxWidth - (outline != null ? OutlineWidth(size) * 2 : 0f), width = Measure(text, size).X;
+            if (width > limit && width > 0) size *= limit / width;
+            Rectangle ink = FontManager.MeasureSkinMainInk(text, size);
+            float x = center.X - ink.X - ink.Width / 2f, y = center.Y - ink.Y - ink.Height / 2f;
+            if (outline is Color edge) OutlinedAt(text, x, y, size, color, edge);
+            else Text(text, x, y, size, color);
+        }
+
         // 四角の真ん中に、はみ出さない大きさで書く
         public static void Centered(string text, Rectangle area, float size, Color color)
         {

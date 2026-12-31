@@ -508,5 +508,5 @@ internal static unsafe class TouchDrum
         }
     }
 
-    public static string Summary() => $"音 {AudioManager.Status} / {TakeActivity.Volume()} / 曲の遅れの見積もり {AudioManager.MeasuredLatencyMs:0}ms / タッチ {touches}回 受け取りまで 平均 {(touches == 0 ? 0 : delaySum / touches):0.0}ms 最大 {delayMax:0.0}ms / 取りこぼし {Native.TakeDroppedTouches()} / FPS {Raylib.GetFPS()}";
+    public static string Summary() => $"音 {AudioManager.Status}{AudioManager.OutputHealth} / {TakeActivity.Volume()} / 曲の遅れの見積もり {AudioManager.MeasuredLatencyMs:0}ms / タッチ {touches}回 受け取りまで 平均 {(touches == 0 ? 0 : delaySum / touches):0.0}ms 最大 {delayMax:0.0}ms / 取りこぼし {Native.TakeDroppedTouches()} / FPS {Raylib.GetFPS()}";
 }

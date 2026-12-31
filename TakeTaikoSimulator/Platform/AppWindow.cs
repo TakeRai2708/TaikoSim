@@ -1,3 +1,4 @@
+using TakeTaikoSimulator.Video;
 using System.Numerics;
 using Raylib_cs;
 using TakeTaikoSimulator.Platform;
@@ -112,21 +113,22 @@ namespace TakeTaikoSimulator
         public static Vector2 GetMonitorPosition(int monitor) => IsSdl ? new(SdlWindow.Monitor().X, SdlWindow.Monitor().Y) : Raylib.GetMonitorPosition(monitor);
 
         // ----- 時計 -----
-        public static double GetTime() => IsSdl ? SdlWindow.Time : Raylib.GetTime();
-        public static float GetFrameTime() => IsSdl ? SdlWindow.FrameTime : Raylib.GetFrameTime();
+        public static double GetTime() => VideoClock.Active ? VideoClock.Time : IsSdl ? SdlWindow.Time : Raylib.GetTime();
+        public static float GetFrameTime() => VideoClock.Active ? VideoClock.FrameSeconds : IsSdl ? SdlWindow.FrameTime : Raylib.GetFrameTime();
         public static int GetFPS() => IsSdl ? SdlWindow.Fps : Raylib.GetFPS();
         public static void SetTargetFPS(int fps) { if (IsSdl) SdlWindow.TargetFps = fps; else Raylib.SetTargetFPS(fps); }
 
         // ----- キー・文字・マウス（KeyPresses も見ること。押した瞬間は、あちらを使う）-----
-        public static bool IsKeyDown(KeyboardKey key) => IsSdl ? SdlWindow.IsKeyDown((int)key) : Raylib.IsKeyDown(key);
-        public static bool IsKeyPressed(KeyboardKey key) => IsSdl ? SdlWindow.IsKeyPressed((int)key) : Raylib.IsKeyPressed(key);
-        public static bool IsKeyPressedRepeat(KeyboardKey key) => IsSdl ? SdlWindow.IsKeyRepeated((int)key) : Raylib.IsKeyPressedRepeat(key);
+        // 動画を作っている間（VideoClock.Active）は、動画の中の画面にキーとマウスを渡さない
+        public static bool IsKeyDown(KeyboardKey key) => !VideoClock.Active && (IsSdl ? SdlWindow.IsKeyDown((int)key) : (bool)Raylib.IsKeyDown(key));
+        public static bool IsKeyPressed(KeyboardKey key) => !VideoClock.Active && (IsSdl ? SdlWindow.IsKeyPressed((int)key) : (bool)Raylib.IsKeyPressed(key));
+        public static bool IsKeyPressedRepeat(KeyboardKey key) => !VideoClock.Active && (IsSdl ? SdlWindow.IsKeyRepeated((int)key) : (bool)Raylib.IsKeyPressedRepeat(key));
         public static int GetKeyPressed() => IsSdl ? SdlWindow.NextKey() : Raylib.GetKeyPressed();
         public static int GetCharPressed() => IsSdl ? SdlWindow.NextChar() : Raylib.GetCharPressed();
-        public static bool IsMouseButtonDown(MouseButton button) => IsSdl ? SdlWindow.IsMouseDown((int)button) : Raylib.IsMouseButtonDown(button);
-        public static bool IsMouseButtonPressed(MouseButton button) => IsSdl ? SdlWindow.IsMousePressed((int)button) : Raylib.IsMouseButtonPressed(button);
+        public static bool IsMouseButtonDown(MouseButton button) => !VideoClock.Active && (IsSdl ? SdlWindow.IsMouseDown((int)button) : (bool)Raylib.IsMouseButtonDown(button));
+        public static bool IsMouseButtonPressed(MouseButton button) => !VideoClock.Active && (IsSdl ? SdlWindow.IsMousePressed((int)button) : (bool)Raylib.IsMouseButtonPressed(button));
         public static Vector2 GetMousePosition() => IsSdl ? SdlWindow.Mouse : Raylib.GetMousePosition();
-        public static Vector2 GetMouseDelta() => IsSdl ? SdlWindow.MouseDelta : Raylib.GetMouseDelta();
+        public static Vector2 GetMouseDelta() => VideoClock.Active ? Vector2.Zero : IsSdl ? SdlWindow.MouseDelta : Raylib.GetMouseDelta();
         public static float GetMouseWheelMove() => IsSdl ? SdlWindow.Wheel : Raylib.GetMouseWheelMove();
         public static string GetClipboardText() => (IsSdl ? SdlWindow.GetClipboard() : Raylib.GetClipboardText_()) ?? "";
         public static void SetClipboardText(string text) { if (IsSdl) SdlWindow.SetClipboard(text); else Raylib.SetClipboardText(text); }

@@ -25,7 +25,7 @@ public static class NamePlate
         if (borderTexture is Texture2D old) Raylib.UnloadTexture(old);
         borderTexture = null;
         borderGeneration = SkinManager.Generation;
-        Image full = Raylib.LoadImageFromTexture(sheet);
+        Image full = Screen.ReadTexture(sheet);
         if (full.Width < 338 || full.Height < 80) { Raylib.UnloadImage(full); return null; }
         Image img = Raylib.ImageFromImage(full, new Rectangle(0, 0, 338, 80));
         Raylib.UnloadImage(full);

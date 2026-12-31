@@ -36,6 +36,14 @@ namespace TakeTaikoSimulator.Audio
             LengthMs = takeAudio.LengthMs;
         }
 
+        // 動画に入れる曲（鳴らさない。Video/VideoAudio.cs）
+        private readonly Video.VideoAudio.Track? video;
+        private Song(Video.VideoAudio.Track video)
+        {
+            this.video = video;
+            LengthMs = video.LengthMs;
+        }
+
         private Song(int handle, bool inMixer)
         {
             this.handle = handle;
@@ -51,6 +59,12 @@ namespace TakeTaikoSimulator.Audio
         //             （メニューの BGM・プレビューなどは今までどおり。出力1つにつき TakeAudio の曲は1本だけ）
         public static Song? Load(string path, out string error, bool forPlay = false)
         {
+            if (Video.VideoClock.Audio is { } recorder)
+            {
+                Video.VideoAudio.Track? track = recorder.LoadTrack(path);
+                error = track == null ? $"曲を読み込めませんでした：{Path.GetFileName(path)}" : "";
+                return track == null ? null : new Song(track);
+            }
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             Song? song = forPlay ? LoadForPlay(path, out error) : LoadCore(path, out error);
             double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -129,6 +143,7 @@ namespace TakeTaikoSimulator.Audio
         {
             get
             {
+                if (video != null) return video.PositionMs;
                 if (takeAudio != null) return takeAudio.PositionMs;
                 if (!TryReadPositionMs(out double positionMs)) return 0;
                 bool playing = inMixer ? mixerPlaying : Bass.ChannelIsActive(handle) == PlaybackState.Playing;
@@ -140,10 +155,11 @@ namespace TakeTaikoSimulator.Audio
         internal string? TakeAudioStateText => takeAudio?.LastStateText;
 
         // 鳴っている途中か(最後まで鳴り終わったら false)
-        public bool IsPlaying => takeAudio?.IsPlaying ?? TryReadPlayingPositionMs(out _);
+        public bool IsPlaying => video?.IsPlaying ?? takeAudio?.IsPlaying ?? TryReadPlayingPositionMs(out _);
 
         internal bool TryGetPlayingPositionMs(out double positionMs)
         {
+            if (video != null) { positionMs = video.PositionMs; return video.IsPlaying; }
             if (takeAudio != null) return takeAudio.TryGetPlayingPositionMs(out positionMs);
             if (!TryReadPlayingPositionMs(out positionMs)) return false;
             positionMs -= PlaybackLatencyMs;
@@ -178,6 +194,7 @@ namespace TakeTaikoSimulator.Audio
         {
             if (takeAudio != null) return takeAudio.SetPlaybackRate(rate);
             rate = Math.Clamp(rate, MinRate, MaxRate);
+            if (video != null) { video.SetRate(rate); return true; }
             if (handle == 0 || originalFrequency <= 0) return false;
             if (!Bass.ChannelSetAttribute(handle, ChannelAttribute.Frequency, originalFrequency * rate)) return false;
             playbackRate = rate;
@@ -187,6 +204,7 @@ namespace TakeTaikoSimulator.Audio
         // 音量(0〜1)。ミキサーの中の曲も、この設定で混ぜてくれる
         public void SetVolume(float volume)
         {
+            if (video != null) { video.SetVolume(volume); return; }
             if (takeAudio != null) { takeAudio.SetVolume(volume); return; }
             if (handle == 0) return;
             Bass.ChannelSetAttribute(handle, ChannelAttribute.Volume, Math.Clamp(volume, 0f, 1f));
@@ -199,6 +217,7 @@ namespace TakeTaikoSimulator.Audio
         // 最後まで行ったら頭に戻って、ずっと鳴らすか(リザルト画面などの BGM 用)
         public void SetLoop(bool loop)
         {
+            video?.SetLoop(loop);
             if (handle == 0) return;   // TakeAudio の曲（演奏中の曲）はループしない
             Bass.ChannelFlags(handle, loop ? BassFlags.Loop : BassFlags.Default, BassFlags.Loop);
         }
@@ -208,6 +227,7 @@ namespace TakeTaikoSimulator.Audio
 
         internal bool TryPlay(double startMs, out string error)
         {
+            if (video != null) { video.Play(startMs); error = ""; return true; }
             if (takeAudio != null) return takeAudio.TryPlay(startMs, out error);
             if (handle == 0)
             {
@@ -228,6 +248,7 @@ namespace TakeTaikoSimulator.Audio
         // 止める
         public void Stop()
         {
+            if (video != null) { video.Stop(); return; }
             if (takeAudio != null) { takeAudio.Stop(); return; }
             if (handle == 0) return;
 
@@ -244,6 +265,7 @@ namespace TakeTaikoSimulator.Audio
         // 片付け(何回呼んでも大丈夫)
         public void Dispose()
         {
+            video?.Dispose();
             takeAudio?.Dispose();
             if (handle == 0) return;
             if (inMixer) BassMix.MixerRemoveChannel(handle);

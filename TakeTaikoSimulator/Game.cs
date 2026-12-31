@@ -117,8 +117,9 @@ namespace TakeTaikoSimulator
 
             // ウィンドウの×が押されるか、ShouldExit が true になるまで繰り返す
             bool enteredPlay = false;
-            while (!AppWindow.WindowShouldClose() && !ShouldExit)
+            while (true)
             {
+                if ((AppWindow.WindowShouldClose() || ShouldExit) && ConfirmExit()) break;
                 DebugLog.BeginFrame();
                 Platform.MobileHost.BeforeUpdate?.Invoke();
                 float dt = AppWindow.GetFrameTime(); // 前のフレームからの経過時間(秒)
@@ -152,6 +153,8 @@ namespace TakeTaikoSimulator
                 Update(enteredPlay || firstFrame ? 0f : dt);
                 enteredPlay = firstFrame;
                 MenuBgm.Update(SceneManager.Current, dt);
+                Video.VideoQueue.Update(dt, IsPlaying);
+                VideoBadge.Update(dt);
                 WindowsIme.EndFrame(); // このフレームで文字の入力を頼まれていなければ IME を切る
                 if (AppWindow.IsSdl) UpdateSdlTextInput();
                 Draw();
@@ -164,6 +167,8 @@ namespace TakeTaikoSimulator
             MenuBgm.Shutdown();
             Online.EosLogin.Shutdown();
             Platform.DiscordPresence.Shutdown();
+            VideoExitPrompt.Run(canStay: false);   // 止められない演奏の途中だったときは、画面を片付けてからここで聞く
+            Video.VideoQueue.Shutdown();
             AudioManager.Free();
             CharaBaker.Stop();
             KeyProbe.Stop();
@@ -188,6 +193,18 @@ namespace TakeTaikoSimulator
             // 「再起動しますか？」で［はい］：全部片付けてから、同じ exe をもう一度起動する
             if (restartRequested) StartAgain();
         }
+
+        // 閉じようとしたとき。動画を作っている途中なら、どうするか聞く。閉じてよければ true
+        private static bool ConfirmExit()
+        {
+            if (!Video.VideoQueue.Busy || SceneManager.Current?.PauseForPrompt() == false) return true;
+            if (VideoExitPrompt.Run(canStay: true)) return true;
+            ShouldExit = restartRequested = false;   // 閉じない
+            return false;
+        }
+
+        // 演奏・タイミング調整の間か、これから演奏に入るところ（裏の動画作りを止める）
+        private static bool IsPlaying => SongLoading.IsActive || SceneManager.Current is PlayScene or LocalPlayScene or TimingCalibrationScene;
 
         // SDL3：文字の欄にいる間だけ日本語入力を使う。候補は、その欄に重ならない所に出してもらう
         private static void UpdateSdlTextInput()
@@ -358,6 +375,7 @@ namespace TakeTaikoSimulator
                 FontManager.Draw(fpsText, fpsX, 8, 28, frameMaxShownMs > SlowFrameMs ? Color.Red : Color.Lime);
             }
             DrawCharaBakeStatus();
+            DrawVideoBadge();
             DrawAudioEngineOverlay();
             if (ConfigManager.Game.ShowPerfOverlay) DrawPerfOverlay();
             if (ConfigManager.Game.ShowCursorPosition) DrawCursorPosition();
@@ -482,6 +500,15 @@ namespace TakeTaikoSimulator
             var bar = new Rectangle(box.X + padX, box.Y + height - 14f, box.Width - padX * 2f, 5f);
             SmoothShapes.Rectangle(bar, 2.5f, new Color(255, 255, 255, 60));
             SmoothShapes.Rectangle(bar with { Width = bar.Width * p }, 2.5f, new Color(255, 255, 255, 230));
+        }
+
+        private void DrawVideoBadge()
+        {
+            if (IsPlaying || settings.IsFullScreen || SceneManager.Current?.VideoBadgeHidden == true) return;
+            System.Numerics.Vector2? own = SceneManager.Current?.VideoBadgePlace;
+            // 右上のお知らせが出ている間は、その下に
+            System.Numerics.Vector2 place = own ?? VideoBadge.DefaultPlace + new System.Numerics.Vector2(0, toastTimer > 0f ? 52 : 0);
+            if (VideoBadge.Draw(place) is { } box && own != null && !IsSettingsOpen && !SceneManager.IsBlocking && Gui.Clicked(box)) SceneManager.Current!.VideoBadgePressed();
         }
 
         private void DrawToast()

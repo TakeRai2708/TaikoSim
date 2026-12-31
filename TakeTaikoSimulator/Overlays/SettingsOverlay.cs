@@ -1183,7 +1183,7 @@ namespace TakeTaikoSimulator.Overlays
             HelpTip(SettingTexts.VSync);
 
             // 目標フレームレート
-            int fps = SliderRow("targetFps", "目標フレームレート", game.TargetFps, 0, 360);
+            int fps = SliderRow("targetFps", "目標フレームレート", game.TargetFps, 0, 360, least: GameConfig.TargetFpsLeast);
             if (fps != game.TargetFps)
             {
                 game.TargetFps = fps;
@@ -1718,7 +1718,7 @@ namespace TakeTaikoSimulator.Overlays
         }
 
         // スライダーの行
-        private int SliderRow(string id, string label, int value, int min, int max, bool tenths = false)
+        private int SliderRow(string id, string label, int value, int min, int max, bool tenths = false, int least = 0)
         {
             float y = ToScreenY(cursorY);
             Gui.TextAt(label, LabelX, y + 20, 26, Gui.TextColor);
@@ -1726,7 +1726,7 @@ namespace TakeTaikoSimulator.Overlays
 
             Rectangle bar = new Rectangle(ControlX, y + 6, BoxX - ControlX - 12, 30);
             Rectangle box = new Rectangle(BoxX, y + 3, RightEdge - BoxX, 36);
-            int result = Gui.Slider(id, bar, box, value, min, max, tenths, new Rectangle(LabelX, y - 6, RightEdge - LabelX, RowHeight - 6));
+            int result = Gui.Slider(id, bar, box, value, min, max, tenths, new Rectangle(LabelX, y - 6, RightEdge - LabelX, RowHeight - 6), least);
 
             RowDivider(y);
             cursorY += RowHeight;

@@ -52,17 +52,18 @@ namespace TakeTaikoSimulator.Graphics
         public static void Select(GraphicsBackendType wanted)
         {
             Active = GraphicsBackendType.OpenGL;
+            bool worker = Video.VideoWorker.Active;   // 裏で動画を作る方は、本体の「起動の印」に触らない
             try
             {
                 // 前の起動が「窓を作れなかったので OpenGL で起動し直した」なら、その理由を設定画面に出す
-                if (File.Exists(NotePath)) { FallbackReason = File.ReadAllText(NotePath).Trim(); File.Delete(NotePath); }
+                if (!worker && File.Exists(NotePath)) { FallbackReason = File.ReadAllText(NotePath).Trim(); File.Delete(NotePath); }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
             if (FallbackReason != null) Console.WriteLine($"[Graphics] {FallbackReason}");
             if (wanted == GraphicsBackendType.OpenGL) { DeleteMarker(); Console.WriteLine("[Graphics] OpenGL で起動します"); return; }
             if (!OperatingSystem.IsWindows()) { FallbackReason = "Windows 以外の環境のため、OpenGL で起動しました"; return; }
 
-            if (File.Exists(MarkerPath))
+            if (!worker && File.Exists(MarkerPath))
             {
                 // 前回、窓を出して最初の1枚を描く前に落ちた（または固まった）
                 DeleteMarker();
@@ -145,7 +146,7 @@ namespace TakeTaikoSimulator.Graphics
         /// </summary>
         public static void FallBackForNextStart(string reason)
         {
-            if (!IsAngle || fellBack) return;
+            if (!IsAngle || fellBack || Video.VideoWorker.Active) return;
             fellBack = true;
             Console.WriteLine($"[Graphics] {reason}");
             Configs.ConfigManager.Game.GraphicsBackend = GraphicsBackendType.OpenGL;
@@ -198,6 +199,7 @@ namespace TakeTaikoSimulator.Graphics
 
         private static void WriteMarker(GraphicsBackendType type)
         {
+            if (Video.VideoWorker.Active) return;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(MarkerPath)!);
@@ -208,6 +210,7 @@ namespace TakeTaikoSimulator.Graphics
 
         private static void DeleteMarker()
         {
+            if (Video.VideoWorker.Active) return;
             try { if (File.Exists(MarkerPath)) File.Delete(MarkerPath); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }

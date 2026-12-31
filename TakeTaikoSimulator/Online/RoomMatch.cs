@@ -5,7 +5,9 @@ using TakeTaikoSimulator.Scenes;
 namespace TakeTaikoSimulator.Online;
 
 // ルームのみんなで演奏（12/16 たけらい A：最大8人で同じ曲を同時に演奏して点数を競う。難易度は各自が選ぶ）
-//   通信は裏のタスク。演奏中は 0.2 秒ごとに自分の成績を送り、ほかの人の成績を受け取る（RoomCore の report）
+//   通信は裏のタスク。自分の成績を送り、ほかの人の成績を受け取る（RoomCore の report）
+//     叩いたら、次の番を待たずにすぐ送る。受け取りは、4人までは 33ms ごと、5人からは 100ms ごと
+//     （12/31 たけらい「判定と連打が遅延してるのめっちゃ違和感」：前は送るのも受け取るのも 0.2秒ごとで、0.3〜0.6秒遅れていた）
 //   終わったあとも、ルームの画面に戻る（Close）までは3秒ごとに送る（結果画面にいる間にルームから外されないように）
 internal sealed class RoomMatch : IOnlineMatch
 {
@@ -13,7 +15,9 @@ internal sealed class RoomMatch : IOnlineMatch
     readonly RoomClient client;
     readonly string id;
     readonly Func<Scene> back;
+    const int LanePaceMs = 33, CrowdPaceMs = 100, RelayPaceMs = 200, LanePeople = 4, MinGapMs = 12;
     readonly object gate = new();
+    readonly SemaphoreSlim wake = new(0, 1);   // 叩いたので、すぐ送る
     MatchStats stats;
     MatchDetail detail = MatchDetail.Empty;
     volatile bool finished, leaving, closed;
@@ -39,7 +43,66 @@ internal sealed class RoomMatch : IOnlineMatch
     string? rankText;
     public IReadOnlyList<MatchRival> Rivals => rivals;
     public void Report(MatchStats value) { lock (gate) stats = value; }
-    public void Report(MatchStats value, MatchDetail more) { lock (gate) (stats, detail) = (value, more); }
+    public void Report(MatchStats value, MatchDetail more)
+    {
+        bool fresh;
+        lock (gate)
+        {
+            fresh = more.TapCount != detail.TapCount || more.Roll != detail.Roll || !more.Hits.AsSpan().SequenceEqual(detail.Hits);
+            (stats, detail) = (value, more);
+        }
+        if (fresh) Wake();
+    }
+    void Wake() { try { wake.Release(); } catch (SemaphoreFullException) { } }   // もう知らせてある
+
+    // 演奏中だけ：前の答えを待たずに、次々と送る（往復の時間の分だけ、遅れが減る）
+    //   答えが前後して届いたら、古いほうは使わない。うまくいかなければ戻って、Run の作り直しにまかせる
+    const int InFlightMax = 8;
+    async Task Stream()
+    {
+        object order = new();
+        int next = 0, shown = 0, flying = 0;
+        bool stop = false;
+        async Task One(int number)
+        {
+            MatchStats mine;
+            MatchDetail more;
+            lock (gate) (mine, more) = (stats, detail);
+            try
+            {
+                long sent = Environment.TickCount64;
+                string reply = await client.Report(id, false, mine, more);
+                lock (order)
+                {
+                    if (stop || number < shown) return;
+                    shown = number;
+                    if (Handle(reply, sent, false, mine)) stop = true;
+                }
+            }
+            catch (Exception) { lock (order) stop = true; }
+            finally { Interlocked.Decrement(ref flying); }
+        }
+        while (!closed && !leaving && !finished && !Volatile.Read(ref stop))
+        {
+            if (Volatile.Read(ref flying) < InFlightMax)
+            {
+                Interlocked.Increment(ref flying);
+                _ = One(++next);
+            }
+            await Pace();
+        }
+        lock (order) stop = true;   // あとから届く答えは使わない
+    }
+
+    // 次に送るまで待つ。中継サーバーは、回数を増やすと重くなるので、今までどおり
+    async Task Pace()
+    {
+        if (!Started) { await Task.Delay(100); return; }   // 始まる前は、開ける時刻が早く届くように細かく聞く
+        if (client.Server != null || finished) { await Task.Delay(RelayPaceMs); return; }
+        bool lanes = rivals.Length < LanePeople;
+        await Task.Delay(lanes ? MinGapMs : LanePaceMs);   // 続けて叩いても、送りすぎない
+        await wake.WaitAsync((lanes ? LanePaceMs : CrowdPaceMs) - (lanes ? MinGapMs : LanePaceMs));
+    }
     public void Finish(MatchStats value) { Report(value); finished = true; }
     public void Leave() => leaving = true;
     public Scene ReturnScene() => back();
@@ -128,7 +191,8 @@ internal sealed class RoomMatch : IOnlineMatch
                 }
                 return;
             }
-            await Task.Delay(Started ? 200 : 100);   // 始まる前は、開ける時刻が早く届くように細かく聞く
+            if (Started && !done && Baton == null && client.Server == null) await Stream();
+            else await Pace();
         }
     }
 

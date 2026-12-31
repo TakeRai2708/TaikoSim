@@ -133,6 +133,9 @@ namespace TakeTaikoSimulator.Graphics
                 }
             }
 
+            // 動画のコマは本当の時間より速く進むので、読み終わるのを待つ（前のコマのままにしない）
+            if (Video.VideoClock.Active && clip.Uploaded != frame && !clip.Decoded.ContainsKey(frame)) Decode(clip, frame);
+
             if (clip.Uploaded != frame && clip.Decoded.TryGetValue(frame, out byte[]? pixels))
             {
                 long up = Stopwatch.GetTimestamp();

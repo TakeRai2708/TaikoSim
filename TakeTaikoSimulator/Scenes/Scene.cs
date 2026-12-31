@@ -29,6 +29,11 @@
         // スマホ：太鼓を出している画面で、太鼓より先に押せる所か（座標は1920×1080。12/30）
         public virtual bool TouchHit(System.Numerics.Vector2 at) => false;
 
+        // 動画の進み具合（Overlays/VideoBadge.cs）を出す所の、右はしと上。null なら画面の右上。押されたときは VideoBadgePressed
+        public virtual System.Numerics.Vector2? VideoBadgePlace => null;
+        public virtual void VideoBadgePressed() { }
+        public virtual bool VideoBadgeHidden => false;
+
         // 画面に入ったとき1回だけ呼ばれる
         public virtual void Enter() { }
 
@@ -50,6 +55,9 @@
 
         // ファイルやフォルダがウィンドウにドロップされたとき
         public virtual void OnFilesDropped(string[] paths) { }
+
+        // 「閉じますか？」のように、画面全体を止めて聞くとき。止めて、あとで続けられるなら true（演奏は一時停止にする）
+        public virtual bool PauseForPrompt() => true;
 
         // 設定パネルで音量が変わったとき(今鳴っている曲に、すぐ新しい音量をかける)
         //   設定パネルを開いている間は Update が止まるので、ここで直接かけ直す

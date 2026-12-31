@@ -224,7 +224,7 @@ namespace TakeTaikoSimulator.Configs
             catch (Exception ex) when (ex is JsonException || ex is NotSupportedException)
             {
                 // ファイルが壊れてる → .bak に退避して、控えから戻す（控えも無ければ初期値）
-                try { File.Copy(path, SafeFile.BrokenPath(path), true); }
+                try { if (!SafeFile.ReadOnly) File.Copy(path, SafeFile.BrokenPath(path), true); }
                 catch (Exception copy) when (copy is IOException || copy is UnauthorizedAccessException)
                 { Console.WriteLine($"[Config] {fileName} を退避できませんでした: {copy.Message}"); }
                 Console.WriteLine($"[Config] {fileName} が壊れていました。理由: {ex.Message}");
