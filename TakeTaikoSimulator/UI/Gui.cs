@@ -347,8 +347,8 @@ namespace TakeTaikoSimulator.UI
             float press = HoverAnim("btnp", area, text, hover && mouseDown);
             Rectangle body = Pressed(area, press);
             Glow(body, ControlRadius, AccentColor, h * 0.7f);
-            SmoothShapes.Rectangle(body, ControlRadius, Lerp(BoxColor, BoxHoverColor, h));
-            SmoothShapes.Border(body, ControlRadius, 1.5f, Lerp(BorderColor, AccentColor, h));
+            SmoothShapes.Rectangle(body, ControlRadius, Lerp(UiTheme.P.Button, UiTheme.P.ButtonHover, h));
+            SmoothShapes.Border(body, ControlRadius, 2f, Lerp(UiTheme.P.ButtonBorder, AccentColor, h));
             DrawCentered(text, body, size, TextColor);
             return Clicked(area);
         }
@@ -551,7 +551,7 @@ namespace TakeTaikoSimulator.UI
             if (editing) Glow(box, ControlRadius, AccentColor, 0.7f);
             SmoothShapes.Rectangle(box, ControlRadius, editing ? BackgroundColor : Lerp(BoxColor, BoxHoverColor, bhov));
             // ←→で動かせるスライダーは、数字の箱のふちも朱色にする（つまみの光だけだと、どれが動くか分かりにくい）
-            SmoothShapes.Border(box, ControlRadius, editing ? 2f : 1f + 0.5f * glow, editing ? AccentColor : Lerp(BorderColor, AccentColor, glow));
+            SmoothShapes.Border(box, ControlRadius, editing ? 2f : 1f + 0.5f * glow, editing ? AccentColor : Lerp(UiTheme.P.ButtonBorder, AccentColor, glow));
 
             if (editing)
             {
@@ -591,7 +591,7 @@ namespace TakeTaikoSimulator.UI
         public static int Segmented(string id, Rectangle area, string[] options, int selected)
         {
             SmoothShapes.Rectangle(area, ControlRadius, BackgroundColor);
-            SmoothShapes.Border(area, ControlRadius, 1.5f, BorderColor);
+            SmoothShapes.Border(area, ControlRadius, 2f, UiTheme.P.ButtonBorder);
             float cell = (area.Width - 6f) / options.Length;
             float pos = Approach($"seg:{id}", Math.Clamp(selected, 0, options.Length - 1), 20f);
             if (selected >= 0 && selected < options.Length)
@@ -602,7 +602,7 @@ namespace TakeTaikoSimulator.UI
                 Rectangle item = new Rectangle(area.X + 3f + i * cell, area.Y + 3f, cell, area.Height - 6f);
                 bool hover = Hovering(item);
                 float h = Approach($"seg:{id}:{i}", hover && i != selected ? 1f : 0f, 18f);
-                DrawCentered(options[i], item, TouchSized(area) ? 32 : 22, i == selected ? OnAccentColor : Lerp(SubTextColor, TextColor, h));
+                DrawCentered(options[i], item, TouchSized(area) ? 32 : 22, i == selected ? OnAccentColor : Lerp(SubTextColor, TextColor, 0.6f + 0.4f * h));
                 if (Clicked(item)) result = i;
             }
             return result;
@@ -633,7 +633,7 @@ namespace TakeTaikoSimulator.UI
             float openGlow = Approach($"dd:o:{id}", open ? 1f : 0f, 16f);
             Glow(area, ControlRadius, AccentColor, openGlow * 0.7f);
             SmoothShapes.Rectangle(area, ControlRadius, Lerp(BoxColor, BoxHoverColor, h));
-            SmoothShapes.Border(area, ControlRadius, 1.5f, Lerp(BorderColor, AccentColor, openGlow));
+            SmoothShapes.Border(area, ControlRadius, 1.5f, Lerp(UiTheme.P.ButtonBorder, AccentColor, openGlow));
 
             string text = (selected >= 0 && selected < options.Length) ? options[selected] : "-";
             float size = DropdownSize(area);
