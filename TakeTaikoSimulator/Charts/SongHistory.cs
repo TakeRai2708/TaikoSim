@@ -401,7 +401,7 @@ namespace TakeTaikoSimulator.Charts
             else if (File.Exists(path))
             {
                 SongHistoryFile file = ReadProfile(slot);
-                if (records) file.Records.Clear();
+                if (records) { file.Records.Clear(); file.Challenge = null; }   // 「おすすめ曲」も、消した記録から選んだものなので選び直す
                 if (danRecords) file.DanRecords.Clear();
                 if (favorites) file.Favorites.Clear();
                 if (recent) { file.Recent.Clear(); file.AddedPlays.Clear(); }

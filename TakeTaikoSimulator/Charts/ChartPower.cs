@@ -53,15 +53,17 @@ public static class ChartPower
     public static void Start(IReadOnlyList<SongCategory> categories, Func<bool> busy)
     {
         if (ReferenceEquals(startedFor, categories) || categories.Count == 0) return;
-        startedFor = categories;
-        ready = false;
+        lock (stateLock) { startedFor = categories; ready = false; }
         List<SongEntry> songs = categories.SelectMany(c => c.Songs).Where(s => !s.HasError).ToList();
         total = songs.Count;
         done = 0;
         new Thread(() => Run(categories, songs, busy)) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "ChartPower" }.Start();
     }
 
-    private static readonly object runLock = new();
+    private static readonly object runLock = new(), stateLock = new();
+    // 調べ終わった。途中で曲の一覧が新しくなっていたら、新しい方の係に任せる
+    private static void Finish(object forList) { lock (stateLock) if (ReferenceEquals(startedFor, forList)) ready = true; }
+
     private static void Run(object forList, List<SongEntry> songs, Func<bool> busy)
     {
         lock (runLock)   // 曲を読み直したときに、前の係と同時に動かないように
@@ -89,9 +91,13 @@ public static class ChartPower
                     Save();
                     Console.WriteLine($"[譜面の難しさ] {read}曲を調べました（{System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:0.0}秒）");
                 }
-                if (ReferenceEquals(startedFor, forList)) ready = true;
+                Finish(forList);
             }
-            catch (Exception ex) { Console.WriteLine($"[譜面の難しさ] 調べられませんでした：{ex.Message}"); }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[譜面の難しさ] 調べられませんでした：{ex.Message}");
+                Finish(forList);   // 調べた分だけで選ぶ（ずっと「調べています」のままにしない）
+            }
         }
     }
 

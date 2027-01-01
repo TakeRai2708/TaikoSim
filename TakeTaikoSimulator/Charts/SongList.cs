@@ -36,7 +36,9 @@ namespace TakeTaikoSimulator.Charts
         public long AddedStamp => AddedAt > 0 ? AddedAt : WriteTime;
 
         // Songs フォルダから見た .tja の場所(遊んだ曲・お気に入りの記録に使う)
-        public string Key => Path.GetRelativePath(SongList.SongsFolder, TjaPath);
+        //   何度も使うので、1回だけ作る（「おすすめ曲」は 2900曲ぶんを何回も見る。曲のフォルダを変えたら、SongEntry ごと作り直す）
+        private string? key;
+        public string Key => key ??= Path.GetRelativePath(SongList.SongsFolder, TjaPath);
 
         public bool HasError => Error.Length > 0;
 

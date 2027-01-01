@@ -1626,7 +1626,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private static IEnumerable<string> ListTexts(List<SongCategory> categories)
         {
-                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶおすすめ曲全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストNEWDCBASかんたんふつうむずかしいおに";
+                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶおすすめ曲今の実力よりちょっとだけ難しい曲！まだ遊んでいない曲から毎日10曲フルコン確率約%おに（裏）フルコンボ達成全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストNEWDCBASかんたんふつうむずかしいおに";
                 foreach (SongCategory category in categories)
                 {
                     yield return category.Title;
