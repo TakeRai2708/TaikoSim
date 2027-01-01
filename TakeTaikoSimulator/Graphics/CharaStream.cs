@@ -29,6 +29,9 @@ namespace TakeTaikoSimulator.Graphics
             public Texture2D Texture;
             public int Uploaded = -1;   // 今テクスチャに入っているコマ
             public readonly ConcurrentDictionary<int, byte[]> Decoded = new();
+            // 使い終わった入れもの。1コマ約370KB を毎秒60回作り捨てると、大きい片付け（GC 第2世代）が演奏中に3秒に1回起きていた
+            //   （1/2 たけらいの T-Style のログ）。使い回す。GPU に送っている途中で書きかえないように、出し入れは lock (Spare)
+            public readonly Stack<byte[]> Spare = new();
         }
 
         private readonly string cacheFolder;
@@ -136,13 +139,17 @@ namespace TakeTaikoSimulator.Graphics
             // 動画のコマは本当の時間より速く進むので、読み終わるのを待つ（前のコマのままにしない）
             if (Video.VideoClock.Active && clip.Uploaded != frame && !clip.Decoded.ContainsKey(frame)) Decode(clip, frame);
 
-            if (clip.Uploaded != frame && clip.Decoded.TryGetValue(frame, out byte[]? pixels))
+            if (clip.Uploaded != frame)
             {
                 long up = Stopwatch.GetTimestamp();
-                Raylib.UpdateTexture(clip.Texture, pixels);
-                clip.Uploaded = frame;
-                statUploads++;
-                statUploadTicks += Stopwatch.GetTimestamp() - up;
+                lock (clip.Spare)
+                    if (clip.Decoded.TryGetValue(frame, out byte[]? pixels))
+                    {
+                        Raylib.UpdateTexture(clip.Texture, pixels);
+                        clip.Uploaded = frame;
+                        statUploads++;
+                        statUploadTicks += Stopwatch.GetTimestamp() - up;
+                    }
             }
             statDraws++;
             statAnim = anim;
@@ -216,7 +223,8 @@ namespace TakeTaikoSimulator.Graphics
                     {
                         if (i < Pinned) continue;
                         if (c == clip && InWindow(i, frames)) continue;
-                        c.Decoded.TryRemove(i, out _);
+                        lock (c.Spare)
+                            if (c.Decoded.TryRemove(i, out byte[]? old) && c.Spare.Count < Ahead) c.Spare.Push(old);
                     }
                 }
 
@@ -255,20 +263,41 @@ namespace TakeTaikoSimulator.Graphics
             statSince = now;
         }
 
+        // ファイルの中身を、使い回す入れものに読む（PNG も 85KB を超えると、大きい片付けの元になる）。長さを返す
+        [ThreadStatic] private static byte[]? fileBytes;
+        private static int ReadFile(string path)
+        {
+            using var file = File.OpenHandle(path);
+            int length = checked((int)RandomAccess.GetLength(file));
+            if (fileBytes == null || fileBytes.Length < length) fileBytes = new byte[Math.Max(length * 3 / 2, 128 * 1024)];
+            int at = 0;
+            while (at < length)
+            {
+                int got = RandomAccess.Read(file, fileBytes.AsSpan(at, length - at), at);
+                if (got == 0) throw new EndOfStreamException(path);
+                at += got;
+            }
+            return length;
+        }
+
         private unsafe void Decode(Clip clip, int index)
         {
             long started = Stopwatch.GetTimestamp();
             try
             {
                 string path = CharaCache.FramePath(cacheFolder, clip.Name, index);
-                byte[] data = File.ReadAllBytes(path);
-                Interlocked.Add(ref statDecodeBytes, data.Length);
-                Image img = Raylib.LoadImageFromMemory(".png", data);
+                int length = ReadFile(path);
+                Interlocked.Add(ref statDecodeBytes, length);
+                Image img;
+                fixed (byte* data = fileBytes)
+                fixed (byte* type = ".png\0"u8) img = Raylib.LoadImageFromMemory((sbyte*)type, data, length);
                 if (img.Width <= 0) { clip.Decoded[index] = new byte[clip.Meta.CellWidth * clip.Meta.CellHeight * 4]; return; }
                 if (img.Format != PixelFormat.UncompressedR8G8B8A8) Raylib.ImageFormat(ref img, PixelFormat.UncompressedR8G8B8A8);
                 if (img.Width != clip.Meta.CellWidth || img.Height != clip.Meta.CellHeight)
                     Raylib.ImageResize(ref img, clip.Meta.CellWidth, clip.Meta.CellHeight);
-                byte[] pixels = new byte[img.Width * img.Height * 4];
+                byte[]? pixels;
+                lock (clip.Spare) clip.Spare.TryPop(out pixels);
+                pixels ??= new byte[img.Width * img.Height * 4];   // 大きさは、どのコマも CellWidth × CellHeight
                 Marshal.Copy((IntPtr)img.Data, pixels, 0, pixels.Length);
                 Raylib.UnloadImage(img);
                 clip.Decoded[index] = pixels;
