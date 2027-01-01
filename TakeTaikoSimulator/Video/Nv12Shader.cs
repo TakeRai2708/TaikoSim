@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Raylib_cs;
 using TakeTaikoSimulator.Graphics;
 
@@ -42,7 +43,7 @@ void main()
 
     private Nv12Shader() { }
 
-    /// <summary>使えるなら作る。シェーダーが動かない・CPU と結果が違うグラフィックボードでは null（CPU で変える）</summary>
+    /// <summary>使えるなら作る。シェーダーが動かない・CPU と結果が違う・前のやり方より遅いグラフィックボードでは null（CPU で変える）</summary>
     public static Nv12Shader? Create(int width, int height)
     {
         if (width % 4 != 0 || height % 2 != 0) return null;
@@ -50,9 +51,9 @@ void main()
         if (made.shader.Id != 0 && made.shader.Id != Rlgl.GetShaderIdDefault() && made.Matches())
         {
             made.target = Raylib.LoadRenderTexture(width / 4, height * 3 / 2);
-            if (made.target.Id != 0) return made;
+            if (made.target.Id != 0 && made.IsFaster(width, height)) return made;
         }
-        Console.WriteLine("[動画] 色の変換は CPU でします（グラフィックボードの変換が使えません）");
+        else Console.WriteLine("[動画] グラフィックボードの変換が使えません");
         made.Dispose();
         return null;
     }
@@ -70,6 +71,27 @@ void main()
         Rlgl.EnableColorBlend();
         AppWindow.EndTextureMode();
         return Raylib.LoadImageFromTexture(to.Texture);
+    }
+
+    // 読み返すところまでの時間を、前のやり方（RGBA のまま読む）と比べる。
+    //   グラフィックボードの無い PC では、変換も CPU がするので遅くなる（1/2 の試験機で 26.6秒の動画が 38.9秒 → 45.8秒）
+    private bool IsFaster(int width, int height)
+    {
+        RenderTexture2D picture = Raylib.LoadRenderTexture(width, height);
+        if (picture.Id == 0) return true;
+        double best = double.MaxValue, bestBefore = double.MaxValue;
+        for (int i = 0; i < 5; i++)   // 1回目は準備の時間が入るので、いちばん速い回で比べる
+        {
+            long at = Stopwatch.GetTimestamp();
+            Raylib.UnloadImage(Convert(picture.Texture));
+            best = Math.Min(best, Stopwatch.GetElapsedTime(at).TotalMilliseconds);
+            at = Stopwatch.GetTimestamp();
+            Raylib.UnloadImage(Raylib.LoadImageFromTexture(picture.Texture));
+            bestBefore = Math.Min(bestBefore, Stopwatch.GetElapsedTime(at).TotalMilliseconds);
+        }
+        Raylib.UnloadRenderTexture(picture);
+        Console.WriteLine($"[動画] 1コマを読み返す時間：グラフィックボードで変換 {best:0.00}ms・そのまま {bestBefore:0.00}ms → {(best <= bestBefore ? "グラフィックボードで変換" : "CPU で変換")}");
+        return best <= bestBefore;
     }
 
     // ざらざらの絵を、両方のやり方で変えて比べる
