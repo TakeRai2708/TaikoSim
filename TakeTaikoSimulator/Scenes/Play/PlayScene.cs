@@ -586,6 +586,7 @@ namespace TakeTaikoSimulator.Scenes
             danShutter?.Unload();
             foreach (Aup2 anime in danBackground) anime.Unload();
             danBackground.Clear();
+            background.Unload();
             if (isTraining) ExitTraining();
             if (IsReplay) OptionBadges.ReplayOptions = null;
             SkinManager.SystemSkin = false; // ほかの画面は、いつものスキンで
@@ -873,7 +874,7 @@ namespace TakeTaikoSimulator.Scenes
             if (UpdateReplay(dt)) return;
             danPanel?.Update(dt);
             danShutter?.Update(dt);
-            danBackgroundTime += dt;
+            if (!ConfigManager.Game.StillPlayBackground || Video.VideoClock.Active) danBackgroundTime += dt;
             // クイックリスタート(F5)で最初から（段位道場のときは、段位の1曲目から）
             if (!IsOnline && !localPlay && InputManager.IsSystemPressed(SystemAction.QuickRestart))
             {

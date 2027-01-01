@@ -44,6 +44,7 @@ namespace TakeTaikoSimulator.Graphics
 
         private static DancerType?[] slotTypes = Array.Empty<DancerType?>();
         private static float[] slotPercent = Array.Empty<float>();
+        private static bool still;   // 静止画：踊りの1枚だけを出す（登場・退場の動きも無し）
         private static readonly List<Texture2D> loaded = new();
         internal static IReadOnlyList<Texture2D> LoadedTextures => loaded;   // 演奏の前に GPU で準備しておく用（SkinManager.WarmTextures）
         internal static int LoadCount { get; private set; }   // 捨てた絵の番号は使い回されるので、読み直した回数で見分ける
@@ -103,7 +104,7 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // 決めた個体が使う画像（先読み用。Graphics/ImagePrefetch.cs）。読む所（LoadType）と同じ決まりで集める
-        public static IEnumerable<string> ImagePaths(Plan? plan)
+        public static IEnumerable<string> ImagePaths(Plan? plan, bool still = false)
         {
             if (plan == null) yield break;
             foreach (int type in plan.Types.Distinct())
@@ -114,6 +115,13 @@ namespace TakeTaikoSimulator.Graphics
                 bool sameImage = ReadBool(config, "useSameImageForInOut", true);
                 bool sameMotion = ReadBool(config, "useSameMotionForInOut", true);
                 string outFolder = folder + (sameImage ? "/In" : "/Out");
+                if (still)
+                {
+                    string clip = PlayBackground.FullPath(folder + "/Loop/Anime.aup2");
+                    foreach (string path in File.Exists(clip) ? ImagePrefetch.Aup2Images(clip)
+                        : SequencePaths(folder + "/Loop", ReadInts(config, "dancerLoopMotionIndex")).Where(File.Exists).Take(1)) yield return path;
+                    continue;
+                }
                 foreach (string path in SequencePaths(folder + "/In", ReadInts(config, "dancerInMotionIndex"))) yield return path;
                 if (!sameMotion)
                     foreach (string path in SequencePaths(outFolder, ReadInts(config, "dancerOutMotionIndex"))) yield return path;
@@ -129,9 +137,10 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // 決めた個体を読み込む（前に読んだものは捨てる）
-        public static void Load(Plan? plan)
+        public static void Load(Plan? plan, bool stillImage = false)
         {
             Unload();
+            still = stillImage;
             if (plan == null) return;
             try
             {
@@ -180,6 +189,19 @@ namespace TakeTaikoSimulator.Graphics
             bool sameMotion = ReadBool(config, "useSameMotionForInOut", true);
             var files = new Dictionary<string, Frame?>();
 
+            if (still)
+            {
+                dancer.LoopClip = LoadClip(folder + "/Loop/Anime.aup2");
+                if (dancer.LoopClip != null) return dancer;
+                // 絵が無い・何も写っていないコマは飛ばして、最初に見える1枚
+                foreach (int number in ReadInts(config, "dancerLoopMotionIndex").Distinct())
+                {
+                    dancer.Loop = LoadSequence(folder + "/Loop", [number], files);
+                    if (dancer.Loop[0] != null) break;
+                }
+                return dancer;
+            }
+
             dancer.In = LoadSequence(folder + "/In", ReadInts(config, "dancerInMotionIndex"), files);
             dancer.OutReversesIn = sameMotion;
             if (!sameMotion) dancer.Out = LoadSequence(folder + (sameImage ? "/In" : "/Out"), ReadInts(config, "dancerOutMotionIndex"), files);
@@ -196,7 +218,7 @@ namespace TakeTaikoSimulator.Graphics
         private static PlayBackground.Aup2Clip? LoadClip(string relative)
         {
             if (!File.Exists(PlayBackground.FullPath(relative))) return null;
-            try { return PlayBackground.Aup2Clip.Load(relative, 0); }
+            try { return PlayBackground.Aup2Clip.Load(relative, 0, still); }
             catch (Exception ex) when (ex is IOException or FormatException or NotSupportedException or OverflowException)
             {
                 Console.WriteLine($"[Dancer] {relative}: {ex.Message}");
@@ -301,6 +323,7 @@ namespace TakeTaikoSimulator.Graphics
                 if (type == null) continue;
                 bool wanted = gaugePercent >= slotPercent[i];
                 State before = state[i];
+                if (still) { state[i] = wanted ? State.Loop : State.Hidden; continue; }   // ゲージに合わせて出る・消えるのは同じ
                 switch (before)
                 {
                     case State.Hidden:
@@ -325,6 +348,17 @@ namespace TakeTaikoSimulator.Graphics
                 }
                 if (DebugLog.Active && state[i] != before)
                     DebugLog.Event("踊り子", $"{i + 1}人目 {before} → {state[i]}", gaugePercent);
+            }
+        }
+
+        /// <summary>出ている踊り子（1人1ビット）。静止画のとき、絵をまとめ直すかどうかを見る用</summary>
+        internal int ShownMask
+        {
+            get
+            {
+                int mask = 0;
+                for (int i = 0; i < state.Length; i++) if (state[i] != State.Hidden) mask |= 1 << i;
+                return mask;
             }
         }
 

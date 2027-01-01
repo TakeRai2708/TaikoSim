@@ -14,6 +14,8 @@ namespace TakeTaikoSimulator.Graphics
         private static RenderTexture2D canvas;
         private static float canvasX, canvasY, canvasScale = 1;
         public static bool IsDrawingCanvas { get; private set; }
+        /// <summary>1920×1080 の範囲が、今のキャンバスで何画素か（1枚にまとめておく絵を、同じ細かさで作る用）</summary>
+        internal static (int Width, int Height) CanvasPixels => ((int)MathF.Round(Width * canvasScale), (int)MathF.Round(Height * canvasScale));
         public static float TextRasterScale => IsDrawingCanvas ? canvasScale : 1;
         public static Vector2 SnapTextPosition(Vector2 position) => !IsDrawingCanvas ? position : new(
             (MathF.Round(canvasX + position.X * canvasScale) - canvasX) / canvasScale,

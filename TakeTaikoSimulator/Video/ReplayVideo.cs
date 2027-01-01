@@ -78,7 +78,7 @@ internal sealed class ReplayVideo : IDisposable
         this.replay = replay;
         this.song = song;
         this.options = options;
-        PlayBackground.BeginPrepare();   // 背景の絵は、裏で読み始めておく
+        PlayBackground.BeginPrepare(still: false);   // 背景の絵は、裏で読み始めておく
     }
 
     /// <summary>作りかけのファイル（無ければ空）</summary>
