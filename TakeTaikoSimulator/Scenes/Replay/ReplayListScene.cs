@@ -39,6 +39,7 @@ public sealed partial class ReplayListScene : Scene
     private Task<List<ReplayStore.Entry>>? loading;
     private List<ReplayStore.Entry> all = new(), shown = new();
     private HashSet<string> best = new();
+    private readonly Dictionary<string, (string Name, Color Color)> genres = new();   // 曲（Key）→ ジャンルの名前と色
     private int cursor;
     private float scrollTarget;
     private ReplayData? optionsOf;   // options は、このリプレイの演奏オプション
@@ -98,6 +99,7 @@ public sealed partial class ReplayListScene : Scene
         }
         all = done.Result.Where(e => e.Data.Profile == SongHistory.ActiveProfile).ToList();
         FontManager.Preload(all.Select(e => e.Data.Title));
+        FindGenres();
         FindBest();
         if (focus is { } seen)
         {
@@ -108,6 +110,22 @@ public sealed partial class ReplayListScene : Scene
         }
         Filter(keepScroll: true);
     }
+
+    // 曲のジャンル（1/2 たけらい「どのジャンルだったか表示が欲しい」）。場所が変わった曲は、曲名で探す。今は無い曲には出さない
+    private void FindGenres()
+    {
+        var byPath = new Dictionary<string, SongCategory>(StringComparer.OrdinalIgnoreCase);
+        var byTitle = new Dictionary<string, SongCategory>();
+        foreach (SongCategory category in SongList.Categories)
+            foreach (SongEntry song in category.Songs) { byPath.TryAdd(song.TjaPath, category); byTitle.TryAdd(song.Title, category); }
+        genres.Clear();
+        foreach (ReplayData data in all.Select(e => e.Data))
+            if (!genres.ContainsKey(data.Key) && (byPath.TryGetValue(SongPath(data), out SongCategory? found) || byTitle.TryGetValue(data.Title, out found)))
+                genres[data.Key] = SongCounter.GenreInfo(found);
+        FontManager.Preload(genres.Values.Select(g => g.Name));
+    }
+
+    private static string SongPath(ReplayData replay) => Path.IsPathRooted(replay.Key) ? replay.Key : Path.Combine(SongList.SongsFolder, replay.Key);
 
     // 残っているリプレイの中でいちばん高くても、記録のほうが高ければ「自己ベスト」とは書かない
     private void FindBest()
@@ -253,7 +271,7 @@ public sealed partial class ReplayListScene : Scene
     internal static string? FindSong(ReplayData replay, out bool changed)
     {
         changed = false;
-        string path = Path.IsPathRooted(replay.Key) ? replay.Key : Path.Combine(SongList.SongsFolder, replay.Key);
+        string path = SongPath(replay);
         if (File.Exists(path))
         {
             if (Same(path)) return path;
@@ -438,7 +456,23 @@ public sealed partial class ReplayListScene : Scene
 
         float x = crown.X + crown.Width + 14;
         FontManager.Draw(Fit(data.Title, titleRight - x - 20, titleSize), x, row.Y + (Phone ? 24 : 20), titleSize, Gui.TextColor);
-        FontManager.Draw(DateText(data.PlayedAt), x, row.Y + (Phone ? 90 : 64), dateSize, Gui.SubTextColor);
+        // 曲名の下：ジャンルの札（選曲の板と同じ色）→ 日付
+        float below = row.Y + (Phone ? 90 : 64);
+        string date = DateText(data.PlayedAt);
+        if (genres.TryGetValue(data.Key, out var genre) && genre.Name.Length > 0)
+        {
+            float room = right - x - FontManager.Measure(date, dateSize).X - 48, size = Phone ? 26 : 19;
+            string name = Fit(genre.Name, room, size);
+            if (name != "…")
+            {
+                Rectangle chip = new(x, below - (Phone ? 4 : 2), FontManager.Measure(name, size).X + 24, Phone ? 40 : 30);
+                SmoothShapes.Rectangle(chip, 8, genre.Color);
+                bool bright = genre.Color.R * 0.299f + genre.Color.G * 0.587f + genre.Color.B * 0.114f > 150f;
+                Gui.DrawCentered(name, chip, size, bright ? new Color(30, 20, 26, 255) : Color.White);
+                x += chip.Width + 12;
+            }
+        }
+        FontManager.Draw(date, x, below, dateSize, Gui.SubTextColor);
     }
 
     private static void DrawCourse(ReplayData data, Rectangle area)

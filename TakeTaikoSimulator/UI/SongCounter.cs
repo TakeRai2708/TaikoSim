@@ -218,9 +218,13 @@ namespace TakeTaikoSimulator.UI
             foreach (SongCategory category in SongList.Categories)
                 foreach (SongEntry song in category.Songs)
                     if (string.Equals(song.TjaPath, tjaPath, StringComparison.OrdinalIgnoreCase))
-                        return category.IsLoose || category.Title == SongList.OthersTitle ? ("", Color.White)
-                            : (string.IsNullOrWhiteSpace(category.Genre) ? category.Title : category.Genre, GenreColor(category));
+                        return GenreInfo(category);
             return ("", Color.White);
         }
+
+        /// <summary>カテゴリのジャンル名と色。ジャンルの無い曲の集まりなら、名前は空</summary>
+        public static (string Name, Color Color) GenreInfo(SongCategory category) =>
+            category.IsLoose || category.Title == SongList.OthersTitle ? ("", Color.White)
+                : (string.IsNullOrWhiteSpace(category.Genre) ? category.Title : category.Genre, GenreColor(category));
     }
 }

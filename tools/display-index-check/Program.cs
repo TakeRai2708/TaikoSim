@@ -10,6 +10,7 @@ var type = typeof(PlayScene);
 var prepare = type.GetMethod("PrepareDisplayIndex", flags)!.CreateDelegate<Action<Course>>(scene);
 var lastBar = type.GetMethod("LastBarIndex", flags)!.CreateDelegate<Func<double, int>>(scene);
 var getX = type.GetMethod("GetX", flags)!.CreateDelegate<Func<double, double, double, double, float>>(scene);
+var balloonX = type.GetMethod("BalloonX", flags)!.CreateDelegate<Func<Note, double, float?>>(scene);
 var offscreen = type.GetMethod("Offscreen", flags)!;
 var speed = type.GetField("hiSpeed", flags)!;
 int size = (int)type.GetField("DisplayBlockSize", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue()!;
@@ -47,10 +48,14 @@ foreach (double scroll in new[] { 1, 0, -1, 0.1 })
                 if (skipBars && getX(bar.TimeMs, bar.Bpm, bar.Scroll, time) is >= 494 and <= 1920)
                     throw new Exception($"小節線を誤って除外 i={i}, t={time}");
                 var n = course.Notes[i];
-                if (!skipNotes || n.IsBalloon && time >= n.EndTimeMs) continue;
-                float x = n.IsBalloon && time >= n.TimeMs ? 619.5f : getX(n.TimeMs, n.Bpm, n.Scroll, time);
+                // 風船：流れてくる → 判定枠で待つ → 割れないまま時間が過ぎたら、判定枠から流れていく（SCROLL 0 は消える）
+                float? place = balloonX(n, time);
+                float? want = time < n.TimeMs ? getX(n.TimeMs, n.Bpm, n.Scroll, time) : time < n.EndTimeMs ? 619.5f : n.Scroll == 0 ? null : getX(n.EndTimeMs, n.Bpm, n.Scroll, time);
+                if (n.IsBalloon && (place != want || n.Scroll > 0 && time > n.EndTimeMs && !(place < 619.5f))) throw new Exception($"風船の場所 i={i}, t={time}");
+                if (!skipNotes || n.IsBalloon && place == null) continue;
+                float x = n.IsBalloon ? place!.Value : getX(n.TimeMs, n.Bpm, n.Scroll, time);
                 float endX = n.IsRoll ? getX(n.EndTimeMs, n.Bpm, n.Scroll, time) : x;
-                if (x - 130 <= 1920 && (endX + 130 >= 0 || n.IsBalloon))
+                if (x - 130 <= 1920 && endX + 130 >= 0)
                     throw new Exception($"音符を誤って除外 i={i}, t={time}");
             }
         }

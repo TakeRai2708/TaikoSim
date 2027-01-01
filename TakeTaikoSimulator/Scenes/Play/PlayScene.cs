@@ -2567,7 +2567,7 @@ namespace TakeTaikoSimulator.Scenes
             {
                 if (IsHidden(i)) continue;
                 Note note = course.Notes[i];
-                float x = GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
+                float x = note.IsBalloon ? BalloonX(note, viewMs) ?? -1000f : GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
                 if (x < LaneX - 100 || x > Screen.Width + 100) continue;
                 float half = note.IsBig ? 80f : 56f;
                 SmoothShapes.Line(new Vector2(x, NoteY - half), new Vector2(x, NoteY + half), 2, GuideNoteColor);
@@ -2667,8 +2667,8 @@ namespace TakeTaikoSimulator.Scenes
                     float x = GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
                     if (note.IsBalloon)
                     {
-                        if (viewMs >= note.EndTimeMs) continue;
-                        if (viewMs >= note.TimeMs) x = JudgeX;
+                        if (BalloonX(note, viewMs) is not float place) continue;
+                        x = place;
                     }
                     float endX = note.IsRoll ? GetX(note.EndTimeMs, note.Bpm, note.Scroll, viewMs) : x;
                     if (!doron) DrawNote(note, x, endX);
@@ -2689,7 +2689,7 @@ namespace TakeTaikoSimulator.Scenes
             // ----- 風船・くすだま -----
             if (note.IsBalloon)
             {
-                if (x - NoteHalf > Screen.Width) return;
+                if (x - NoteHalf > Screen.Width || x + BalloonImageRight < 0) return;
 
                 // 風船の画像は横長(390×195)。左の丸の中心が音符の位置
                 if (GetNoteTexture(10) is Texture2D balloon)
@@ -2871,6 +2871,17 @@ namespace TakeTaikoSimulator.Scenes
         {
             return JudgeX + (float)((timeMs - viewMs) * bpm * scroll * hiSpeed / 60000.0 * PixelsPerBeat);
         }
+
+        // 風船・くすだまの場所：始まるまでは流れてくる → 時間内は判定枠で待つ → 割れないまま時間が過ぎたら、判定枠からまた流れていく
+        //   1/2 たけらい「時間内にたたけなかったらそのまま素通りしてほしい」。前は、時間が過ぎた瞬間に消えていた
+        //   動かない譜面（SCROLL 0）は、ずっと判定枠に残ってしまうので、時間が過ぎたら null（描かない）
+        private float? BalloonX(Note note, double viewMs)
+        {
+            if (viewMs < note.TimeMs) return GetX(note.TimeMs, note.Bpm, note.Scroll, viewMs);
+            if (viewMs < note.EndTimeMs) return JudgeX;
+            return note.Bpm * note.Scroll == 0 ? null : GetX(note.EndTimeMs, note.Bpm, note.Scroll, viewMs);
+        }
+        private const float BalloonImageRight = 300f;   // 風船の絵（横 390）の、音符の中心から右はしまで
 
         // スキンが無いときの丸い音符
         private static void DrawFallbackCircle(float x, float radius, Color color)
