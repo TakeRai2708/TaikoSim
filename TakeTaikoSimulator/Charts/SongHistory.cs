@@ -277,6 +277,21 @@ namespace TakeTaikoSimulator.Charts
             return update with { Saved = saved };
         }
 
+        /// <summary>今のプレイヤーの、曲の記録を全部（「フルコン挑戦」の実力を測るのに使う）</summary>
+        public static IEnumerable<(string Key, CourseType Course, SongClearType Clear)> AllRecords() =>
+            Data.Records.Where(e => e.Key != null).Select(e => (e.Key, (CourseType)e.Course, (SongClearType)e.Clear));
+
+        /// <summary>その日の「フルコン挑戦」。まだ選んでいなければ null</summary>
+        public static List<ChallengePick>? GetChallenge(string day) =>
+            Data.Challenge is { Songs: { Count: > 0 } songs } saved && saved.Day == day
+                ? songs.Where(s => s?.Key != null).Select(s => new ChallengePick(s.Key, (CourseType)s.Course, s.Above)).ToList() : null;
+
+        public static void SetChallenge(string day, IEnumerable<ChallengePick> picks)
+        {
+            Data.Challenge = new ChallengeDay { Day = day, Songs = picks.Select(p => new ChallengeEntry { Key = p.Key, Course = (int)p.Course, Above = p.Above }).ToList() };
+            Save();
+        }
+
         public static bool HasRecord(string key, CourseType course) => FindRecord(key, course) != null;
 
         // 保存済みの最高記録から数え直すので、昇格時に旧状態が残ったり重複加算されたりしない。
@@ -451,6 +466,8 @@ namespace TakeTaikoSimulator.Charts
         public List<DanRecordEntry> DanRecords { get; set; } = new();
         // 「最近追加された曲」から外すための、曲ごとの遊んだ回数
         public List<AddedPlayEntry> AddedPlays { get; set; } = new();
+        // その日の「フルコン挑戦」（1/2）。前の記録には無い
+        public ChallengeDay? Challenge { get; set; }
 
         // 曲の場所と難易度から、すぐ引ける表（12/22：選曲画面が毎フレーム、板1枚ごとに全部の記録を探していた。5000件で 4.7ms）
         //   Records に足した・消したときは、数が変わるので作り直す

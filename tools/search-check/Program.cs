@@ -29,4 +29,23 @@ Check(F(Ura,1,10).Pick(song.Courses,CourseType.Oni)==CourseType.Edit&&!F(-1,4,8)
 Check(F(Oni,10,10).Fits(CourseType.Oni,12)&&!F(Oni,1,9).Fits(CourseType.Oni,12)&&F(Easy,1,5).Fits(CourseType.Easy,0)&&!F(Easy,2,5).Fits(CourseType.Easy,0)&&!RandomFilter.All.Fits(CourseType.Tower,5),"ランダム：★11以上・★0・タワー");
 Check(F(99,-5,99)==RandomFilter.All&&F(-1,8,3)==new RandomFilter(null,8,8),"ランダム：おかしな設定を直す");
 Check(F(-1,2,5).WithLow(7)==F(-1,7,7)&&F(-1,6,9).WithHigh(4)==F(-1,4,4),"ランダム：下と上が逆にならない");
+// 「フルコン挑戦」（1/2）
+Course Line(double gap,int count){var c=new Course{Type=CourseType.Oni};for(int i=0;i<count;i++)c.Notes.Add(new Note{Type=i%3==0?NoteType.Ka:NoteType.Don,TimeMs=i*gap,EndTimeMs=i*gap});return c;}
+Check(ChartPower.Of(Line(100,600)) is >9.5f and <10.1f&&ChartPower.Of(Line(200,600)) is >4.7f and <5.1f,"難しさ：1秒に10個なら約10・5個なら約5");
+Check(ChartPower.Of(Line(150,900))>ChartPower.Of(Line(150,300))&&ChartPower.Of(Line(150,10))==0,"難しさ：音符が多いほど上・少なすぎたら 0");
+{var c=Line(200,600);float before=ChartPower.Of(c);c.Notes.Add(new Note{Type=NoteType.Roll,TimeMs=50,EndTimeMs=900});c.Notes.Add(new Note{Type=NoteType.Don,TimeMs=55,Branch=BranchType.Normal});Check(ChartPower.Of(c)==before,"難しさ：連打と、達人でない分岐は数えない");}
+ChallengeList.Record Rec(float power,SongClearType clear=SongClearType.FullCombo,CourseType course=CourseType.Oni)=>new(course,clear,power);
+Check(ChallengeList.Measure([Rec(5),Rec(6)])==null&&ChallengeList.Measure([])==null,"実力：記録が2つまでなら分からない");
+Check(ChallengeList.Measure([Rec(4),Rec(6),Rec(7),Rec(8),Rec(12,SongClearType.Cleared)])!.Value.Power==7f,"実力：フルコンの上から3つの平均");
+Check(Math.Abs(ChallengeList.Measure([Rec(6,SongClearType.Cleared),Rec(8,SongClearType.Cleared),Rec(10,SongClearType.Cleared)])!.Value.Power-7.6f)<.01f,"実力：フルコンが無ければ、クリアのまん中から");
+Check(ChallengeList.Measure([Rec(5,course:CourseType.Hard),Rec(5,course:CourseType.Hard),Rec(4,course:CourseType.Normal)])!.Value is var hard&&hard.Plays(CourseType.Hard)&&!hard.Plays(CourseType.Oni),"実力：むずかしいで遊ぶ人には、むずかしいを出す");
+var skill=new ChallengeList.Skill(8f,CourseType.Oni);
+var pool=Enumerable.Range(0,600).Select(i=>new ChallengeList.Song($"{i}.tja",$"曲{i}",i%2==0?"アニメ":"クラシック",[(CourseType.Oni,4f+i%120*.07f),(CourseType.Hard,8.2f)])).ToList();
+var today=ChallengeList.Build(skill,pool,g=>g=="アニメ"?1:0,1);
+Check(today.Count==10&&today.All(p=>p.Above is >=0 and <=15&&p.Course==CourseType.Oni)&&today.Select(p=>p.Key).Distinct().Count()==10,"挑戦：10曲とも、実力の 0〜15% 上のおに");
+Check(today.SequenceEqual(today.OrderBy(p=>p.Above))&&today.SequenceEqual(ChallengeList.Build(skill,pool.AsEnumerable().Reverse(),g=>g=="アニメ"?1:0,1)),"挑戦：やさしい順・同じ日は同じ曲");
+Check(ChallengeList.Build(skill,pool,g=>0,2).Count(p=>today.Any(t=>t.Key==p.Key))<8,"挑戦：日が変わると入れ替わる");
+int anime=0;for(int d=0;d<200;d++)anime+=ChallengeList.Build(skill,pool,g=>g=="アニメ"?1:0,d).Count(p=>int.Parse(p.Key[..^4])%2==0);Check(anime is >1200 and <1800,$"挑戦：好きなジャンルが多め（{anime/20.0:0}%）");
+Check(ChallengeList.Build(skill,pool.Take(3).Select(s=>s with{Courses=[(CourseType.Oni,7.8f)]}),g=>0,1).Count==3,"挑戦：ちょうどいい曲が無ければ、近い曲");
+Check(ChallengeList.Build(skill,Enumerable.Range(0,5).Select(i=>new ChallengeList.Song($"{i}",$"同じ曲","",[(CourseType.Oni,8.3f)])),g=>0,1).Count==1,"挑戦：同じ曲は1回だけ");
 Console.WriteLine($"PASS: {passed} search filter checks");
