@@ -26,6 +26,15 @@ public partial class PlayScene
         new(path, replay.Course, returnToSelect) { Replay = replay, fromReplayList = fromList };
     private bool fromReplayList;   // 終わったら、リプレイの一覧へ戻る
 
+    /// <summary>リプレイの一覧へ行くキー（リザルトから見たときだけ。一覧から見たときは「終わる」で戻る）</summary>
+    internal const KeyboardKey ReplayListKey = KeyboardKey.F7;
+    private bool CanOpenReplayList => Replay != null && !fromReplayList;
+    private void OpenReplayList()
+    {
+        StopSong();
+        SceneManager.Simple(ReplayListScene.FromPlay(Replay!, returnToSelect));
+    }
+
     /// <summary>動画にしたときの、演奏画面のだいたいの長さ（秒）。譜面を読めていなければ null。Enter のあとに呼ぶ</summary>
     internal double? VideoSeconds => course == null ? null
         : Math.Max(0, course.EndTimeMs + EndAfterChartEndMs - nowMs) / 1000 / PlaybackRate + EndFadeSeconds + EndBlackSeconds;
@@ -209,6 +218,8 @@ public partial class PlayScene
         replayBarShown = Math.Clamp(replayBarShown + (replayPaused || replayBarTimer > 0f || replayDrag != null ? dt : -dt) / 0.18f, 0f, 1f);
         if (AppWindow.GetMouseDelta() != Vector2.Zero || AppWindow.IsMouseButtonDown(MouseButton.Left)) replayBarTimer = ReplayBarSeconds;
 
+        if (CanOpenReplayList && KeyPresses.IsPressed(ReplayListKey)) { OpenReplayList(); return true; }
+
         int rate = Array.IndexOf(ReplayRates, replayRate);
         bool used = true;
         if (KeyPresses.IsPressed(KeyboardKey.Space)) ToggleReplayPause();
@@ -356,16 +367,25 @@ public partial class PlayScene
         // ボタン
         float left = panel.X + 32f, y = panel.Y + (phone ? 126f : 86f), tall = phone ? 100f : 60f, text = phone ? 34f : 24f;
         Rectangle Next(float width) { Rectangle r = new(left, y, width, tall); left += width + 14f; return r; }
-        bool back = Gui.Button(Next(phone ? 240f : 150f), "5秒戻る", text);
-        bool toggle = Gui.PrimaryButton(Next(phone ? 270f : 170f), replayPaused ? "再生" : "一時停止", phone ? 38 : 26);
-        bool forward = Gui.Button(Next(phone ? 240f : 150f), "5秒進む", text);
-        bool next = Gui.Button(Next(phone ? 330f : 220f), "次の可・不可へ", text);
+        bool canList = CanOpenReplayList, tight = phone && canList;   // スマホは、ボタンが1つ増える分だけ細くする
+        bool back = Gui.Button(Next(tight ? 200f : phone ? 240f : 150f), "5秒戻る", text);
+        bool toggle = Gui.PrimaryButton(Next(tight ? 240f : phone ? 270f : 170f), replayPaused ? "再生" : "一時停止", phone ? 38 : 26);
+        bool forward = Gui.Button(Next(tight ? 200f : phone ? 240f : 150f), "5秒進む", text);
+        bool next = Gui.Button(Next(tight ? 290f : phone ? 330f : 220f), "次の可・不可へ", text);
         left += 16f;
         int rate = Array.IndexOf(ReplayRates, replayRate);
-        int picked = Gui.Segmented("replayRate", Next(phone ? 460f : 330f), new[] { "0.5倍", "0.75倍", "1倍" }, rate);
+        int picked = Gui.Segmented("replayRate", Next(tight ? 400f : phone ? 460f : 330f), new[] { "0.5倍", "0.75倍", "1倍" }, rate);
         bool close = Gui.Button(new Rectangle(panel.X + panel.Width - 182f, y, 150f, tall), "終わる", text);
-        if (!phone) Gui.DrawCentered($"リプレイ　{Replay.PlayedAt:M月d日 H:mm}", new Rectangle(left, y, panel.X + panel.Width - 200f - left, 60f), 24, Gui.SubTextColor);
-        if (!phone) Gui.DrawCentered("Space：再生・一時停止　　← →：5秒　　↑ ↓：速さ　　Enter：次の可・不可　　Ctrl＋ホイール：バーを拡大　　Esc：終わる",
+        float right = panel.X + panel.Width - 182f;
+        bool list = false;
+        if (canList)
+        {
+            float width = phone ? 180f : 200f;
+            right -= width + 14f;
+            list = Gui.Button(new Rectangle(right, y, width, tall), phone ? "一覧" : "リプレイ一覧", text);
+        }
+        if (!phone) Gui.DrawCentered($"リプレイ　{Replay.PlayedAt:M月d日 H:mm}", new Rectangle(left, y, right - 18f - left, 60f), 24, Gui.SubTextColor);
+        if (!phone) Gui.DrawCentered("Space：再生・一時停止　　← →：5秒　　↑ ↓：速さ　　Enter：次の可・不可　　Ctrl＋ホイール：バーを拡大　　" + (canList ? "F7：リプレイ一覧　　" : "") + "Esc：終わる",
             new Rectangle(panel.X, panel.Y + 154f, panel.Width, 32f), 20, Gui.SubTextColor);
         if (!ready) return;
         if (back) replaySeek = nowMs - ReplayJumpMs;
@@ -373,6 +393,7 @@ public partial class PlayScene
         else if (toggle) ToggleReplayPause();
         else if (next) NextReplayMark();
         else if (picked != rate) SetReplayRate(ReplayRates[picked]);
+        else if (list) OpenReplayList();
         else if (close) QuitPlay();
     }
     // 印の文字の幅の半分（スキンの Judge.png の文字の大きさに合わせてある）

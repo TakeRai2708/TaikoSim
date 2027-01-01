@@ -400,6 +400,12 @@ namespace TakeTaikoSimulator.Scenes
                 SceneManager.ToPlayWithLoading(PlayScene.ForReplay(own.Replay, retryPath, returnToSelect, FromReplayList), data.Title, "");
                 return;
             }
+            if (CanOpenReplayList && (listClicked || KeyPresses.IsPressed(PlayScene.ReplayListKey)))
+            {
+                bgm?.Stop();
+                SceneManager.Simple(ReplayListScene.FromPlay(own.Replay!, returnToSelect));
+                return;
+            }
             bool pressed = InputManager.IsDonPressed()
                 || KeyPresses.IsPressed(KeyboardKey.Enter) || KeyPresses.IsPressed(KeyboardKey.KpEnter);
             if (pressed) StartExit(true);
@@ -453,26 +459,33 @@ namespace TakeTaikoSimulator.Scenes
             {
                 if (!Platform.MobileHost.Active || !shotTaken || exitElapsed >= 0f || elapsed < BalloonTime + AcceptAfterBalloon) return [];
                 if (!(canAgain ??= Online == null && File.Exists(retryPath))) return [];
-                if (own.IsReplay) return [("もう一度見る", ReplayKey)];
+                if (own.IsReplay) return CanOpenReplayList ? [("もう一度見る", ReplayKey), ("一覧", PlayScene.ReplayListKey)] : [("もう一度見る", ReplayKey)];
                 return own.Replay == null ? [("もう一度", AgainKey)] : [("もう一度", AgainKey), ("リプレイ", ReplayKey)];
             }
         }
-        private bool replayClicked;
+        private bool replayClicked, listClicked;
+        // リプレイを見終わった結果から、一覧へ（一覧から見たときは、そのまま一覧へ戻るので出さない）
+        private bool CanOpenReplayList => own.IsReplay && own.Replay != null && !FromReplayList && Online == null;
 
         private void DrawReplayButton()
         {
-            replayClicked = false;
+            replayClicked = listClicked = false;
             if (Platform.MobileHost.Active || Video.VideoClock.Active || own.Replay == null || Online != null || !shotTaken || exitElapsed >= 0f || elapsed < BalloonTime + AcceptAfterBalloon) return;
             UI.Gui.BeginFrame();
-            Rectangle area = new(1560, 976, 320, 68);
+            replayClicked = KeyButton(new(1560, 976, 320, 68), "F9", own.IsReplay ? "もう一度見る" : "リプレイを見る");
+            if (CanOpenReplayList) listClicked = KeyButton(new(1560, 896, 320, 68), "F7", "リプレイ一覧");
+        }
+
+        private static bool KeyButton(Rectangle area, string key, string text)
+        {
             UI.UiTheme.FillPanel(area, 18, 0.94f);
             SmoothShapes.Border(area, 18, 2f, UI.Gui.IsMouseOver(area) ? UI.Gui.AccentColor : UI.Gui.BorderColor);
             Rectangle cap = new(area.X + 20, area.Y + 14, 60, 40);
             SmoothShapes.Rectangle(cap, 8, UI.Gui.TextColor);
-            UI.Gui.DrawCentered("F9", cap, 24, UI.Gui.PanelColor);
+            UI.Gui.DrawCentered(key, cap, 24, UI.Gui.PanelColor);
             const float left = 92;
-            UI.Gui.DrawCentered(own.IsReplay ? "もう一度見る" : "リプレイを見る", new(area.X + left, area.Y, area.Width - left - 16, area.Height), 26, UI.Gui.TextColor);
-            replayClicked = UI.Gui.Clicked(area);
+            UI.Gui.DrawCentered(text, new(area.X + left, area.Y, area.Width - left - 16, area.Height), 26, UI.Gui.TextColor);
+            return UI.Gui.Clicked(area);
         }
 
         private void GoBack()

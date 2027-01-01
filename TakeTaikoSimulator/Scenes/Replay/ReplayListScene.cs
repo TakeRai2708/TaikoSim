@@ -52,6 +52,18 @@ public sealed partial class ReplayListScene : Scene
     private ReplayStore.Entry? Current => cursor >= 0 && cursor < shown.Count ? shown[cursor] : null;
     private float MaxScroll => Math.Max(0, shown.Count * RowStep - (RowStep - RowHeight) - View.Height);
 
+    // リザルトからリプレイを見て、そのまま一覧に来たとき（1/2 たけらい「リザルトからリプレイ行ったとき、管理画面行けるようなボタンほしい」）
+    //   focus … 見ていたリプレイ（一覧でそれを選んでおく）。一覧から戻る先は、モード選択ではなく選曲
+    private ReplayData? focus;
+    private static bool backToSelect;
+
+    public static ReplayListScene FromMode() { backToSelect = false; return new(); }
+    internal static ReplayListScene FromPlay(ReplayData replay, bool returnToSelect)
+    {
+        backToSelect = returnToSelect;
+        return new() { focus = replay };
+    }
+
     public override void Enter()
     {
         Gui.Reset();
@@ -69,7 +81,7 @@ public sealed partial class ReplayListScene : Scene
         if (confirming) { confirming = false; MenuSounds.Ka(); return; }
         if (leaving) return;
         leaving = true;
-        SceneManager.Simple(new ModeSelectScene());
+        SceneManager.Simple(backToSelect ? new SongSelectScene(afterPlay: true) : new ModeSelectScene());
     }
 
     // ===== 一覧 =====
@@ -87,6 +99,13 @@ public sealed partial class ReplayListScene : Scene
         all = done.Result.Where(e => e.Data.Profile == SongHistory.ActiveProfile).ToList();
         FontManager.Preload(all.Select(e => e.Data.Title));
         FindBest();
+        if (focus is { } seen)
+        {
+            focus = null;
+            // ファイルに残っていない（ゲスト・数の上限で消えた）なら、ふつうに開く
+            if (all.Find(e => e.Data.Key == seen.Key && e.Data.Score == seen.Score && Math.Abs((e.Data.PlayedAt - seen.PlayedAt).TotalSeconds) < 1) is { } found)
+                (tab, selectedPath) = (0, found.Path);
+        }
         Filter(keepScroll: true);
     }
 

@@ -803,7 +803,7 @@ namespace TakeTaikoSimulator.Overlays
             {
                 SubHeader("デモ画面");
                 game.DemoScreen = CheckboxRow("デモ画面を表示する", game.DemoScreen);
-                NoteRow(DemoScene.HasMaterial ? $"エントリー画面で{DemoScene.IdleSeconds:0}秒間操作しないと再生します。何か押すとエントリー画面に戻ります。"
+                NoteRow(DemoScene.HasMaterial ? $"起動したときと、エントリー画面で{DemoScene.IdleSeconds:0}秒間操作しないときに再生します。何か押すとエントリー画面に戻ります。"
                     : "現在のスキンには、デモ画面の素材がありません。");
             }
             SubHeader("記録表示");

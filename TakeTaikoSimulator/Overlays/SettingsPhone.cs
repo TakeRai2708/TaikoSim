@@ -147,7 +147,7 @@ public partial class SettingsOverlay
         game.StillPlayBackground = PhoneChoice("演奏中の背景", PlayBackgroundNames, game.StillPlayBackground ? 1 : 0) == 1;
         game.PlayChara = (PlayCharaMode)PhoneChoice("演奏中のどんちゃん", PlayCharaNames, (int)game.PlayChara);
         game.ShowFps = PhoneToggle("FPS表示", game.ShowFps, "1秒あたりの描画回数を左上に表示します");
-        game.DemoScreen = PhoneToggle("デモ画面", game.DemoScreen, DemoScene.HasMaterial ? "最初の画面で1分間さわらないと、スキンのアニメを再生します" : "今のスキンには、デモ画面の素材がありません");
+        game.DemoScreen = PhoneToggle("デモ画面", game.DemoScreen, DemoScene.HasMaterial ? "起動したときと、最初の画面で1分間さわらないときに、スキンのアニメを再生します" : "今のスキンには、デモ画面の素材がありません");
         PhoneNote("リザルトの自動スクリーンショット", "結果の画面を「写真」に保存します。オートと1倍未満の速度のフルコンボは保存しません");
         game.ResultShotBest = PhoneToggle("　自己ベストを更新したとき", game.ResultShotBest, "　初めて演奏した曲では保存しません");
         game.ResultShotFullCombo = PhoneToggle("　フルコンボしたとき", game.ResultShotFullCombo);
