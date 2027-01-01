@@ -6,7 +6,7 @@ using static TakeTaikoSimulator.UI.MenuDraw;
 
 namespace TakeTaikoSimulator.Scenes;
 
-// ジャンルの一覧の「フルコン挑戦」（1/2）。選び方は Charts/ChallengeList.cs、譜面の難しさは Charts/ChartPower.cs
+// ジャンルの一覧の「おすすめ曲」（1/2）。選び方は Charts/ChallengeList.cs、譜面の難しさは Charts/ChartPower.cs
 public partial class SongSelectScene
 {
     private static readonly Color ChallengeColor = new(214, 118, 24, 255);
@@ -54,7 +54,7 @@ public partial class SongSelectScene
     {
         int count = Challenge().Count;
         challengeWaiting = !ChartPower.Ready;
-        return new Item { Kind = Kind.Genre, Special = Special.Challenge, Title = "フルコン挑戦", Color = ChallengeColor, SongCount = count };
+        return new Item { Kind = Kind.Genre, Special = Special.Challenge, Title = "おすすめ曲", Color = ChallengeColor, SongCount = count };
     }
 
     private void UpdateChallenge()
@@ -76,9 +76,9 @@ public partial class SongSelectScene
         if (a <= 0f) return;
         int level = item.Song!.Courses.FirstOrDefault(c => c.Type == pick.Course).Level;
         string text = SongHistory.GetRecord(pick.Key, pick.Course).Clear >= SongClearType.FullCombo ? "フルコンボ達成！"
-            : pick.Above <= 0 ? "フルコンできる曲と同じくらい" : $"フルコンできる曲より {pick.Above}% 難しい";
+            : pick.Above < 5 ? "いけそう！" : pick.Above < 10 ? "ちょいムズ！" : "挑戦！";   // ％は出さない（1/2 たけらい「ちょっとその表示うざいかな？」）
         Rectangle balloon = DrawBalloon(open, a);
         using (UseOutlineRatio(BalloonOutline / BalloonTextSize))
-            CenteredInk($"{Chart.GetCourseName(pick.Course)}★{level}：{text}", new(balloon.X + BalloonWidth / 2f, balloon.Y + BalloonCenterY), BalloonWidth - 120, BalloonTextSize, Fade(Color.White, a), Fade(Color.Black, a));
+            CenteredInk($"{Chart.GetCourseName(pick.Course)}★{level}　{text}", new(balloon.X + BalloonWidth / 2f, balloon.Y + BalloonCenterY), BalloonWidth - 120, BalloonTextSize, Fade(Color.White, a), Fade(Color.Black, a));
     }
 }

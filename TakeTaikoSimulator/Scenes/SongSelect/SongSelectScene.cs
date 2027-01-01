@@ -85,7 +85,7 @@ namespace TakeTaikoSimulator.Scenes
             public SongEntry? Song;            // 曲
             public SongCategory? Category;     // カテゴリ(ジャンルの板・曲のときだけ。スキンの板の番号を決めるのに使う)
             public string CategoryTitle = "";  // 曲：入っているカテゴリの名前
-            public ChallengePick? Challenge;   // 曲：「フルコン挑戦」の曲のとき、どの難易度か
+            public ChallengePick? Challenge;   // 曲：「おすすめ曲」の曲のとき、どの難易度か
             public DanCourse? Dan;             // 曲：「段位道場の課題曲」の中の曲のとき、どの段位の課題曲か
         }
 
@@ -1626,7 +1626,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private static IEnumerable<string> ListTexts(List<SongCategory> categories)
         {
-                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶフルコン挑戦全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストNEWDCBASかんたんふつうむずかしいおに";
+                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶおすすめ曲全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストNEWDCBASかんたんふつうむずかしいおに";
                 foreach (SongCategory category in categories)
                 {
                     yield return category.Title;

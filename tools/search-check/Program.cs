@@ -29,7 +29,7 @@ Check(F(Ura,1,10).Pick(song.Courses,CourseType.Oni)==CourseType.Edit&&!F(-1,4,8)
 Check(F(Oni,10,10).Fits(CourseType.Oni,12)&&!F(Oni,1,9).Fits(CourseType.Oni,12)&&F(Easy,1,5).Fits(CourseType.Easy,0)&&!F(Easy,2,5).Fits(CourseType.Easy,0)&&!RandomFilter.All.Fits(CourseType.Tower,5),"ランダム：★11以上・★0・タワー");
 Check(F(99,-5,99)==RandomFilter.All&&F(-1,8,3)==new RandomFilter(null,8,8),"ランダム：おかしな設定を直す");
 Check(F(-1,2,5).WithLow(7)==F(-1,7,7)&&F(-1,6,9).WithHigh(4)==F(-1,4,4),"ランダム：下と上が逆にならない");
-// 「フルコン挑戦」（1/2）
+// 「おすすめ曲」（1/2）
 Course Line(double gap,int count){var c=new Course{Type=CourseType.Oni};for(int i=0;i<count;i++)c.Notes.Add(new Note{Type=i%3==0?NoteType.Ka:NoteType.Don,TimeMs=i*gap,EndTimeMs=i*gap});return c;}
 Check(ChartPower.Of(Line(100,600)) is >9.5f and <10.1f&&ChartPower.Of(Line(200,600)) is >4.7f and <5.1f,"難しさ：1秒に10個なら約10・5個なら約5");
 Check(ChartPower.Of(Line(150,900))>ChartPower.Of(Line(150,300))&&ChartPower.Of(Line(150,10))==0,"難しさ：音符が多いほど上・少なすぎたら 0");

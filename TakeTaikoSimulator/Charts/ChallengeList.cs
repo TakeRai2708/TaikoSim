@@ -1,9 +1,9 @@
 namespace TakeTaikoSimulator.Charts;
 
-/// <summary>「フルコン挑戦」の1曲。Above は、今フルコンできる難しさより何％上か</summary>
+/// <summary>「おすすめ曲」の1曲。Above は、今フルコンできる難しさより何％上か</summary>
 public readonly record struct ChallengePick(string Key, CourseType Course, int Above);
 
-// 「フルコン挑戦」：まだ遊んでいない曲から、今の実力より少しだけ難しい譜面を 10曲
+// 「おすすめ曲」：まだ遊んでいない曲から、今の実力より少しだけ難しい譜面を 10曲
 //   1/2 たけらい「今遊んでる曲よりちょっと難しいやつ。頑張ればフルコンボできるやつ」「新しい曲でちょっとむずいほうがいいかも」
 //   ・今の実力：フルコンボした譜面の難しさ（ChartPower）の、上から3つの平均。3つ無ければ、クリアした譜面のまん中あたり
 //   ・出す範囲：実力の 0〜15% 上。足りなければ、少しずつ広げる
