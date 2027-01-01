@@ -202,7 +202,7 @@ namespace TakeTaikoSimulator.Configs
         [System.Text.Json.Serialization.JsonIgnore]
         public FastOptions? EnabledFast => DopagakiMode && !Scenes.SceneManager.IsOnline ? Fast : null;
 
-        // 「ランダムにえらぶ」の条件（1/2）。難易度は CourseType の数（-1 は全部）。★の上が 10 なら、11 以上も
+        // 「ランダムにえらぶ」の条件（1/2）。難易度は CourseType の数（-1 は全部、5 はおにの表と裏）。★の上が 10 なら、11 以上も
         public int RandomCourse { get; set; } = -1;
         public int RandomLow { get; set; } = 1;
         public int RandomHigh { get; set; } = 10;
