@@ -40,12 +40,14 @@ internal sealed class ReplayVideo : IDisposable
     private bool entered;
     private VideoAudio? audio;
     private RenderTexture2D target;
+    private Nv12Shader? shader;      // 動画の色にする所（使えなければ null で、CPU がする）
+    private long drawTicks, readTicks, waitTicks, convertTicks, encodeTicks;   // どこに時間がかかったか（できたときにログへ）
     private long frame, audioFrames;
     private int waited;
     private double expectedSeconds = 60;
     private float shownProgress;
 
-    private sealed record Item(Image Picture, long Frame, short[] Sound, long FirstSound);
+    private sealed record Item(Image Picture, bool Ready, long Frame, short[] Sound, long FirstSound);
     private BlockingCollection<Item>? queue;
     private Task? writing;
     private Task<string?>? saving;   // スマホ：「写真」に入れている所
@@ -78,7 +80,7 @@ internal sealed class ReplayVideo : IDisposable
         this.replay = replay;
         this.song = song;
         this.options = options;
-        PlayBackground.BeginPrepare();   // 背景の絵は、裏で読み始めておく
+        PlayBackground.BeginPrepare(still: false);   // 背景の絵は、裏で読み始めておく
     }
 
     /// <summary>作りかけのファイル（無ければ空）</summary>
@@ -130,6 +132,8 @@ internal sealed class ReplayVideo : IDisposable
         writeError = null;
         audio = new VideoAudio();
         if (target.Id == 0) target = Raylib.LoadRenderTexture(options.Width, options.Height);
+        shader ??= Nv12Shader.Create(options.Width, options.Height);
+        drawTicks = readTicks = waitTicks = convertTicks = encodeTicks = 0;
         PlayScene play = PlayScene.ForReplay(replay, song, returnToSelect: false);
         InClock(() => { scene = play; entered = true; play.Enter(); });
         if (play.VideoSeconds is not double length) throw new VideoException("譜面を読めないので、動画にできません");
@@ -177,6 +181,7 @@ internal sealed class ReplayVideo : IDisposable
     private void RenderFrame()
     {
         bool ended = false;
+        long at = Stopwatch.GetTimestamp();
         InClock(() =>
         {
             scene!.Update(frame == 0 ? 0f : VideoClock.FrameSeconds);
@@ -199,14 +204,25 @@ internal sealed class ReplayVideo : IDisposable
             float dark = 1f - (float)VideoSeconds / FadeInSeconds;
             if (dark > 0f) Raylib.DrawRectangle(0, 0, Screen.Width, Screen.Height, Raylib.ColorAlpha(Color.Black, dark));
         }));
-        queue!.Add(new Item(Raylib.LoadImageFromTexture(target.Texture), frame, sound, audioFrames));
+        Lap(ref drawTicks, ref at);
+        Image picture = shader != null ? shader.Convert(target.Texture) : Raylib.LoadImageFromTexture(target.Texture);
+        Lap(ref readTicks, ref at);
+        queue!.Add(new Item(picture, shader != null, frame, sound, audioFrames));
+        Lap(ref waitTicks, ref at);
         audioFrames += sound.Length / VideoAudio.Channels;
         frame++;
     }
 
+    private static void Lap(ref long total, ref long at)
+    {
+        long now = Stopwatch.GetTimestamp();
+        total += now - at;
+        at = now;
+    }
+
     private void End(short[] sound)
     {
-        queue!.Add(new Item(default, frame, sound, audioFrames));
+        queue!.Add(new Item(default, false, frame, sound, audioFrames));
         queue.CompleteAdding();
         ReleaseScene();
         State = Phase.Finishing;
@@ -252,8 +268,12 @@ internal sealed class ReplayVideo : IDisposable
                     writer.Audio(item.Sound, item.FirstSound);
                     if (item.Picture.Data == null) continue;
                     if (item.Picture.Format != PixelFormat.UncompressedR8G8B8A8) throw new VideoException($"画面の絵の形式が違います（{item.Picture.Format}）");
-                    Nv12.Convert((byte*)item.Picture.Data, options.Width, options.Height, nv12);
+                    long at = Stopwatch.GetTimestamp();
+                    if (item.Ready) new ReadOnlySpan<byte>(item.Picture.Data, nv12.Length).CopyTo(nv12);
+                    else Nv12.Convert((byte*)item.Picture.Data, options.Width, options.Height, nv12);
+                    Lap(ref convertTicks, ref at);
                     writer.Video(nv12, item.Frame);
+                    Lap(ref encodeTicks, ref at);
                 }
                 finally { if (item.Picture.Data != null) Raylib.UnloadImage(item.Picture); }
             }
@@ -309,6 +329,8 @@ internal sealed class ReplayVideo : IDisposable
         FilePath = to;
         State = Phase.Done;
         Console.WriteLine($"[動画] {FileName}　{options.Width}×{options.Height}・{options.Fps}fps・{options.Mbps}Mbps　{VideoSeconds:0.0}秒・{FileBytes / 1048576.0:0.0}MB を {clock.Elapsed.TotalSeconds:0.0}秒で作りました");
+        double Each(long ticks) => ticks * 1000.0 / Stopwatch.Frequency / Math.Max(1, frame);
+        Console.WriteLine($"[動画] 1コマあたり：描く {Each(drawTicks):0.00}ms・読み返す {Each(readTicks):0.00}ms・待つ {Each(waitTicks):0.00}ms ／ 裏：色 {Each(convertTicks):0.00}ms・書く {Each(encodeTicks):0.00}ms（色の変換は{(shader != null ? "グラフィックボード" : "CPU")}）");
     }
 
     // だめだったとき。グラフィックボードを使っていたら、CPU だけで最初から1回だけやり直す
@@ -375,5 +397,7 @@ internal sealed class ReplayVideo : IDisposable
         Clean();
         if (target.Id != 0) Raylib.UnloadRenderTexture(target);
         target = default;
+        shader?.Dispose();
+        shader = null;
     }
 }

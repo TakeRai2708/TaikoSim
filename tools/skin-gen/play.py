@@ -8,11 +8,15 @@ E = 'Image/04.EnsoGame/'
 NC = (97.5, 95.5)  # 音符・判定枠の画像の中心(A-Style と同じ。判定の位置と合う)
 JF = NC            # 判定枠：音符と同じ中心。本体は判定の瞬間、音符の画像と枠の画像を同じ左上に重ねる(11/11)
 
+# 1/2 たけらい「シンプルスキンの演奏画面だと…精度とりずらい」：本物のスキンは 黒 53・白 50・色 約41（大は 78.5）で、判定枠の真ん中に半径 39 の丸がある。
+#   前は白い縁が 4px・判定枠は細い線だけで、どこで重なったか分かりにくかった
+SMALL, BIG, RIM_IN = 52.5, 78.5, 12   # .5 にすると、縮めたあとの中心がちょうど NC になる
+
 def note_disc(c, cx, cy, r, color, dark):
-    # 平らな丸：外に細い黒、白い縁、中は1色
+    # 平らな丸：外に細い黒、白い縁、中は1色。白い縁は判定枠の内側の輪と、中の色は判定枠の真ん中の丸と、同じ大きさ（ぴったり重なる瞬間が分かる）
     c.circle(cx, cy, r, fill=INK)
     c.circle(cx, cy, r - 3, fill=RIM)
-    c.circle(cx, cy, r - 7, fill=color)
+    c.circle(cx, cy, r - RIM_IN, fill=color)
 
 # 風船の形。A-Style の Notes/Normal/0/10.png を 1px ずつ測った「まんなかから上下の高さ」
 #   頭の丸(半径52) → 首の帯(平ら、高さ24) → くびれ(高さ20) → ふくらみ(最大42) → 先は丸い
@@ -47,32 +51,33 @@ def balloon_body(c, cy, outline=4):
 def notes():
     for folder in ('0', '1'):
         d = E + 'Notes/Normal/' + folder + '/'
-        for i, (color, dark, r) in enumerate([(DON, DON_DARK, 51.5), (KA, KA_DARK, 51.5), (DON, DON_DARK, 78.5), (KA, KA_DARK, 78.5)]):
+        for i, (color, dark, r) in enumerate([(DON, DON_DARK, SMALL), (KA, KA_DARK, SMALL), (DON, DON_DARK, BIG), (KA, KA_DARK, BIG)]):
             c = Canvas(195, 195); note_disc(c, *NC, r, color, dark)
             c.save(d + f'{i}.png')
-        for head, body, end, r in [(4, 5, 6, 51.5), (7, 8, 9, 78.5)]:
+        for head, body, end, r in [(4, 5, 6, SMALL), (7, 8, 9, BIG)]:
             c = Canvas(195, 195); note_disc(c, *NC, r, ROLL, ROLL_DARK); c.save(d + f'{head}.png')
             c = Canvas(195, 195)
             c.rect(-2, NC[1] - r, 197, NC[1] + r, fill=INK)
             c.rect(-2, NC[1] - r + 3, 197, NC[1] + r - 3, fill=RIM)
-            c.rect(-2, NC[1] - r + 7, 197, NC[1] + r - 7, fill=ROLL)
+            c.rect(-2, NC[1] - r + RIM_IN, 197, NC[1] + r - RIM_IN, fill=ROLL)
             c.save(d + f'{body}.png')
             c = Canvas(195, 195)
             c.d.pieslice([c.s(-r), c.s(NC[1] - r), c.s(r), c.s(NC[1] + r)], -90, 90, fill=INK)
             c.d.pieslice([c.s(-r + 3), c.s(NC[1] - r + 3), c.s(r - 3), c.s(NC[1] + r - 3)], -90, 90, fill=RIM)
-            c.d.pieslice([c.s(-r + 7), c.s(NC[1] - r + 7), c.s(r - 7), c.s(NC[1] + r - 7)], -90, 90, fill=ROLL)
-            c.rect(-2, NC[1] - r + 7, 1, NC[1] + r - 7, fill=ROLL)
+            c.d.pieslice([c.s(-r + RIM_IN), c.s(NC[1] - r + RIM_IN), c.s(r - RIM_IN), c.s(NC[1] + r - RIM_IN)], -90, 90, fill=ROLL)
+            c.rect(-2, NC[1] - r + RIM_IN, 1, NC[1] + r - RIM_IN, fill=ROLL)
             c.save(d + f'{end}.png')
         # 風船：A-Style と同じ形(首でくびれて、ふくらんで、先は丸い)。顔は描かない
         c = Canvas(390, 195)
         balloon_body(c, NC[1])
-        note_disc(c, *NC, 51.5, BALLOON, (190, 80, 20))
+        note_disc(c, *NC, SMALL, BALLOON, (190, 80, 20))
         c.save(d + '10.png')
 
 def judge_frame():
     c = Canvas(195, 195)
-    c.circle(*JF, 78, outline=(160, 160, 170, 110), width=2)
-    c.circle(*JF, 52, outline=(220, 220, 228, 200), width=3)
+    c.circle(*JF, 79.5, outline=(112, 112, 122, 200), width=5)     # 大音符の外側
+    c.circle(*JF, 53.5, outline=(176, 176, 188, 215), width=6)     # 小音符の白い縁
+    c.circle(*JF, 40.5, fill=(84, 84, 94, 205))                    # 小音符の中の色
     c.save(E + 'Notes/JudgementFrame.png')
 
 def se_notes():
@@ -263,7 +268,7 @@ def hit_explosion():
         c.circle(cx, cy, 150, outline=col, width=5)
     c.save(E + 'Effects/Hit_Explosion_Big.png')
     c = Canvas(390, 195)
-    c.circle(97.5, 95.5, 51.5, fill=(255, 255, 255)); c.circle(292.5, 95.5, 78.5, fill=(255, 255, 255))
+    c.circle(97.5, 95.5, SMALL, fill=(255, 255, 255)); c.circle(292.5, 95.5, 78.5, fill=(255, 255, 255))
     c.save(E + 'Effects/Note_Flush.png')
 
 def soul_explosion():

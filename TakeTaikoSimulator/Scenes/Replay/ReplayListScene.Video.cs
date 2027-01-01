@@ -31,7 +31,7 @@ public sealed partial class ReplayListScene
     public override void Exit() { if (Phone) CloseVideo(); }
 
     // 端の進み具合は、右上の絞り込みに重ならないように、その左に出す
-    public override Vector2? VideoBadgePlace => new(1290, 27);
+    public override Vector2? VideoBadgePlace => new(1428, 32);
     public override bool VideoBadgeHidden => VideoOpen;   // ポップアップに、同じことが出ている
     public override void VideoBadgePressed() { if (!VideoOpen && !confirming && !leaving && (VideoQueue.Current ?? VideoQueue.LastFinished) is { } job) { MenuSounds.Don(); ShowVideo(job); } }
 

@@ -76,6 +76,54 @@ namespace TakeTaikoSimulator.Graphics
             elapsed += Math.Max(0f, dt);
             clear.Update(dt, isClear);
             UpdateMob(dt, isMax);
+            UpdateSheet();
+        }
+
+        // ===== 静止画のとき：背景・踊り子・帯を1枚の絵にまとめておいて、毎フレームはそれを貼るだけにする =====
+        //   1/2：動きを止めるだけでは、大きい絵を何枚も重ねる所がそのままで、描く時間は 25% しか減らなかった
+        private readonly record struct SheetKey(BackgroundSet Skin, int Dancers, int Shown, bool Clear, bool Mob, int Width, int Height);
+        private RenderTexture2D sheet;
+        private SheetKey sheetKey;
+        private bool sheetReady, plain;   // plain … 前のフレームが、1人のふつうの画面だった（2人の画面では、まとめない）
+
+        // 中身が変わったときだけ描き直す。クリアの切り替えの途中は、まとめずにふつうに描く。描画の外（Update）で呼ぶ
+        private void UpdateSheet()
+        {
+            bool settled = !clear.Visible || (clear.On && clear.Fade >= 1f && clear.LowerFade >= 1f);
+            if (!skin.Still || !plain || !settled) { sheetReady = false; return; }
+            (int width, int height) = Screen.CanvasPixels;
+            SheetKey key = new(skin, PlayDancers.LoadCount, dancers.ShownMask, clear.Visible, mobFrame >= 0, width, height);
+            if (sheetReady && key == sheetKey) return;
+            if (sheet.Id == 0 || sheet.Texture.Width != width || sheet.Texture.Height != height)
+            {
+                Unload();
+                sheet = Screen.LoadTarget(width, height);
+                if (sheet.Id == 0) return;   // 作れなかったら、ふつうに描く
+                Raylib.SetTextureFilter(sheet.Texture, TextureFilter.Point);   // 同じ細かさなので、1画素ずつそのまま
+            }
+            Screen.DrawTo(sheet, () => DrawLayers(0, 0, 1, null));
+            sheetKey = key;
+            sheetReady = true;
+        }
+
+        /// <summary>まとめた絵を捨てる（演奏画面を離れるとき）</summary>
+        public void Unload()
+        {
+            if (sheet.Id != 0) Raylib.UnloadRenderTexture(sheet);
+            sheet = default;
+            sheetReady = false;
+        }
+
+        // レーンの所（276〜540）は背景が無いので貼らない
+        private void DrawSheet()
+        {
+            float scale = sheet.Texture.Height / 1080f;
+            void Part(float top, float bottom) => Raylib.DrawTexturePro(sheet.Texture,   // 上下が逆さまに入っている
+                new Rectangle(0, sheet.Texture.Height - bottom * scale, sheet.Texture.Width, -(bottom - top) * scale),
+                new Rectangle(0, top, 1920, bottom - top), Vector2.Zero, 0f, Color.White);
+            float lower = skin.Footer is Texture2D footer ? Math.Clamp(1080 - footer.Height + skin.FooterY, 276, 540) : 540;
+            Part(0, 276);
+            Part(lower, 1080);
         }
 
         // Mob(魂ゲージ MAX)：TaikøNauts の説明書どおり、1つの aup2 を In(0〜mobInEndFrame)・Loop(〜mobLoopEndFrame)・End(残り) に分けて使う
@@ -104,6 +152,13 @@ namespace TakeTaikoSimulator.Graphics
         // belowClear：null でなければ、下半分に2P用の上の背景を敷く（相手がクリアしているか）。踊り子・群衆・帯は出さない
         //   オンラインで2人のとき（12/22 たけらい「下の背景は上の背景と同じでいいよ」＋ニジイロの2人プレイの画面）
         public void Draw(int viewportX = 0, int viewportY = 0, float scale = 1, bool? belowClear = null)
+        {
+            plain = scale == 1 && viewportX == 0 && viewportY == 0 && belowClear == null;
+            if (plain && sheetReady) DrawSheet();
+            else DrawLayers(viewportX, viewportY, scale, belowClear);
+        }
+
+        private void DrawLayers(int viewportX, int viewportY, float scale, bool? belowClear)
         {
             // 通常のAlpha合成は描画先のAにもSRC_ALPHAを掛け、半透明の重ね描きで
             // キャンバス自体が透けてしまう。RGBは通常のまま、Aだけ正しく積み重ねる。
@@ -194,7 +249,7 @@ namespace TakeTaikoSimulator.Graphics
         //   前は録画と同じ組み合わせ(上0・下2・クリア0)に決め打ちだった。PlayScene.Enter から呼ぶ（やりなおしでは変えない）
         // 選んだ組み合わせと、その画像の先読み（裏のスレッド）
         private sealed record Choice(string Skin, string? Upper, string? Normal, string? Clear, PlayDancers.Plan? Dancers,
-            string? Mob, string? Footer)
+            string? Mob, string? Footer, bool Still)
         {
             public Task<(int Count, double Ms)> Prefetching { get; init; } = Task.FromResult((0, 0.0));
         }
@@ -205,14 +260,15 @@ namespace TakeTaikoSimulator.Graphics
         //   曲の読み込み画面（SongLoading）が始まったときに呼ぶ。次の演奏の背景・踊り子を先に決めて、
         //   画像をほどく所までを裏のスレッドで始めておく。幕が閉じて演奏画面を準備する（Randomize）ときには、
         //   たいてい終わっているので、メインのスレッドは GPU に送るだけになる（読み込み画面のアニメが止まらない）
-        internal static void BeginPrepare()
+        //   still：背景と踊り子を静止画にする（null なら設定のまま。動画は、いつも動かす）
+        internal static void BeginPrepare(bool? still = null)
         {
             ImagePrefetch.Clear();   // 前に用意して使わなかったもの
             prepared = null;
             if (SkinManager.CurrentPath is not string skinPath) return;
             try
             {
-                Choice choice = Choose(skinPath);
+                Choice choice = Choose(skinPath, still);
                 HashSet<string> cached = SkinManager.CachedFullPaths();   // スキンの画像の一覧はメインのスレッドで読む
                 prepared = choice with { Prefetching = Task.Run(() => Prefetch(choice, cached)) };
             }
@@ -222,13 +278,14 @@ namespace TakeTaikoSimulator.Graphics
             }
         }
 
-        private static Choice Choose(string skinPath) => new(skinPath,
+        private static Choice Choose(string skinPath, bool? still = null) => new(skinPath,
             PickPreset(Root + "Background/Upper"),
             PickPreset(Root + "Background/Lower/Normal"),
             PickPreset(Root + "Background/Lower/Clear"),
             PlayDancers.Choose(PickPreset(Root + "Dancer")),
             PickPreset(Root + "Mob"),
-            PickPreset(Root + "Footer"));
+            PickPreset(Root + "Footer"),
+            still ?? (Configs.ConfigManager.Game.StillPlayBackground && !Video.VideoClock.Active));
 
         // second：2P用の上の背景（Normal_2P・Clear_2P）も読む（オンラインで2人のときに下半分に敷く）
         internal static void Randomize(bool second = false)
@@ -253,24 +310,25 @@ namespace TakeTaikoSimulator.Graphics
 
                 string? upper = choice.Upper, normal = choice.Normal, clear = choice.Clear, mob = choice.Mob, footer = choice.Footer;
                 PlayDancers.Plan? dancers = choice.Dancers;
+                bool still = skin.Still = choice.Still;   // 静止画：1コマだけのアニメとして読むので、描く側はふつうと同じ（クリアの切り替えも同じ）
 
-                skin.UpperNormal = LoadParts(upper, "Normal_1P");
-                if (skin.UpperNormal.Length == 0) skin.UpperNormal = LoadParts(upper, "Normal");
-                skin.UpperClear = LoadParts(upper, "Clear_1P");
-                if (skin.UpperClear.Length == 0) skin.UpperClear = LoadParts(upper, "Clear");
+                skin.UpperNormal = LoadParts(upper, "Normal_1P", still: still);
+                if (skin.UpperNormal.Length == 0) skin.UpperNormal = LoadParts(upper, "Normal", still: still);
+                skin.UpperClear = LoadParts(upper, "Clear_1P", still: still);
+                if (skin.UpperClear.Length == 0) skin.UpperClear = LoadParts(upper, "Clear", still: still);
                 if (second)
                 {
-                    skin.SecondNormal = LoadParts(upper, "Normal_2P");
-                    skin.SecondClear = LoadParts(upper, "Clear_2P");
+                    skin.SecondNormal = LoadParts(upper, "Normal_2P", still: still);
+                    skin.SecondClear = LoadParts(upper, "Clear_2P", still: still);
                 }
-                skin.LowerNormal = LoadParts(normal);
-                skin.LowerClear = LoadParts(clear);
+                skin.LowerNormal = LoadParts(normal, still: still);
+                skin.LowerClear = LoadParts(clear, still: still);
                 skin.NormalUseFooter = ReadBool(normal, "useFooter", true);
                 skin.ClearUseFooter = ReadBool(clear, "useFooter", true);
 
-                PlayDancers.Load(dancers);
+                PlayDancers.Load(dancers, still);
 
-                skin.Mob = LoadParts(mob, "", "mobInEndFrame");
+                skin.Mob = LoadParts(mob, "", "mobInEndFrame", still);
                 skin.MobInEnd = ReadInt(mob, "mobInEndFrame", 0);
                 skin.MobLoopEnd = Math.Max(skin.MobInEnd + 1, ReadInt(mob, "mobLoopEndFrame", skin.MobInEnd + 1));
 
@@ -289,7 +347,7 @@ namespace TakeTaikoSimulator.Graphics
                     Console.WriteLine("[Background] 背景を動かすファイル（Anime.aup2）がスキンに無いので、背景を表示できません");
                     missingNotice ??= true;
                 }
-                Console.WriteLine($"[Background] 上:{upper ?? "なし"} 下:{normal ?? "なし"} クリア:{clear ?? "なし"} 帯:{footer ?? "なし"}");
+                Console.WriteLine($"[Background] 上:{upper ?? "なし"} 下:{normal ?? "なし"} クリア:{clear ?? "なし"} 帯:{footer ?? "なし"}{(still ? "（静止画）" : "")}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException)
             {
@@ -329,7 +387,7 @@ namespace TakeTaikoSimulator.Graphics
             projects.AddRange(Aup2Projects(mob));
 
             var paths = projects.SelectMany(ImagePrefetch.Aup2Images).ToList();
-            paths.AddRange(PlayDancers.ImagePaths(dancers));
+            paths.AddRange(PlayDancers.ImagePaths(dancers, choice.Still));
             if (footer != null) paths.Add(Path.Combine(choice.Skin, (footer + "/0.png").Replace('/', Path.DirectorySeparatorChar)));
             string[] wanted = paths.Select(Path.GetFullPath).Where(path => !cached.Contains(path)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             ImagePrefetch.Prefetch(wanted);
@@ -382,7 +440,7 @@ namespace TakeTaikoSimulator.Graphics
         }
 
         // loopKey … Config.json の「ここからくり返す」の名前(演奏画面は bgInEndFrame、リザルトのクリア背景は clearBgInEndFrame)
-        internal static Aup2Clip[] LoadParts(string? preset, string child = "", string loopKey = "bgInEndFrame")
+        internal static Aup2Clip[] LoadParts(string? preset, string child = "", string loopKey = "bgInEndFrame", bool still = false)
         {
             if (preset == null) return Array.Empty<Aup2Clip>();
             string relative = child.Length == 0 ? preset : preset + "/" + child;
@@ -394,7 +452,7 @@ namespace TakeTaikoSimulator.Graphics
             if (File.Exists(Path.Combine(full, "Anime.aup2")))
             {
                 string project = relative + "/Anime.aup2";
-                try { parts.Add(Aup2Clip.Load(project, loopStart)); }
+                try { parts.Add(Aup2Clip.Load(project, loopStart, still)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                     or FormatException or NotSupportedException or OverflowException)
                 {
@@ -408,7 +466,7 @@ namespace TakeTaikoSimulator.Graphics
                 string file = Path.Combine(folder, "Anime.aup2");
                 if (!File.Exists(file)) continue;
                 string project = relative + "/" + Path.GetFileName(folder) + "/Anime.aup2";
-                try { parts.Add(Aup2Clip.Load(project, loopStart)); }
+                try { parts.Add(Aup2Clip.Load(project, loopStart, still)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                     or FormatException or NotSupportedException or OverflowException)
                 {
@@ -450,6 +508,7 @@ namespace TakeTaikoSimulator.Graphics
 
         private sealed class BackgroundSet
         {
+            public bool Still;   // 静止画（設定の「演奏中の背景」）
             public Aup2Clip[] UpperNormal = Array.Empty<Aup2Clip>(), UpperClear = Array.Empty<Aup2Clip>();
             public Aup2Clip[] SecondNormal = Array.Empty<Aup2Clip>(), SecondClear = Array.Empty<Aup2Clip>();   // 2P用
             public Aup2Clip[] LowerNormal = Array.Empty<Aup2Clip>(), LowerClear = Array.Empty<Aup2Clip>();
@@ -563,7 +622,8 @@ namespace TakeTaikoSimulator.Graphics
                 return position < frames.Length ? position : loopStart + (position - loopStart) % (frames.Length - loopStart);
             }
 
-            public static Aup2Clip Load(string relative, int loopStart)
+            // still：登場が終わった所（loopStart）の1コマだけを用意する
+            public static Aup2Clip Load(string relative, int loopStart, bool still = false)
             {
                 var sections = ReadSections(File.ReadAllLines(FullPath(relative)));
                 var scene = sections.GetValueOrDefault("scene.0") ?? throw new FormatException("scene.0 がありません");
@@ -603,6 +663,7 @@ namespace TakeTaikoSimulator.Graphics
                 int length = objects.Count == 0 ? 1 : objects.Max(item => item.Last) + 1;
                 objects.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : a.Id.CompareTo(b.Id));
                 // 部品ごとに、出ているコマだけを見る（objects の順に足すので、重なる順は変わらない）
+                int from = still ? Math.Clamp(loopStart, 0, length - 1) : 0, to = still ? from : length - 1;   // 用意するコマ
                 List<Command>?[] building = new List<Command>?[length];
                 Dictionary<(int Frame, int Layer, uint Texture), int> starts = new(), finishes = new();   // 部品の始まりと終わり → そのコマの中の番号
                 TimelineObject[] groups = objects.Where(item => item.IsGroup).ToArray();
@@ -612,7 +673,7 @@ namespace TakeTaikoSimulator.Graphics
                     int lastFrame = -2, lastIndex = 0;   // この部品を最後に足したコマと、その中の何番目か
                     ulong lastGroups = 0;
                     bool fades = !item.Transparency.IsSteady;
-                    for (int frame = item.First; frame <= item.Last; frame++)
+                    for (int frame = Math.Max(item.First, from); frame <= Math.Min(item.Last, to); frame++)
                     {
                         Matrix3x2 transform = item.Transform(frame);
                         ulong usedGroups = 0;   // かかっている制御。変わった所は、位置が飛ぶことがあるので間を作らない
@@ -660,7 +721,7 @@ namespace TakeTaikoSimulator.Graphics
                     if (a.Next < 0 && Near(a, b)) building[frame - 1]![index] = a with { Next = next };
                 }
                 Command[][] frames = building.Select(commands => commands?.ToArray() ?? Array.Empty<Command>()).ToArray();
-                return new Aup2Clip(frames, fps, loopStart);
+                return still ? new Aup2Clip([frames[from]], fps, 0) : new Aup2Clip(frames, fps, loopStart);
             }
 
             // つなぎ目として間を作ってよいか。遠くへ飛ぶ・形が大きく変わるのは、素材がわざと切りかえている所

@@ -416,7 +416,7 @@ namespace TakeTaikoSimulator.Scenes
                 case "オンライン": SceneManager.Simple(new OnlineScene()); break;
                 case "特訓モード": SceneManager.ToSongSelectFromMode(new SongSelectScene(training: true, fromMode: true)); break;
                 case "段位道場": SceneManager.ToDanSelectFromMode(new DanSelectScene(intro: true)); break;
-                case "リプレイ": SceneManager.Simple(new ReplayListScene()); break;
+                case "リプレイ": SceneManager.Simple(ReplayListScene.FromMode()); break;
                 case "着せ替え": SceneManager.Simple(new DressingScene()); break;
                 case "設定": Game.OpenSettings(); break;
                 case "フィードバック": SceneManager.Simple(new FeedbackScene()); break;

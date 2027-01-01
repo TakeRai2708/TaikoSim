@@ -2,6 +2,9 @@
 namespace TakeTaikoSimulator.Configs
 {
     // フルスクリーンの方式
+    /// <summary>演奏中のどんちゃん：ふつう／1秒に15コマ／表示しない（1/2。GPU・CPU の弱い PC 用）</summary>
+    public enum PlayCharaMode { Normal, Fps15, Hidden }
+
     public enum FullscreenType
     {
         Borderless, // 枠なしで画面いっぱい
@@ -77,6 +80,11 @@ namespace TakeTaikoSimulator.Configs
 
         // 設定・着せ替え・管理・オンラインの後ろで動くもの（UI/BackMotion.cs の BackMotionKind。12/28）
         public string BackgroundMotion { get; set; } = "Lines";
+
+        // 演奏を軽くする設定（1/2 たけらい「背景のアニメーションを静止画にする。どんちゃんを非表示or15fps化」）。次の曲から変わる
+        //   動画を作るときは、本当の時間より遅くてもよいので、いつもふつうに動かす
+        public bool StillPlayBackground { get; set; } = false;
+        public PlayCharaMode PlayChara { get; set; } = PlayCharaMode.Normal;
 
         // ウィンドウの大きさ(Resolutions のどれか)
         public int WindowWidth { get; set; } = 1280;
@@ -194,7 +202,7 @@ namespace TakeTaikoSimulator.Configs
         [System.Text.Json.Serialization.JsonIgnore]
         public FastOptions? EnabledFast => DopagakiMode && !Scenes.SceneManager.IsOnline ? Fast : null;
 
-        // 「ランダムにえらぶ」の条件（1/2）。難易度は CourseType の数（-1 は全部）。★の上が 10 なら、11 以上も
+        // 「ランダムにえらぶ」の条件（1/2）。難易度は CourseType の数（-1 は全部、5 はおにの表と裏）。★の上が 10 なら、11 以上も
         public int RandomCourse { get; set; } = -1;
         public int RandomLow { get; set; } = 1;
         public int RandomHigh { get; set; } = 10;
@@ -254,6 +262,7 @@ namespace TakeTaikoSimulator.Configs
             if (!float.IsFinite(HiSpeed) || HiSpeed < 0f) HiSpeed = 0f;
             HiSpeed = Math.Min(HiSpeed, 100f);
             if (!Enum.IsDefined(Random)) Random = NoteRandom.Off;
+            if (!Enum.IsDefined(PlayChara)) PlayChara = PlayCharaMode.Normal;
             // 演奏速度は、選べる値のうち一番近いものにそろえる
             PlaySpeed = float.IsFinite(PlaySpeed) ? PlaySpeeds.MinBy(s => Math.Abs(s - PlaySpeed)) : 1f;
             AutoRollPerSecond = Math.Clamp(AutoRollPerSecond, AutoRollMin, AutoRollMax);

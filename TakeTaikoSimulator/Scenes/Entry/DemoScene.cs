@@ -11,6 +11,7 @@ namespace TakeTaikoSimulator.Scenes;
 
 // デモ画面（12/29 たけらい「デモ画面ほしいね。でもそれは設定でオンオフできるように。ドパガキじゃなく普通に」）
 //
+//   ・起動したら、まずこの画面（1/2 たけらい「デモは起動したときにほしい」。LoadScene.DemoOrEntry）
 //   ・エントリーの黄色い板で 60秒さわらないと始まる（EntryScene）。何か押す・クリックするとエントリーに戻る
 //   ・中身はスキンの Image/00.Demo/Animes/番号/Anime.aup2 を、番号の順にくり返す。音は aup2 に書いてあるもの
 //   ・素材が無いスキンでは始まらず、エントリーのまま（12/30 たけらい「デモの素材がない場合はもうエントリー画面」）
@@ -126,7 +127,8 @@ public sealed class DemoScene : Scene
     public override void UpdateBlocked(float dt)
     {
         if (leaving) fade = Math.Max(0f, fade - dt / 0.3f);
-        Advance(dt);
+        // 起動のとき：読み込み画面が消えるまでは、最初の絵で止めておく（音も出さない）
+        Advance(SceneManager.IntroPlaying ? 0f : dt);
     }
 
     public override void Update(float dt)
@@ -194,6 +196,7 @@ public sealed class DemoScene : Scene
 
     private void UpdateSounds(float frame)
     {
+        if (SceneManager.IntroPlaying) return;
         foreach (Playing p in sounds)
         {
             if (p.Done) continue;

@@ -803,7 +803,7 @@ namespace TakeTaikoSimulator.Overlays
             {
                 SubHeader("デモ画面");
                 game.DemoScreen = CheckboxRow("デモ画面を表示する", game.DemoScreen);
-                NoteRow(DemoScene.HasMaterial ? $"エントリー画面で{DemoScene.IdleSeconds:0}秒間操作しないと再生します。何か押すとエントリー画面に戻ります。"
+                NoteRow(DemoScene.HasMaterial ? $"起動したときと、エントリー画面で{DemoScene.IdleSeconds:0}秒間操作しないときに再生します。何か押すとエントリー画面に戻ります。"
                     : "現在のスキンには、デモ画面の素材がありません。");
             }
             SubHeader("記録表示");
@@ -1098,6 +1098,11 @@ namespace TakeTaikoSimulator.Overlays
                 UiTheme.Apply(game);   // 押したらその場で変わる
             }
             HelpTip("設定・着せ替え・管理・オンラインの画面の、背景の動きを変更します。演奏中の背景は変わりません。");
+
+            game.StillPlayBackground = DropdownRow("playBackground", "演奏中の背景", PlayBackgroundNames, game.StillPlayBackground ? 1 : 0) == 1;
+            HelpTip("「静止画」にすると、演奏中の背景と踊り子の動きを止めて軽くします。クリアしたときの切り替えは残ります。次の曲から変わります。");
+            game.PlayChara = (PlayCharaMode)Math.Max(0, DropdownRow("playChara", "演奏中のどんちゃん", PlayCharaNames, (int)game.PlayChara));
+            HelpTip("「15fps」は動きのコマ数を減らし、「非表示」は読み込みもしません。次の曲から変わります。リプレイの動画は、いつもふつうに動きます。");
 
             // 画面解像度
             int resIndex = Array.FindIndex(GameConfig.Resolutions, r => r.Width == game.WindowWidth && r.Height == game.WindowHeight);
@@ -1752,6 +1757,8 @@ namespace TakeTaikoSimulator.Overlays
         private static readonly string[] BackendNames = { "DirectX 11", "Vulkan", "OpenGL" };
 
         // プルダウンの行
+        private static readonly string[] PlayBackgroundNames = { "動かす", "静止画" }, PlayCharaNames = { "ふつう", "15fps", "非表示" };
+
         private int DropdownRow(string id, string label, string[] options, int selected)
         {
             float y = ToScreenY(cursorY);

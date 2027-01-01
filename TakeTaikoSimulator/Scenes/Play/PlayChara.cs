@@ -1,4 +1,5 @@
 using Raylib_cs;
+using TakeTaikoSimulator.Configs;
 using TakeTaikoSimulator.Graphics;
 
 namespace TakeTaikoSimulator.Scenes
@@ -46,6 +47,7 @@ namespace TakeTaikoSimulator.Scenes
     {
         private CharaStream? stream;
         private CharaConfig? config;
+        private int fps = 60;            // 1秒に見せるコマ数（設定の「演奏中のどんちゃん」）
 
         private string anime = "normal";
         private bool oneShot;            // 1回だけのアニメの途中
@@ -79,6 +81,10 @@ namespace TakeTaikoSimulator.Scenes
         {
             Dispose();
             dan = isDan;
+            // 動画を作るときは、軽くする設定を使わない
+            PlayCharaMode mode = Video.VideoClock.Active ? PlayCharaMode.Normal : ConfigManager.Game.PlayChara;
+            fps = mode == PlayCharaMode.Fps15 ? 15 : 60;
+            if (mode == PlayCharaMode.Hidden) return;   // 読まない（stream が無ければ、動かさないし描かない）
             config = CharaBaker.Config;
             donChan = CharaBaker.SourceFolder is string source && CharaPositionPreset.IsDonChan(Path.GetFileName(Path.TrimEndingDirectorySeparator(source)));
             if (config == null || CharaBaker.CacheFolder == null) return;
@@ -307,7 +313,7 @@ namespace TakeTaikoSimulator.Scenes
             bool breaking = anime == "balloon_breaking";
             double seconds = breaking ? BalloonBreakSeconds : timeBased ? count / 60.0
                 : 60.0 * Math.Max(0.01f, beat) / currentBpm;
-            var frame = CharaFrames.At(count, seconds, counter, hold: breaking);
+            var frame = CharaFrames.At(count, seconds, counter, hold: breaking, fps: fps);
 
             float x = balloonPlace ? config.EnsoGameBalloonX[0] : config.EnsoGameX[0];
             float y = balloonPlace ? config.EnsoGameBalloonY[0] : config.EnsoGameY[0];

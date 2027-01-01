@@ -117,6 +117,30 @@ try
         .Replace("[8,24,40,56,72]", "[0,16,32,48,64]")
         .Replace("[16,16,16,16,16]", "[0,0,0,0,0]"));
     CheckMotion();
+
+    // 静止画（演奏中の背景＝静止画）：踊りの1コマ目だけ。登場・退場の動きは無く、ゲージに合わせて出る・消える
+    void CheckStill(string label, int firstRed)
+    {
+        PlayDancers.Load(plan, true);
+        dancers.Reset();
+        dancers.Update(1f / 60, 0, 1.0);
+        CheckFrame(label + "：はじめ", firstRed, firstRed, firstRed, 0, 0);
+        for (int i = 0; i < 200; i++) dancers.Update(1f / 60, 80, 1.0);
+        CheckFrame(label + "：動かない・全員", firstRed, firstRed, firstRed, firstRed, firstRed);
+        dancers.Update(1f / 60, 50, 1.0);
+        CheckFrame(label + "：ゲージが下がる", firstRed, firstRed, firstRed, firstRed, 0);
+    }
+    CheckStill("aup2", 20);
+    File.Delete(Path.Combine(folder.FullName, "In", "Anime.aup2"));
+    File.Delete(Path.Combine(folder.FullName, "Loop", "Anime.aup2"));
+    File.WriteAllText(configFile, File.ReadAllText(configFile)
+        .Replace("[0,16,32,48,64]", "[8,24,40,56,72]")
+        .Replace("[0,0,0,0,0]", "[16,16,16,16,16]"));
+    Check(PlayDancers.ImagePaths(plan, true).Count() == 1, "静止画の先読みは1枚");
+    CheckStill("連番", 20);
+    Check(((System.Collections.ICollection)typeof(PlayDancers).GetField("loaded", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!).Count == 1, "静止画で読む絵は1枚");
+    File.Delete(Path.Combine(folder.FullName, "Loop", "0.png"));   // 1コマ目の絵が無いスキンは、次のコマ
+    CheckStill("1コマ目が無い連番", 30);
     Console.WriteLine($"PASS: {passed} checks (EGL {major}.{minor})");
 }
 finally

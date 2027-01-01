@@ -16,7 +16,7 @@ namespace TakeTaikoSimulator.Scenes;
 public partial class SongSelectScene
 {
     private const int RandomGo = 3, RandomCancel = 4, RandomRows = 5;
-    private static readonly string[] RandomCourses = ["すべて", "かんたん", "ふつう", "むずかしい", "おに", "おに（裏）"];
+    private static readonly string[] RandomCourses = ["すべて", "かんたん", "ふつう", "むずかしい", "おに（表）", "おに（裏）", "おに（両方）"];
     private static readonly string[] RandomStars = Enumerable.Range(1, RandomFilter.Max).Select(n => n.ToString()).ToArray();
 
     private bool randomSetup;            // 板が出ているか
@@ -70,7 +70,7 @@ public partial class SongSelectScene
         List<Item> candidates = RandomCandidates();
         if (candidates.Count == 0) { MenuSounds.Ka(); ShowToast("条件に合う曲がありません"); return; }
         GameConfig game = ConfigManager.Game;
-        (int Course, int Low, int High) want = (randomFilter.Course is CourseType c ? (int)c : -1, randomFilter.Low, randomFilter.High);
+        (int Course, int Low, int High) want = (randomFilter.Code, randomFilter.Low, randomFilter.High);
         if (want != (game.RandomCourse, game.RandomLow, game.RandomHigh))
         {
             (game.RandomCourse, game.RandomLow, game.RandomHigh) = want;
@@ -82,7 +82,7 @@ public partial class SongSelectScene
         bool inside = inSongs;
         StartRoll(candidates[random.Next(candidates.Count)], () => candidates[random.Next(candidates.Count)], pick =>
         {
-            CourseType? course = filter.Pick(pick.Song!.Courses, lastCourse);
+            CourseType? course = filter.Pick(pick.Song!.Courses, lastCourse, random);
             if (inside) CommitRandomInGenre(pick, course);
             else CommitRandomFromAll(pick, course);
         });
@@ -118,10 +118,10 @@ public partial class SongSelectScene
         else if (side != 0)
         {
             if (randomCursor >= RandomGo) { randomCursor = side > 0 ? RandomCancel : RandomGo; MenuSounds.Ka(); return true; }
-            int course = Math.Clamp((randomFilter.Course is CourseType c ? (int)c + 1 : 0) + side, 0, RandomCourses.Length - 1);
+            int course = Math.Clamp(randomFilter.Code + 1 + side, 0, RandomCourses.Length - 1);
             SetRandomFilter(randomCursor switch
             {
-                0 => randomFilter with { Course = course == 0 ? null : (CourseType)(course - 1) },
+                0 => randomFilter.WithCode(course - 1),
                 1 => randomFilter.WithLow(randomFilter.Low + side),
                 _ => randomFilter.WithHigh(randomFilter.High + side),
             });
@@ -145,10 +145,10 @@ public partial class SongSelectScene
         FontManager.Draw(from, RandomX, RandomPanel.Y + (phone ? 98 : 86), phone ? 30 : 23, Gui.SubTextColor);
 
         RandomFilter f = randomFilter;
-        int course = RandomRow(0, "難易度", RandomCourses, f.Course is CourseType now ? (int)now + 1 : 0);
+        int course = RandomRow(0, "難易度", RandomCourses, f.Code + 1);
         int low = RandomRow(1, "★ いくつから", RandomStars, f.Low - 1) + 1;
         int high = RandomRow(2, "★ いくつまで", RandomStars, f.High - 1) + 1;
-        if (course != (f.Course is CourseType was ? (int)was + 1 : 0)) SetRandomFilter(f with { Course = course == 0 ? null : (CourseType)(course - 1) });
+        if (course != f.Code + 1) SetRandomFilter(f.WithCode(course - 1));
         else if (low != f.Low) SetRandomFilter(f.WithLow(low));
         else if (high != f.High) SetRandomFilter(f.WithHigh(high));
 
@@ -156,7 +156,7 @@ public partial class SongSelectScene
         string stars = randomFilter is { Low: 1, High: RandomFilter.Max } ? "★すべて"
             : randomFilter.Low == randomFilter.High && randomFilter.High < RandomFilter.Max ? $"★{randomFilter.Low}"
             : $"★{randomFilter.Low}〜{(randomFilter.High == RandomFilter.Max ? "" : randomFilter.High)}";
-        FontManager.Draw($"{RandomCourses[randomFilter.Course is CourseType c ? (int)c + 1 : 0]}　{stars}　：　{randomCount}曲", RandomX, bottom - (phone ? 76 : 58), phone ? 40 : 30,
+        FontManager.Draw($"{RandomCourses[randomFilter.Code + 1]}　{stars}　：　{randomCount}曲", RandomX, bottom - (phone ? 76 : 58), phone ? 40 : 30,
             randomCount == 0 ? Gui.SubTextColor : Gui.TextColor);
         Rectangle go = new(RandomX, bottom, half, height), cancel = new(RandomX + half + gap, bottom, half, height);
         if (Gui.PrimaryButton(go, "ランダムに選ぶ", phone ? 38 : 28)) { randomCursor = RandomGo; GoRandom(); }

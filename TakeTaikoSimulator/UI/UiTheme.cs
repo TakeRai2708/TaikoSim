@@ -29,6 +29,9 @@ namespace TakeTaikoSimulator.UI
         public bool ToastBoldFont;        // トーストの字をスキンの太字（縁つき）にするか
         public Color Card, CardLine;      // 設定のカード（行をまとめた箱）と、行と行の間の線
         public Color Success, Error, Neutral, Pending;   // お知らせの字の色（うまくいった・失敗・ふつう・まだ）
+        // 押すボタン・横並びの切り替え（1/2 たけらい「UIの色で見ずらい所ある」）。前は箱（Box）と同じ色で、後ろとの差が 1.1倍・枠でも 1.4倍しか無かった。
+        //   枠は後ろと 3倍くらい、MutedText は箱の上で 4.5倍以上になるようにした（WCAG の目安）
+        public Color Button, ButtonHover, ButtonBorder;
         public Color KnobEdge;            // 白いつまみのふち（明るい背景で、つまみが消えないように）
     }
 
@@ -36,7 +39,8 @@ namespace TakeTaikoSimulator.UI
     {
         public static readonly UiPalette Dark = new()
         {
-            Text = new(252, 238, 242, 255), SubText = new(191, 165, 174, 255), MutedText = new(125, 103, 112, 255),
+            Text = new(252, 238, 242, 255), SubText = new(206, 182, 190, 255), MutedText = new(166, 141, 151, 255),
+            Button = new(70, 45, 56, 255), ButtonHover = new(94, 61, 75, 255), ButtonBorder = new(176, 132, 149, 255),
             Box = new(38, 23, 29, 255), BoxHover = new(51, 32, 42, 255),
             Fill = new(226, 58, 94, 255), Accent = new(226, 58, 94, 255), AccentDeep = new(163, 4, 27, 255), Sakura = new(249, 188, 206, 255),
             Background = new(18, 10, 13, 255), Panel = new(27, 16, 20, 255), Border = new(67, 42, 53, 255), Track = new(74, 50, 60, 255),
@@ -58,7 +62,8 @@ namespace TakeTaikoSimulator.UI
         //   明るい背景なので、白い字は使わない（決定ボタンの上の字だけ白）
         public static readonly UiPalette Pink = new()
         {
-            Text = new(60, 22, 32, 255), SubText = new(140, 70, 90, 255), MutedText = new(170, 110, 128, 255),
+            Text = new(60, 22, 32, 255), SubText = new(140, 70, 90, 255), MutedText = new(146, 84, 103, 255),
+            Button = new(255, 255, 255, 255), ButtonHover = new(255, 226, 235, 255), ButtonBorder = new(190, 90, 121, 255),
             Box = new(255, 236, 242, 255), BoxHover = new(252, 214, 226, 255),
             Fill = new(225, 45, 80, 255), Accent = new(225, 45, 80, 255), AccentDeep = new(170, 20, 50, 255), Sakura = new(225, 45, 80, 255),
             Background = new(250, 226, 236, 255), Panel = new(255, 241, 246, 255), Border = new(232, 160, 182, 255), Track = new(240, 200, 212, 255),
@@ -77,7 +82,8 @@ namespace TakeTaikoSimulator.UI
         // くれない（暗い赤）：アイコンのふちの深い紅の背景に、顔のうすいピンクの字（11/26 たけらい「くれないとさくらもいい」→ 両方採用）
         public static readonly UiPalette Crimson = new()
         {
-            Text = new(251, 231, 241, 255), SubText = new(250, 182, 198, 255), MutedText = new(196, 130, 148, 255),
+            Text = new(251, 231, 241, 255), SubText = new(250, 182, 198, 255), MutedText = new(216, 158, 174, 255),
+            Button = new(104, 24, 42, 255), ButtonHover = new(134, 34, 56, 255), ButtonBorder = new(226, 128, 149, 255),
             Box = new(60, 14, 22, 255), BoxHover = new(92, 20, 34, 255),
             Fill = new(239, 53, 87, 255), Accent = new(239, 53, 87, 255), AccentDeep = new(170, 16, 44, 255), Sakura = new(252, 182, 196, 255),
             Background = new(40, 4, 10, 255), Panel = new(58, 6, 14, 255), Border = new(140, 50, 70, 255), Track = new(90, 30, 42, 255),

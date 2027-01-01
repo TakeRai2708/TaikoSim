@@ -29,6 +29,13 @@ foreach (var (source, seconds, expected) in new[] {
 }
 Check(CharaFrames.At(67, .36, 1, true).Frame(0) == 66, "選曲ジャンプの停止位置");
 Check(CharaFrames.At(80, .2, 1, true).Frame(5) == 79, "風船の最後で停止");
+// 軽くする設定：1秒に15コマ。1周の時間は同じで、コマ数だけ4分の1
+for (int k = 0; k < 15; k++)
+{
+    var frames = CharaFrames.At(236, 1, k / 15d, fps: 15);
+    Check(frames.Steps == 15 && frames.Frame(0) == k * 236 / 15 && frames.Frame(1) == (k + 1) % 15 * 236 / 15, "15fps のコマと先読み");
+}
+Check(CharaFrames.At(80, .2, 1, true, 15).Frame(0) == 79, "15fps でも風船の最後で停止");
 Check(CharaFrames.At(471, double.PositiveInfinity, 0).Frame(0) == 0, "BPM 0");
 
 var effects = new PlayEffects(619.5f, 389);

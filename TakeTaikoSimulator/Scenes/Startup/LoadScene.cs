@@ -298,6 +298,9 @@ namespace TakeTaikoSimulator.Scenes
             skinLoader = null;
         }
 
+        // 最初の画面：デモがあれば、デモから（1/2 たけらい「デモは起動したときにほしい」）。何か押すとエントリーへ
+        private static Scene DemoOrEntry() => (ConfigManager.Game.DemoScreen ? DemoScene.Create() : null) as Scene ?? new EntryScene();
+
         private static Scene FirstScene()
         {
             GameConfig game = ConfigManager.Game;
@@ -305,7 +308,7 @@ namespace TakeTaikoSimulator.Scenes
             if (game.EnabledFast?.QuickBoot != true || slot is < 1 or > 3 || !PlayerDataStore.HasName(slot)
                 || game.LastSide is < 0 or > 1 || game.LastKeySet is < 0 or > 1
                 || AppWindow.IsKeyDown(KeyboardKey.LeftShift) || AppWindow.IsKeyDown(KeyboardKey.RightShift))
-                return new EntryScene();
+                return DemoOrEntry();
             try
             {
                 PlayerDataStore.NamePlate(slot);

@@ -70,6 +70,17 @@ def don():
     y = np.sin(ph) * np.exp(-x / 0.12)
     y += rng.normal(0, 1, len(x)) * np.exp(-x / 0.006) * 0.4
     return y
+CLICK = 0.7
+def don_hit():
+    """打音のドン：don() に、バチが当たる「コツッ」を足す（1/2）。
+       前は loud() の丸めで頭の高い音がつぶれて、1kHz より上が 0%（本物の音は約8%）。叩いた瞬間が分かりにくかった"""
+    body = loud(don() * np.exp(-t(0.35) / 0.3), DON_DB)
+    x = t(0.35)
+    r = np.random.default_rng(20270102)
+    n = np.convolve(r.normal(0, 1, len(x)), [0.25, 0.5, 0.25], 'same')
+    n = n - np.convolve(n, np.ones(40) / 40, 'same')      # 約1kHz より下を抜く
+    click = n / np.abs(n[:400]).max() * np.exp(-x / 0.016) + 0.6 * np.sin(2 * np.pi * 1250 * x) * np.exp(-x / 0.028)
+    return np.tanh((body + click * CLICK) * 1.5)
 def ka():
     x = t(0.12)
     n = rng.normal(0, 1, len(x))
@@ -314,7 +325,7 @@ def woodblock(freq):
 
 def save_taiko():
     """スキンのドン・カッ(Sound/Taiko/0.Taiko/)"""
-    save('Sound/Taiko/0.Taiko/don.ogg', loud(don(), DON_DB), peak=0.89)
+    save('Sound/Taiko/0.Taiko/don.ogg', don_hit(), peak=0.89)
     save('Sound/Taiko/0.Taiko/ka.ogg', loud(ka(), KA_DB), peak=0.89)
 
 def hitsounds():
