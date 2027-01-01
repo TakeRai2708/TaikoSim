@@ -752,6 +752,8 @@ namespace TakeTaikoSimulator.Overlays
             NoteRow("画面切り替えの演出を省略します。演奏中の表示は変わりません。");
             f.RandomStop = CheckboxRow("ランダム選曲をドンで止める", f.RandomStop);
             NoteRow("ドンで止めたときに表示されていた曲に決まります。OFF の場合、移行アニメーション省略が ON のときは、抽選の演出なしで決まります。");
+            f.InstantResume = CheckboxRow("一時停止からすぐ再開", f.InstantResume);
+            NoteRow("演奏の一時停止から戻るときの「3・2・1」を省略します。");
             f.Retry = CheckboxRow("即リトライ", f.Retry);
             NoteRow("1人演奏のリザルト画面から、同じ曲・難易度ですぐにやり直せます。");
             if (f.Retry) FastKeyRow(f, false);

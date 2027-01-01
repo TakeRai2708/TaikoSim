@@ -262,7 +262,7 @@ public partial class PlayScene
         SmoothShapes.Border(selected, 6, 5, new Color(255, 214, 60, 255));
         if (trainingFlowPlaying)
         {
-            (Rectangle bar, float x) = FlowPoint(line.PositionOf(nowMs - ViewAudioOffsetMs - ConfigManager.Game.EffectiveChartOffsetMs));
+            (Rectangle bar, float x) = FlowPoint(line.PositionOf(viewClock.At(nowMs) - ViewAudioOffsetMs - ConfigManager.Game.EffectiveChartOffsetMs));
             Raylib.DrawRectangleRec(new Rectangle(x - 3, bar.Y - 6, 6, bar.Height + 12), new Color(255, 214, 60, 255));
         }
         Screen.EndScissorMode();
