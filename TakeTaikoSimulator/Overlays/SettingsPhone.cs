@@ -195,6 +195,7 @@ public partial class SettingsOverlay
         FastOptions f = game.Fast;   // キーで使う物（即リトライ・長押しで終了）は、スマホでは出さない
         f.SkipTransitions = PhoneToggle("　移行アニメーション省略", f.SkipTransitions);
         f.RandomStop = PhoneToggle("　ランダム選曲をドンで止める", f.RandomStop);
+        f.InstantResume = PhoneToggle("　一時停止からすぐ再開", f.InstantResume, "　「3・2・1」を省略します");
         f.QuickBoot = PhoneToggle("　爆速起動", f.QuickBoot, "　起動後、前回のプレイヤーで選曲画面に進みます");
         f.InstantPreview = PhoneToggle("　即プレビュー", f.InstantPreview);
         f.SameCourse = PhoneToggle("　前回の難易度で即演奏", f.SameCourse);

@@ -74,7 +74,7 @@ public partial class PlayScene
     private void ResumePause()
     {
         pauseOpen = false;
-        pauseCountdown = PauseCountdownSeconds;
+        pauseCountdown = ConfigManager.Game.EnabledFast?.InstantResume == true ? 0f : PauseCountdownSeconds;   // ドパガキ仕様は、数えずにすぐ再開
         ClearTrainingInput();
     }
 

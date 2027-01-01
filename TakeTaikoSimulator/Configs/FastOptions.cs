@@ -8,6 +8,8 @@ public sealed class FastOptions
     public bool SkipTransitions { get; set; } = true;
     // 「ランダムにえらぶ」を、ドンで止める（そのとき見えていた曲に決まる。12/23）
     public bool RandomStop { get; set; } = true;
+    // 一時停止から戻るときの 3・2・1 を省く（1/2 たけらい「ドパガキ用演奏escから戻るとき秒数がある」）
+    public bool InstantResume { get; set; } = true;
     public bool Retry { get; set; } = true;
     public KeyboardKey RetryKey { get; set; } = KeyboardKey.F2;
     public bool QuickBoot { get; set; }

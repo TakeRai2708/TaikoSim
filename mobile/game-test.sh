@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # エミュレーターで、本体の Android 版を通しで動かす：起動 → 名前 → モード → 選曲 → 演奏 → 結果 → ログを出す
 set -uo pipefail
-python3 -m pip install -q --break-system-packages pillow
+python3 -m pip install -q --break-system-packages pillow numpy
 APP=io.github.takerai2708.taketaiko
 DIR=/sdcard/Android/data/$APP/files     # ゲームのデータ
 INBOX=/sdcard/Android/media/$APP       # PC から置く所
@@ -67,8 +67,20 @@ for n in 0 1 2 3 4 5 6; do tap 165 $((110 + 145 * n)); sleep 1; shot "1a-setting
 tap 165 110; sleep 1; tap 1645 160; sleep 1; tap 1645 160; sleep 1; tap 1650 970; sleep 1; shot 1a-drum
 # 「演奏」：ドパガキ仕様を ON にすると長くなるので、なぞってスクロールして、戻して OFF にする
 tap 165 545; sleep 1; tap 1700 740; sleep 2; shot 1b-settings
-drag() { adb shell input swipe $((L / 2 - 200)) $((S * $1 / 100)) $((L / 2 - 200)) $((S * $2 / 100)) 300; sleep 2; }
-drag 80 30; shot 1c-scrolled; drag 30 80; drag 30 80; tap 1700 740; sleep 1
+drag() { adb shell input swipe $((L / 2 - 200)) $((S * $1 / 100)) $((L / 2 - 200)) $((S * $2 / 100)) ${3:-300}; sleep 2; }
+# 2枚の絵の、設定の列がちがうか（スクロールしたか）
+moved() { python3 - "$1" "$2" <<'PY'
+import sys
+from PIL import Image, ImageChops, ImageStat
+a, b = (Image.open(f'shots/game-{n}.png').convert('L') for n in sys.argv[1:])
+w, h = a.size; box = (w // 3, h // 5, w // 2, h * 4 // 5)
+d = ImageStat.Stat(ImageChops.difference(a.crop(box), b.crop(box))).mean[0]; print('スクロールの前と後の差', d); raise SystemExit(d < 3)
+PY
+}
+drag 80 30; shot 1c-scrolled
+# 仮のスマホは 3〜8fps なので、0.3秒のなぞりを取りこぼすことがある（1/2）。そのときは、ゆっくりなぞって、もう一度だけ見る
+if ! moved 1b-settings 1c-scrolled; then echo '（1回目は動かなかった。ゆっくりなぞる）'; drag 80 30 1200; shot 1c-scrolled; moved 1b-settings 1c-scrolled || bad 'なぞってもスクロールしていない'; fi
+drag 30 80; drag 30 80; tap 1700 740; sleep 1
 # 「画面」：結果を全部スクショする（いちばん下の行）を ON にする
 tap 165 255; sleep 1; drag 80 20; tap 1700 985; sleep 1; shot 1d-shot
 notes | grep -q '設定.* FPS' || bad '設定が開いていない'
@@ -171,10 +183,8 @@ if [ -n "$MP4" ]; then
   command -v ffprobe >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg >/dev/null; }
   ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration,start_time,color_space,color_range -of compact "$MP4"
   ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$MP4" | grep -q 1920,1080 || bad '動画の大きさが違う'
-  ffmpeg -v error -i "$MP4" -af silencedetect=noise=-45dB:d=0.3 -f null - 2>&1 | head -3; ffmpeg -v info -i "$MP4" -af silencedetect=noise=-45dB:d=0.3 -vn -f null - 2>&1 | grep silence_end | head -3 | tee sound.txt
-  # 曲は、演奏画面が出て3秒後に始まる（PlayScene）。ずれは 15ms まで
-  python3 -c "
-import re; at = float(re.search(r'silence_end: ([0-9.]+)', open('sound.txt').read())[1]); print('曲の始まり', at, 'ずれ', round((at - 3) * 1000, 1), 'ms'); raise SystemExit(abs(at - 3) > 0.015)" || bad '動画の音がずれている'
+  # 曲は、演奏画面が出て3秒後に始まる（PlayScene）。ずれは 15ms まで。前は「最初に音が出た所」で見ていたが、曲より先に叩いた打音を曲とまちがえた
+  python3 tools/video-check/song_start.py "$MP4" song/01/a.wav 3 || bad '動画の音がずれている'
   ffmpeg -v error -ss 8 -i "$MP4" -frames:v 1 shots/game-9k-frame.png; ffmpeg -v error -sseof -4 -i "$MP4" -frames:v 1 shots/game-9l-result.png; cp "$MP4" shots/made.mp4
 else bad '動画が「写真」に入っていない'; fi
 adb shell "ls $DIR/../cache/Video 2>/dev/null"; back; sleep 2; [ "$(scene)" = ReplayListScene ] || bad '動画のポップアップから戻れない'
@@ -195,12 +205,6 @@ notes | grep -E '振動' || bad '振動の準備をしていない'
 adb shell dumpsys vibrator_manager 2>/dev/null | grep -i takerai | tail -3
 echo '--- ゲームのログ（TakeTaiko）'; notes | cut -c1-400 | tail -30
 echo '--- ゲームのログのファイル'; adb shell "ls -R $DIR/Logs | head; cat $DIR/Logs/*/System/TaikoSim.log" > shots/game-log.txt; grep -vE '重さ' shots/game-log.txt | cut -c1-250 | head -90
-python3 - <<'PY' || bad 'なぞってもスクロールしていない'
-from PIL import Image, ImageChops, ImageStat
-a, b = (Image.open(f'shots/game-{n}.png').convert('L') for n in ('1b-settings', '1c-scrolled'))
-w, h = a.size; box = (w // 3, h // 5, w // 2, h * 4 // 5)
-d = ImageStat.Stat(ImageChops.difference(a.crop(box), b.crop(box))).mean[0]; print('スクロールの前と後の差', d); raise SystemExit(d < 3)
-PY
 echo '--- 落ちた記録'; adb logcat -d > shots/game-logcat.txt; grep -E 'Abort message|DEBUG *: +#0[0-9]|JNI DETECTED' shots/game-logcat.txt | sort | uniq -c | head -20; grep -E 'FATAL|AndroidRuntime: [^>]|Fatal signal|DllNotFound|UnsatisfiedLink|ANR in|raylib *: (WARN|ERR)|WARNING:|止まった' shots/game-logcat.txt | grep -v 'monkey' | tail -30
 adb shell pidof "$APP" >/dev/null || bad '落ちた'
 grep -q 'エラー\]' shots/game-log.txt && bad 'ログにエラーがある'

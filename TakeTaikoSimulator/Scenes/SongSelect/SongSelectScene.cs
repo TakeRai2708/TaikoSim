@@ -71,7 +71,7 @@ namespace TakeTaikoSimulator.Scenes
 
         // ===== 一覧の項目 =====
 
-        private enum Special { None, Recent, Added, Favorites, Search, DanSongs }
+        private enum Special { None, Recent, Added, Favorites, Search, DanSongs, Challenge }
         private enum Kind { Genre, Back, Song, Random }
 
         private sealed class Item
@@ -85,6 +85,7 @@ namespace TakeTaikoSimulator.Scenes
             public SongEntry? Song;            // 曲
             public SongCategory? Category;     // カテゴリ(ジャンルの板・曲のときだけ。スキンの板の番号を決めるのに使う)
             public string CategoryTitle = "";  // 曲：入っているカテゴリの名前
+            public ChallengePick? Challenge;   // 曲：「おすすめ曲」の曲のとき、どの難易度か
             public DanCourse? Dan;             // 曲：「段位道場の課題曲」の中の曲のとき、どの段位の課題曲か
         }
 
@@ -200,7 +201,7 @@ namespace TakeTaikoSimulator.Scenes
         public override bool CanOpenSettings => !join.Naming && !join.Busy;
         public override (string Text, KeyboardKey Key)[] TouchKeys => CanTouchOption && diffCursor == 5 && HasCourse(CourseType.Oni) && HasCourse(CourseType.Edit)
             ? [(ura ? "おにへ" : "裏へ", KeyboardKey.Tab)] : [];
-        public override bool TouchDrumHidden => options.IsOpen;
+        public override bool TouchDrumHidden => options.IsOpen || randomSetup;
         // 難易度の札は、太鼓にかかっている下の方も押せる
         public override bool TouchHit(Vector2 at) => diffOpen && Enumerable.Range(0, 6).Any(i => Raylib.CheckCollisionPointRec(at, DiffBoxArea(i)));
         public override bool IsOnline => Sharing != null || RoomSong != null || Duel != null;
@@ -419,6 +420,7 @@ namespace TakeTaikoSimulator.Scenes
                 foreach (SongEntry song in category.Songs)
                     byKey[song.Key] = (song, category);
 
+            ChartPower.Start(categories, static () => SceneManager.Current is PlayScene or LocalPlayScene);
             BuildGenres();
             if (changed && !keepPlace) { inSongs = false; genrePos = 0; }
 
@@ -454,6 +456,7 @@ namespace TakeTaikoSimulator.Scenes
             genres.Add(new Item { Kind = Kind.Genre, Special = Special.Added, Title = "最近追加された曲", Color = new Color(60, 140, 150, 255), SongCount = Added().Count });
             // お気に入りの板：A-Style は専用の絵（Bar/10.png）。絵が無いスキン（シンプル）は赤に近いピンクの単色（11/26 たけらい。前は (200,110,150) のくすんだピンク）
             genres.Add(new Item { Kind = Kind.Genre, Special = Special.Favorites, Title = "お気に入り", Color = new Color(228, 62, 104, 255), SongCount = Favorites().Count });
+            genres.Add(ChallengeGenre());
             // 全部の曲からランダム（11/14 たけらい「ジャンルのところにもランダムに選ぶを追加したい」）
             genres.Add(new Item { Kind = Kind.Random, Title = "ランダムにえらぶ", Color = RandomColor });
 
@@ -484,6 +487,8 @@ namespace TakeTaikoSimulator.Scenes
                 own.Add(new Item { Kind = Kind.Song, Song = entry, Title = entry.Title, Color = category.Color, CategoryTitle = category.Title, Category = category });
             }
             if (openSpecial == Special.DanSongs) own.AddRange(DanSongItems(danCat));
+            if (openSpecial == Special.Challenge)
+                own.AddRange(Challenge().Select(c => new Item { Kind = Kind.Song, Song = c.Song, Title = c.Song.Title, Color = c.Category.Color, CategoryTitle = c.Category.Title, Category = c.Category, Challenge = c.Pick }));
             int count = own.Count;
             for (int index = 0; index < count / BackInterval + 1; index++)
             {
@@ -757,6 +762,7 @@ namespace TakeTaikoSimulator.Scenes
             else if (!scanning && !ReferenceEquals(SongList.Categories, builtFor)) Rebuild(keepPlace: false);
             wasScanning = scanning;
 
+            UpdateChallenge();
             list.Update(dt, CurrentPos);
             UpdateTnBackground(dt);
             // 12/29 たけらい「裏譜面あるときは絶対表から」：出している曲が変わったら、おにから始める
@@ -814,6 +820,7 @@ namespace TakeTaikoSimulator.Scenes
             if (optionsWasOpen || options.IsOpen) return;
             DiscardTypedChars();
 
+            if (UpdateRandomSetup(dt)) return;
             if (UpdateRoll(dt)) return;
             if (danPick) { UpdateDanPick(); return; }
             if (diffOpen)
@@ -1023,6 +1030,7 @@ namespace TakeTaikoSimulator.Scenes
                     if (item.SongCount == 0)
                     {
                         MenuSounds.Ka();
+                        if (item.Special == Special.Challenge) { ShowToast(ChallengeEmptyText); return; }
                         ShowToast(item.Special == Special.Favorites ? Platform.MobileHost.Active ? "お気に入りの曲がありません" : "お気に入りの曲がありません（曲を選んで F4 を押すと追加できます）" : "曲がありません");
                         return;
                     }
@@ -1050,19 +1058,7 @@ namespace TakeTaikoSimulator.Scenes
                     break;
 
                 case Kind.Random:
-                    if (!inSongs) { DecideRandomAll(); break; }
-                    List<Item> candidates = songs.Where(s => s.Kind == Kind.Song && !s.Song!.HasError && s.Song.Courses.Count > 0).ToList();
-                    if (candidates.Count == 0) return;
-                    MenuSounds.Don();
-                    StartRoll(candidates[random.Next(candidates.Count)], () => candidates[random.Next(candidates.Count)], pick =>
-                    {
-                        songPos = songPos - Mod(songPos, songs.Count) + songs.IndexOf(pick);
-                        lastSongKey = pick.Song!.Key;
-                        list.Reset(songPos);
-                        list.OpenNow(); // 選んだ曲の板を開いた状態で点滅させる
-                        randomFrom = RandomFrom.Songs;
-                        OpenDifficulty(pick);
-                    });
+                    OpenRandomSetup();   // 条件（難易度・★）を選んでから（1/2。SongSelectScene.RandomSetup.cs）
                     break;
 
                 case Kind.Song:
@@ -1074,7 +1070,7 @@ namespace TakeTaikoSimulator.Scenes
                     }
                     MenuSounds.Don();
                     randomFrom = RandomFrom.None;
-                    OpenDifficulty(item);
+                    OpenDifficulty(item, item.Challenge?.Course);
                     break;
             }
         }
@@ -1082,33 +1078,30 @@ namespace TakeTaikoSimulator.Scenes
         // 開いたジャンルの最初の曲の場所（ランダム → とじる → 曲… の並び。曲が無いときは「とじる」）
         private int FirstSongPos => songStart + (ownCount > 1 ? 2 : 0);
 
-        // ジャンルの一覧の「ランダムにえらぶ」：全部のカテゴリの曲から1曲えらんで、そのジャンルを開いて難易度へ
-        private void DecideRandomAll()
+        // 「ランダムにえらぶ」で曲が決まったとき：開いたジャンルの中から選んだ
+        private void CommitRandomInGenre(Item pick, CourseType? course)
         {
-            var candidates = new List<(int Cat, SongEntry Song)>();
-            for (int c = 0; c < SongList.Categories.Count; c++)
-                foreach (SongEntry s in SongList.Categories[c].Songs)
-                    if (!s.HasError && s.Courses.Count > 0) candidates.Add((c, s));
-            if (candidates.Count == 0) { MenuSounds.Ka(); ShowToast("曲がありません"); return; }
-            Item ItemOf((int Cat, SongEntry Song) from)
-            {
-                SongCategory category = SongList.Categories[from.Cat];
-                return new Item { Kind = Kind.Song, Song = from.Song, Title = from.Song.Title, Color = category.Color, CategoryTitle = category.Title, Category = category };
-            }
-            MenuSounds.Don();
-            StartRoll(ItemOf(candidates[random.Next(candidates.Count)]), () => ItemOf(candidates[random.Next(candidates.Count)]), chosen =>
-            {
-                (int cat, SongEntry song) = (SongList.Categories.IndexOf(chosen.Category!), chosen.Song!);
-                int gi = genres.FindIndex(g => g.Kind == Kind.Genre && g.Special == Special.None && g.Cat == cat);
-                if (gi >= 0) genrePos = gi;
-                OpenGenre(Special.None, cat);
-                SelectSong(song.Key);
-                lastSongKey = song.Key;
-                list.Reset(songPos);
-                list.OpenNow();
-                randomFrom = RandomFrom.Genres;
-                if (songs[Mod(songPos, songs.Count)] is { Kind: Kind.Song } pick) OpenDifficulty(pick);
-            });
+            songPos = songPos - Mod(songPos, songs.Count) + songs.IndexOf(pick);
+            lastSongKey = pick.Song!.Key;
+            list.Reset(songPos);
+            list.OpenNow(); // 選んだ曲の板を開いた状態で点滅させる
+            randomFrom = RandomFrom.Songs;
+            OpenDifficulty(pick, course ?? pick.Challenge?.Course);
+        }
+
+        // ジャンルの一覧の「ランダムにえらぶ」：全部のカテゴリの曲から1曲えらんで、そのジャンルを開いて難易度へ
+        private void CommitRandomFromAll(Item chosen, CourseType? course)
+        {
+            (int cat, SongEntry song) = (SongList.Categories.IndexOf(chosen.Category!), chosen.Song!);
+            int gi = genres.FindIndex(g => g.Kind == Kind.Genre && g.Special == Special.None && g.Cat == cat);
+            if (gi >= 0) genrePos = gi;
+            OpenGenre(Special.None, cat);
+            SelectSong(song.Key);
+            lastSongKey = song.Key;
+            list.Reset(songPos);
+            list.OpenNow();
+            randomFrom = RandomFrom.Genres;
+            if (songs[Mod(songPos, songs.Count)] is { Kind: Kind.Song } pick) OpenDifficulty(pick, course);
         }
 
         private void OpenGenre(Special special, int cat)
@@ -1157,6 +1150,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (join.Active) { join.Back(); return; }
             if (danPick) { danPick = false; MenuSounds.Cancel(); return; }
+            if (randomSetup) { if (randomEditing) { randomEditing = false; MenuSounds.Ka(); } else CloseRandomSetup(); return; }
             if (returnTime >= 0f) return;
             if (flipTime >= 0f) return; // ジャンルがめくれている途中は戻れない(途中で止めると一覧がおかしくなる)
             if (roll is { Committed: false } && !options.IsOpen) { roll = null; MenuSounds.RandomRollStop(); MenuSounds.Cancel(); return; }   // ランダムをやめて「ランダムにえらぶ」へ戻る
@@ -1226,7 +1220,8 @@ namespace TakeTaikoSimulator.Scenes
         private CourseType CourseAt(int index) => index == 5 && ura ? CourseType.Edit : PanelCourses[index - 2];
 
         private SongCategory? offerCategory;   // ルームで配る曲のカテゴリ
-        private void OpenDifficulty(Item item)
+        // want：カーソルを合わせる難易度（ランダムの条件でしぼったとき）
+        private void OpenDifficulty(Item item, CourseType? want = null)
         {
             SongEntry song = item.Song!;
             if (RoomSong == null) CountOpened(song);   // ルームで受け取った曲は、難易度を決めたとき（選び直すたびに数えないように）
@@ -1244,11 +1239,11 @@ namespace TakeTaikoSimulator.Scenes
             // 初回と該当譜面がない曲は通常選択。Shift を押しながら決定すればいつでも変更できる。
             //   ルームの曲では使わない（「難易度を変える」を押しても、すぐ同じ難易度に決まってしまうため）
             if (!training && RoomSong == null && courseChosenThisRun && ConfigManager.Game.EnabledFast?.SameCourse == true
-                && HasCourse(lastCourse) && !AppWindow.IsKeyDown(KeyboardKey.LeftShift) && !AppWindow.IsKeyDown(KeyboardKey.RightShift))
+                && HasCourse(want ?? lastCourse) && !AppWindow.IsKeyDown(KeyboardKey.LeftShift) && !AppWindow.IsKeyDown(KeyboardKey.RightShift))
             {
                 MenuVoice.StopLoop();
                 selectPrompt = false;
-                StartSelectedCourse(lastCourse, song);
+                StartSelectedCourse(want ?? lastCourse, song);
                 return;
             }
             diffColor = item.Color;
@@ -1284,6 +1279,11 @@ namespace TakeTaikoSimulator.Scenes
             diffCursor = 2 + Array.IndexOf(PanelCourses, start);
             // 11/22 TaikøNauts の録画：起動してからまだ遊んでいないと、カーソルは「戻る」から始まる(2曲続けて開いても戻る)
             if (!courseChosenThisRun && RoomSong == null) diffCursor = 0;
+            if (want is CourseType wanted && HasCourse(wanted))
+            {
+                ura = wanted == CourseType.Edit;   // 条件で「裏」を選んだときだけは、裏から
+                diffCursor = ura ? 5 : 2 + Array.IndexOf(PanelCourses, wanted);
+            }
         }
 
         // 「ランダムにえらぶ」で難易度へ進んだときは、戻ったら、押した「ランダムにえらぶ」にカーソルを戻す
@@ -1330,7 +1330,7 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // スマホの横のボタン用：今どれが使えるか（mobile/Game/TouchDrum.cs）
-        internal bool CanTouchSearch => !diffOpen && !searchFocused && !options.IsOpen && !join.Active && !danPick && roll == null && !SongList.IsScanning;
+        internal bool CanTouchSearch => !diffOpen && !searchFocused && !options.IsOpen && !join.Active && !danPick && roll == null && !randomSetup && !SongList.IsScanning;
         internal bool CanTouchOption => options.IsOpen ? !options.IsTyping : diffOpen;
         // 選んでいる曲がお気に入りか（曲を選んでいないときは null）
         internal bool? TouchFavorite => CanTouchSearch && inSongs && CurrentItem is { Kind: Kind.Song } now ? SongHistory.IsFavorite(now.Song!.Key) : null;
@@ -1626,7 +1626,7 @@ namespace TakeTaikoSimulator.Scenes
 
         private static IEnumerable<string> ListTexts(List<SongCategory> categories)
         {
-                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶ全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストNEWDCBASかんたんふつうむずかしいおに";
+                yield return "演奏ゲーム難易度ジャンルを最近遊んだ曲最近追加された曲お気に入りとじるランダムにえらぶおすすめ曲今の実力よりちょっとだけ難しい曲！まだ遊んでいない曲から毎日10曲フルコン確率約%おに（裏）フルコンボ達成全曲もどるオプション易普難鬼裏表なし★♥◀0123456789えらぶ決定1P検索読み込み中件一覧更新設定開閉入外当自己ベストNEWDCBASかんたんふつうむずかしいおに";
                 foreach (SongCategory category in categories)
                 {
                     yield return category.Title;
@@ -1779,7 +1779,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             Gui.BeginFrame();
             active = !Game.IsSettingsOpen;
-            if (!active || options.IsOpen || searchFocused || join.Active) Gui.SetClip(NoClickArea);
+            if (!active || options.IsOpen || searchFocused || join.Active || randomSetup) Gui.SetClip(NoClickArea);
             else Gui.ResetClip();
 
             Raylib.DrawRectangleGradientV(0, 0, Screen.Width, Screen.Height,
@@ -1828,6 +1828,7 @@ namespace TakeTaikoSimulator.Scenes
                 if (Sharing != null) DuelBanner.Draw(RoomSong != null ? "オンライン　難易度を選んでください" : "曲を選んで決定　Esc 戻る");
                 else if (Duel != null) DuelBanner.Draw("オンライン 1対1対戦　通常速度・手動演奏");
             }
+            DrawRandomSetup();
             if (toastTimer > 0f) DrawToast();
             if (searchFocused) DrawSearchBox();
             join.Draw(active);
@@ -1943,6 +1944,7 @@ namespace TakeTaikoSimulator.Scenes
                 DrawBar(selectedItem, sel, list.Expand, alpha, list.FrameShown);
                 rainbowRolling = false;
                 if (selectedItem.Kind == Kind.Genre) DrawGenrePop(selectedItem, sel, alpha);
+                else if (selectedItem.Challenge is ChallengePick reason && roll == null) DrawChallengeReason(selectedItem, reason, sel, alpha);
                 // 段位道場の課題曲：選んでいる曲の上に大きい札（TaikøNauts のスクショ：札の絵 300×120 を画面のまんなか、開いた板の上から -88）
                 if (selectedItem.Dan is DanCourse top && list.FrameShown && roll is not { Settled: false })
                 {
@@ -2020,6 +2022,21 @@ namespace TakeTaikoSimulator.Scenes
         private static readonly Color BalloonTextColor = new Color(40, 40, 40, 255);
         private const float BalloonTextSize = 36f, BalloonOutline = 5f;
 
+        // 開いた板の上の、白い吹き出し。置いた場所を返す
+        private static Rectangle DrawBalloon(Rectangle open, float a)
+        {
+            Rectangle balloon = new Rectangle(open.X + BalloonX, open.Y + BalloonY, BalloonWidth, BalloonHeight);
+            if (!MenuSkin.Whole(Tn + "Maker_Balloon.png", balloon, MenuSkin.White(a)))
+            {
+                // 画像が無いとき(テスト用)：白い角丸の箱
+                Rectangle body = new Rectangle(balloon.X + 45, balloon.Y + 24, BalloonWidth - 90, 70);
+                SmoothShapes.Rounded(body, 1f, 16, Fade(InkColor, a));
+                Rectangle fill = new Rectangle(body.X + 6, body.Y + 6, body.Width - 12, body.Height - 12);
+                SmoothShapes.Rounded(fill, 1f, 16, Fade(new Color(244, 244, 244, 255), a));
+            }
+            return balloon;
+        }
+
         //   force：めくれている途中(枠が消えていても、消えていくまで描く)
         private void DrawGenrePop(Item item, Rectangle open, float alpha, bool force = false)
         {
@@ -2032,15 +2049,7 @@ namespace TakeTaikoSimulator.Scenes
 
             float a = alpha * Math.Clamp((list.OpenSeconds - BarList.ExpandSeconds) / BalloonFade, 0f, 1f);
             if (a <= 0f) return;
-            Rectangle balloon = new Rectangle(open.X + BalloonX, open.Y + BalloonY, BalloonWidth, BalloonHeight);
-            if (!MenuSkin.Whole(Tn + "Maker_Balloon.png", balloon, MenuSkin.White(a)))
-            {
-                // 画像が無いとき(テスト用)：白い角丸の箱
-                Rectangle body = new Rectangle(balloon.X + 45, balloon.Y + 24, BalloonWidth - 90, 70);
-                SmoothShapes.Rounded(body, 1f, 16, Fade(InkColor, a));
-                Rectangle fill = new Rectangle(body.X + 6, body.Y + 6, body.Width - 12, body.Height - 12);
-                SmoothShapes.Rounded(fill, 1f, 16, Fade(new Color(244, 244, 244, 255), a));
-            }
+            Rectangle balloon = DrawBalloon(open, a);
             if (item.Special == Special.DanSongs && danPick)
             {
                 // 「◀ 段位道場の名前 ▶」（黄色い矢印は、カッで変えられる合図）
@@ -2065,7 +2074,7 @@ namespace TakeTaikoSimulator.Scenes
                 return;
             }
             // 曲の数：TaikøNauts は黒い太い縁に白い字（11/28 たけらい「吹き出しの文字の色違くない？」。前は縁なしの濃い灰色）
-            string count = item.SongCount > 0 ? $"全 {item.SongCount} 曲" : "曲がありません";
+            string count = item.SongCount > 0 ? $"全 {item.SongCount} 曲" : item.Special == Special.Challenge ? ChallengeEmptyText : "曲がありません";
             using (UseOutlineRatio(BalloonOutline / BalloonTextSize))
                 CenteredInk(count, new Vector2(balloon.X + BalloonWidth / 2f, balloon.Y + BalloonCenterY), BalloonWidth - 120, BalloonTextSize, Fade(Color.White, a), Fade(Color.Black, a));
         }
@@ -2093,6 +2102,12 @@ namespace TakeTaikoSimulator.Scenes
                     using (UseOutlineRatio(GenreTitleOutline / GenreTitleSize))
                         Outlined(item.Title, titleArea, GenreTitleSize, Fade(GenreTitleFill, alpha), Fade(ink, alpha));
                     // 段位道場の課題曲の説明（TaikøNauts のスクショ：開いた板の上から +180・+230 が行のまんなか）
+                    if (item.Special == Special.Challenge && open > 0.9f)
+                    {
+                        float ca = alpha * Math.Clamp((open - 0.9f) / 0.1f, 0f, 1f);
+                        OutlinedDetail("今の実力より ちょっとだけ難しい曲！", new Rectangle(area.X, area.Y + 180 - 25, area.Width, 50), 30, Fade(Color.White, ca), Fade(ink, ca), 4f);
+                        OutlinedDetail("まだ遊んでいない曲から 毎日10曲", new Rectangle(area.X, area.Y + 230 - 25, area.Width, 50), 30, Fade(Color.White, ca), Fade(ink, ca), 4f);
+                    }
                     if (item.Special == Special.DanSongs && open > 0.9f)
                     {
                         float da = alpha * Math.Clamp((open - 0.9f) / 0.1f, 0f, 1f);

@@ -251,6 +251,7 @@ namespace TakeTaikoSimulator.Scenes
         private static double AudioOffsetMs => ConfigManager.Game.EffectiveAudioOffsetMs;
 
         // 見た目(音符・小節線・ゴーゴー)に使う「音オフセット」。判定と同じ
+        private readonly ViewClock viewClock = new();   // 音符を描くための時計（後ろに戻らない）
         private static double ViewAudioOffsetMs => ConfigManager.Game.EffectiveAudioOffsetMs;
         private bool showDiagnostics; // F8：入力診断を出すか(記録は「デバッグ記録」が ON のときも行う)
         private const int InputLogCount = 8;
@@ -887,10 +888,12 @@ namespace TakeTaikoSimulator.Scenes
 
             // 元の時計と補正はそのまま。診断中だけ補正量とフレーム時間を調べる。
             //   段位でも時間は止めない（OpenTaiko と同じ。曲と曲のあいだは OnDanSwap で次の曲の時計に付けかえる）
+            double beforeFrame = nowMs;
             nowMs += dt * 1000.0 * PlaybackRate;
             double beforeSync = nowMs;
             if (localClock != null) nowMs = localClock();
             else UpdateSongSync();
+            viewClock.Step(beforeFrame, dt * 1000.0 * PlaybackRate, nowMs);
             UpdateDiagnosticsRecording(); // デバッグ記録を途中で ON・OFF しても、すぐ合わせる
             if (DebugLog.Active)
                 DebugLog.SetAudio(song is { IsPlaying: true } ? song.PositionMs - nowMs : null,
@@ -1038,9 +1041,18 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // 演奏を終えてリザルト画面へ（段位道場のときは次の課題曲、または段位リザルトへ）
+        // 叩いたズレの平均を、いつものログにも残す（12/31 たけらい「android……やりずらいかも」。スマホでは F3 の表示が見られないので）
+        private void LogTiming()
+        {
+            if (autoPlay || IsReplay || deltaCount == 0) return;
+            Console.WriteLine($"[判定] {chart?.Title}：叩いたズレの平均 {deltaSumMs / deltaCount:+0.0;-0.0;0.0}ms（{deltaCount}回。プラスなら遅い）　良{goodCount} 可{okCount} 不可{badCount}　"
+                + $"音オフセット {ConfigManager.Game.AudioOffsetMs:+0;-0;0}（合計 {AudioOffsetMs:0}）　音の遅れ {AudioManager.MeasuredLatencyMs:0.0}ms");
+        }
+
         private void FinishPlay()
         {
             if (localPlay) { FinishLocal(); return; }
+            LogTiming();
             StopSong();
             if (dan != null)
             {
@@ -2028,9 +2040,9 @@ namespace TakeTaikoSimulator.Scenes
             }
 
             // 音オフセット(判定ごとずらす)と譜面オフセット(見た目だけずらす)。どちらもマイナスで早く来る
-            // 判定と見た目は同じ時計（11/8 から。効果音の遅れの補正は入れない）
+            // 見た目は、判定と同じ時計を、後ろに戻らないようにならしたもの（1/2。ViewClock.cs）。効果音の遅れの補正は入れない（11/8 から）
             double gameMs = nowMs - AudioOffsetMs;
-            double viewMs = nowMs - ViewAudioOffsetMs - ConfigManager.Game.EffectiveChartOffsetMs;
+            double viewMs = viewClock.At(nowMs) - ViewAudioOffsetMs - ConfigManager.Game.EffectiveChartOffsetMs;
 
             // デバッグ記録：どこに何 ms かかったかを測る(PerfSection.Play〜)
             long t = DebugLog.Begin();

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['claude/android-**', 'claude/mobile-**']
-    paths: ['mobile/**', 'tools/phone/**', 'tools/takeaudio/**', 'TakeTaikoSimulator/**', '.github/workflows/android.yml']
+    paths: ['mobile/**', 'tools/phone/**', 'tools/takeaudio/**', 'tools/video-check/song_start.py', 'TakeTaikoSimulator/**', '.github/workflows/android.yml']
 permissions:
   contents: read
 concurrency:

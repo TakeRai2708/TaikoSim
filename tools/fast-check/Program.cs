@@ -15,6 +15,33 @@ static void Check(bool ok, string name)
     Console.WriteLine("PASS " + name);
 }
 
+// 音符を描く時計は、後ろに戻らない（1/2。12/31 のログの、曲の鳴り始め：34ms 先 → 1コマごとに 10% 直す）
+foreach (double frame in new[] { 0.56, 1.0, 4.17, 8.33, 16.67 })
+{
+    var clock = new ViewClock();
+    double now = -100, view = double.NaN, worst = double.MaxValue, real = double.MaxValue, song = double.NaN;
+    for (int i = 0; i * frame < 1500; i++)
+    {
+        double before = now, t = -100 + (i + 1) * frame;
+        now += frame;
+        if (t > 0) { song = t - 34; now += Math.Abs(song - now) > 50 ? song - now : (song - now) * 0.1; }
+        clock.Step(before, frame, now);
+        double at = clock.At(now);
+        if (i > 0) { worst = Math.Min(worst, at - view); real = Math.Min(real, now - before); }
+        view = at;
+    }
+    Check(worst >= frame * 0.49 && Math.Abs(view - song) < 0.5, $"音符の時計：{1000 / frame:0}fps で戻らず、曲に追いつく（いちばん遅いコマ {worst:+0.00;-0.00}ms。前は {real:+0.00;-0.00}ms）");
+}
+{
+    var clock = new ViewClock();
+    clock.Step(0, 8, 8); clock.Step(8, 8, 16);
+    Check(clock.At(16) == 16 && clock.At(5000) == 5000, "音符の時計：場所が変わったら、すぐそこを出す");
+    clock.Step(5000, 8, 5008);
+    Check(clock.At(5008) == 5008, "音符の時計：場所が変わった次のコマも合っている");
+    clock.Step(5008, 8, 5016 - 120);   // 音が 120ms 止まった
+    Check(clock.At(4896) is > 5008 and < 5016, "音符の時計：大きく引き戻されても、前に進む");
+}
+
 // 初回のデータのコピー（12/24）
 {
     var paths = typeof(DataPaths);
@@ -98,7 +125,7 @@ ConfigManager.Game.DopagakiMode = true;
 Check(ConfigManager.Copy(ConfigManager.Game).DopagakiMode, "設定の JSON 往復");
 var game = ConfigManager.Game;
 var f = game.Fast;
-Check(f.Retry && f.InstantPreview && f.HoldQuit && f.SkipTransitions &&
+Check(f.Retry && f.InstantPreview && f.HoldQuit && f.SkipTransitions && f.InstantResume &&
       !f.SameCourse && !f.AutoReturn && !f.MuteGuidance && !f.QuickBoot, "詳細設定の初期値");
 var keys = new KeyConfig();
 Check(f.Conflict(keys, KeyboardKey.F2, false) == null && f.Conflict(keys, KeyboardKey.Escape, true) == null,
