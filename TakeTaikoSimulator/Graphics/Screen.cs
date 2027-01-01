@@ -404,7 +404,8 @@ namespace TakeTaikoSimulator.Graphics
                     if (!save(full)) return "スクリーンショットを「写真」に保存できませんでした";
                     return "結果の画面を「写真」に保存しました";
                 }
-                return $"スクリーンショットを保存しました：{fileName}";
+                Console.WriteLine($"[スクショ] {fileName}");
+                return "スクリーンショットを保存しました";
             }
             // 書けない場所・いっぱいのディスクでも、ゲームは続ける
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"スクリーンショットを保存できませんでした：{ex.Message}"; }

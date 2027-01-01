@@ -32,7 +32,9 @@ namespace TakeTaikoSimulator
 
         // 右上に少しだけ出すお知らせ(スクショ保存したよ、とか)
         private string toastText = "";
-        private float toastTimer = 0f;
+        private float toastTimer = 0f, toastAge;   // 消えるまでの残り・出てからの秒
+
+        private void ShowToast(string text, float seconds) => (toastText, toastTimer, toastAge) = (text, seconds, 0f);
 
         // true にするとアプリが終了する(設定パネルの⏻ボタンで使う)
         public static bool ShouldExit { get; set; } = false;
@@ -130,18 +132,15 @@ namespace TakeTaikoSimulator
                 KeyDeliveryCheck.Update();
                 if (KeyDeliveryCheck.TakeMessage() is string keyMessage)
                 {
-                    toastText = keyMessage;
-                    toastTimer = 8f;
+                    ShowToast(keyMessage, 8f);
                 }
                 if (SafeFile.TakeMessage() is string fileMessage)   // 設定・記録を控えから戻した・保存できない
                 {
-                    toastText = fileMessage;
-                    toastTimer = 8f;
+                    ShowToast(fileMessage, 8f);
                 }
                 if (AudioManager.TakeMessage() is string audioMessage)   // 音の出力先が変わった・見つからない
                 {
-                    toastText = audioMessage;
-                    toastTimer = 6f;
+                    ShowToast(audioMessage, 6f);
                 }
                 Screen.ApplyIfRequested(); // 設定でウィンドウの大きさなどが変わっていたら反映
                 SceneManager.Update(dt);   // 画面の切り替えの、暗くする・明るくする
@@ -292,7 +291,7 @@ namespace TakeTaikoSimulator
             }
 
             // お知らせの残り時間を減らす
-            if (toastTimer > 0f) toastTimer -= dt;
+            if (toastTimer > 0f) { toastTimer -= dt; toastAge += dt; }
 
             // どんちゃんの声のくり返し（設定パネル中・画面の切り替え中も進める）
             MenuVoice.Update(dt);
@@ -393,8 +392,7 @@ namespace TakeTaikoSimulator
             DebugLog.End(PerfSection.Screenshot, t);
             if (screenshotResult != null)
             {
-                toastText = screenshotResult;
-                toastTimer = 3f; // 3秒表示
+                ShowToast(screenshotResult, 3f);
                 DebugLog.Event("スクショ", screenshotResult);
             }
 
@@ -507,20 +505,15 @@ namespace TakeTaikoSimulator
             if (IsPlaying || settings.IsFullScreen || SceneManager.Current?.VideoBadgeHidden == true) return;
             System.Numerics.Vector2? own = SceneManager.Current?.VideoBadgePlace;
             // 右上のお知らせが出ている間は、その下に
-            System.Numerics.Vector2 place = own ?? VideoBadge.DefaultPlace + new System.Numerics.Vector2(0, toastTimer > 0f ? 52 : 0);
+            System.Numerics.Vector2 place = own ?? VideoBadge.DefaultPlace + new System.Numerics.Vector2(0, toastTimer > 0f ? 76 : 0);
             if (VideoBadge.Draw(place) is { } box && own != null && !IsSettingsOpen && !SceneManager.IsBlocking && Gui.Clicked(box)) SceneManager.Current!.VideoBadgePressed();
         }
 
+        // 1/2 たけらい「スクリーンショットのトースト旧のままｗ」：黒い帯に白い字だったのを、ほかのお知らせと同じ見た目に
         private void DrawToast()
         {
-            const float size = 20f;
-            System.Numerics.Vector2 measured = FontManager.Measure(toastText, size);
-
-            float x = AppWindow.GetScreenWidth() - measured.X - 24;
-            float y = 12;
-
-            Raylib.DrawRectangleRec(new Rectangle(x - 12, y - 6, measured.X + 24, measured.Y + 12), new Color(0, 0, 0, 200));
-            FontManager.Draw(toastText, x, y, size, Color.White);
+            float scale = Math.Min(AppWindow.GetScreenWidth() / (float)Screen.Width, AppWindow.GetScreenHeight() / (float)Screen.Height);
+            Gui.SmallNotice(toastText, toastAge, toastTimer, AppWindow.GetScreenWidth() - 24f * scale, 16f * scale, scale);
         }
     }
 }

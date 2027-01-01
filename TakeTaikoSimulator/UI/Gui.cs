@@ -73,10 +73,8 @@ namespace TakeTaikoSimulator.UI
         public static void Notice(string text, float remaining = NoticeSeconds, float y = 120f)
         {
             UiPalette p = UiTheme.P;
-            const float size = 40f, height = 96f, pad = 50f, radius = 26f;
-            float age = NoticeSeconds - remaining;
-            float inT = Math.Clamp(age / NoticeInSeconds, 0f, 1f);
-            float alpha = Math.Min(inT, Math.Clamp(remaining / NoticeOutSeconds, 0f, 1f));
+            const float size = 40f, height = 96f, pad = 50f;
+            float alpha = NoticeAlpha(NoticeSeconds - remaining, remaining);
             if (alpha <= 0f) return;
             // 動かさずに、その場でフェードイン・フェードアウトだけ（11/27 たけらい「お気に入りとかのトーストはフェイドインフェイドアウトにしたい」）
             //   前は上 24px から少し行きすぎて降りてきていた（easeOutBack）
@@ -84,11 +82,7 @@ namespace TakeTaikoSimulator.UI
             float textWidth = p.ToastBoldFont ? FontManager.MeasureSkinMain(text, size).X : FontManager.Measure(text, size).X;
             float width = textWidth + pad * 2f + 20f;
             Rectangle box = new Rectangle(MathF.Round((1920f - width) / 2f), MathF.Round(y), MathF.Round(width), height);
-            SmoothShapes.Rectangle(new Rectangle(box.X, box.Y + 10f, box.Width, box.Height), radius, new Color(0, 0, 0, (int)(110 * alpha)));   // 影
-            Glow(box, radius, new Color(226, 58, 94, 255), 0.9f * alpha);                                                                    // ピンクのグロー
-            UiTheme.FillGradient(box, radius, p.ToastFrom, p.ToastTo, alpha);
-            SmoothShapes.Border(box, radius, p.ToastBoldFont ? 4f : 2f, WithAlpha(p.ToastBorder, alpha));
-            SmoothShapes.Rectangle(new Rectangle(box.X + 28f, box.Y + 26f, 8f, height - 52f), 4f, WithAlpha(p.ToastBar, alpha));          // 左の棒
+            NoticePlate(box, 1f, alpha, 0.9f);
             float textX = box.X + 58f;
             if (p.ToastBoldFont)
             {
@@ -102,6 +96,38 @@ namespace TakeTaikoSimulator.UI
                 FontManager.Draw(text, textX, box.Y + (height - ink.Height) / 2f - ink.Y, size, WithAlpha(p.ToastText, alpha));
             }
         }
+
+        private static float NoticeAlpha(float age, float remaining) =>
+            Math.Min(Math.Clamp(age / NoticeInSeconds, 0f, 1f), Math.Clamp(remaining / NoticeOutSeconds, 0f, 1f));
+
+        // お知らせの板：影・グラデーション・ふち・左の棒。k は、いつもの大きさ（高さ 96）の何倍か
+        private static void NoticePlate(Rectangle box, float k, float alpha, float glow = 0f)
+        {
+            UiPalette p = UiTheme.P;
+            float radius = 26f * k;
+            SmoothShapes.Rectangle(new Rectangle(box.X, box.Y + 10f * k, box.Width, box.Height), radius, new Color(0, 0, 0, (int)(110 * alpha)));
+            Glow(box, radius, new Color(226, 58, 94, 255), glow * alpha);   // ピンクのグロー
+            UiTheme.FillGradient(box, radius, p.ToastFrom, p.ToastTo, alpha);
+            SmoothShapes.Border(box, radius, Math.Max(1f, (p.ToastBoldFont ? 4f : 2f) * k), WithAlpha(p.ToastBorder, alpha));
+            SmoothShapes.Rectangle(new Rectangle(box.X + 28f * k, box.Y + 26f * k, 8f * k, box.Height - 52f * k), 4f * k, WithAlpha(p.ToastBar, alpha));
+        }
+
+        /// <summary>小さいお知らせ（スクショ・音の出力先など）。演奏中にも出るので、画面の右上に控えめに出す</summary>
+        /// <param name="right">板の右はし</param><param name="top">板の上のはし</param>
+        /// <param name="scale">ウィンドウに直接描くときの、1920×1080 に対する倍率</param>
+        public static void SmallNotice(string text, float age, float remaining, float right, float top, float scale)
+        {
+            float alpha = NoticeAlpha(age, remaining);
+            if (alpha <= 0f) return;
+            float k = scale * SmallNoticeHeight / 96f, size = MathF.Round(26f * scale), side = 58f * k + 28f * k;
+            float width = FontManager.Measure(text, size).X, room = 1872f * scale - side;
+            if (width > room) { size *= room / width; width = room; }   // 長い文は、画面に入る大きさまで字を小さくする
+            Rectangle box = new(MathF.Round(right - width - side), MathF.Round(top), MathF.Round(width + side), MathF.Round(SmallNoticeHeight * scale));
+            NoticePlate(box, k, alpha);
+            Rectangle ink = FontManager.MeasureInk(text, size);
+            FontManager.Draw(text, MathF.Round(box.X + 58f * k), MathF.Round(box.Y + (box.Height - ink.Height) / 2f - ink.Y), size, WithAlpha(UiTheme.P.ToastText, alpha));
+        }
+        public const float SmallNoticeHeight = 60f;
 
         // 丸のまわりの光(スライダーのつまみ)
         public static void GlowCircle(Vector2 center, float radius, Color color, float amount, float spread = GlowSpread * 0.8f)
