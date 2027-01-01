@@ -6,12 +6,12 @@ namespace TakeTaikoSimulator.Charts;
 
 // 譜面の難しさ（★より細かい数）。「おすすめ曲」で、今の実力より少しだけ難しい曲を探すのに使う
 //   1/2 たけらいの記録 53譜面で比べた：フルコンできた譜面とできていない譜面を見分ける力は、★だけ 0.76・平均の速さ 0.75・この計算 0.79
-//   ・1秒くらいの間の「音符の細かさ」（1秒に何個か）を音符ごとに出して、いちばん細かい1割の平均
+//   ・1秒くらいの間の「音符の細かさ」（1秒に何個か）を音符ごとに出して、いちばん細かい1割の平均。それと、曲全体の平均の速さを、半分ずつ混ぜる
 //   ・音符が多い曲ほど、つなげるのが難しいので、数の 0.15乗を掛ける（600個で 1倍）
 //   ・連打・風船は数えない。分岐のある譜面は、達人で見る
 public static class ChartPower
 {
-    private const int Version = 1;
+    private const int Version = 2;
     private const int Courses = (int)CourseType.Edit + 1;
     private static string CacheFile => Configs.DataPaths.Data("Cache", "ChartPower.txt");
 
@@ -45,7 +45,8 @@ public static class ChartPower
         }
         Array.Sort(fine);
         int top = Math.Max(1, fine.Length / 10);
-        return (float)(fine.AsSpan(fine.Length - top).ToArray().Average() * Math.Pow(times.Count / 600.0, 0.15));
+        double hardest = fine.AsSpan(fine.Length - top).ToArray().Average(), whole = times.Count / (times[^1] - times[0]);
+        return (float)((hardest + whole) / 2 * Math.Pow(times.Count / 600.0, 0.15));
     }
 
     /// <summary>裏で調べ始める。前に調べた曲は、.tja が変わっていなければ読み直さない。演奏中は休む</summary>

@@ -1,7 +1,7 @@
 namespace TakeTaikoSimulator.Charts;
 
-/// <summary>「おすすめ曲」の1曲。Above は、今フルコンできる難しさより何％上か</summary>
-public readonly record struct ChallengePick(string Key, CourseType Course, int Above);
+/// <summary>「おすすめ曲」の1曲。Above は、今フルコンできる難しさより何％上か。Odds は、フルコンボできる確率（％、5% きざみ）</summary>
+public readonly record struct ChallengePick(string Key, CourseType Course, int Above, int Odds = 0);
 
 // 「おすすめ曲」：まだ遊んでいない曲から、今の実力より少しだけ難しい譜面を 10曲
 //   1/2 たけらい「今遊んでる曲よりちょっと難しいやつ。頑張ればフルコンボできるやつ」「新しい曲でちょっとむずいほうがいいかも」
@@ -32,6 +32,30 @@ public static class ChallengeList
         // よく遊ぶ難易度：実力の元になった譜面の中で、いちばん上（裏は「おに」の仲間）
         CourseType main = (full.Count > 0 ? full : clear.Take(3)).Max(r => r.Course);
         return new Skill(power, main > CourseType.Oni ? CourseType.Oni : main);
+    }
+
+    /// <summary>フルコンボできる確率（0〜1）を、難しさから出す式を作る。今の記録に、なめらかな坂（ロジスティック曲線）を当てはめる</summary>
+    //   1/2 たけらい「やっぱりフルコン確率●●％でもいいかも？」。記録が少ないと 0% や 100% に寄りすぎるので、
+    //   「実力より 30% やさしい譜面は 2つともフルコン・ちょうど実力の譜面は半々・20% 難しい譜面は 2つともできなかった」という仮の記録を足しておく
+    //   （フルコンした記録しか無い人に、少し難しい曲で「約95%」と出てしまったので、上の方を厳しくした）
+    public static Func<float, double> Odds(Skill skill, IEnumerable<Record> records)
+    {
+        List<(double X, bool Full)> data = records.Where(r => r.Power > 0 && skill.Plays(r.Course))
+            .Select(r => (r.Power / skill.Power - 1.0, r.Clear >= SongClearType.FullCombo)).ToList();
+        data.AddRange([(-0.3, true), (-0.3, true), (0, true), (0, false), (0.2, false), (0.2, false)]);
+        double bestMiddle = 0, bestWidth = 0.1, best = double.NegativeInfinity;
+        for (double middle = -0.5; middle <= 0.5; middle += 0.02)
+            for (double width = 0.08; width <= 0.3; width += 0.02)
+            {
+                double fit = 0;
+                foreach (var (x, full) in data)
+                {
+                    double p = 1 / (1 + Math.Exp((x - middle) / width));
+                    fit += Math.Log(Math.Max(1e-9, full ? p : 1 - p));
+                }
+                if (fit > best) (best, bestMiddle, bestWidth) = (fit, middle, width);
+            }
+        return power => 1 / (1 + Math.Exp((power / skill.Power - 1 - bestMiddle) / bestWidth));
     }
 
     public sealed record Song(string Key, string Title, string Genre, IReadOnlyList<(CourseType Course, float Power)> Courses);
@@ -102,4 +126,5 @@ internal sealed class ChallengeEntry
     public string Key { get; set; } = "";
     public int Course { get; set; }
     public int Above { get; set; }
+    public int Odds { get; set; }
 }

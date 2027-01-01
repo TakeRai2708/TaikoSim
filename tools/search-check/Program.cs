@@ -48,4 +48,7 @@ Check(ChallengeList.Build(skill,pool,g=>0,2).Count(p=>today.Any(t=>t.Key==p.Key)
 int anime=0;for(int d=0;d<200;d++)anime+=ChallengeList.Build(skill,pool,g=>g=="アニメ"?1:0,d).Count(p=>int.Parse(p.Key[..^4])%2==0);Check(anime is >1200 and <1800,$"挑戦：好きなジャンルが多め（{anime/20.0:0}%）");
 Check(ChallengeList.Build(skill,pool.Take(3).Select(s=>s with{Courses=[(CourseType.Oni,7.8f)]}),g=>0,1).Count==3,"挑戦：ちょうどいい曲が無ければ、近い曲");
 Check(ChallengeList.Build(skill,Enumerable.Range(0,5).Select(i=>new ChallengeList.Song($"{i}",$"同じ曲","",[(CourseType.Oni,8.3f)])),g=>0,1).Count==1,"挑戦：同じ曲は1回だけ");
+{var some=Enumerable.Range(0,30).Select(i=>Rec(5f+i*.2f,i<15?SongClearType.FullCombo:SongClearType.Cleared)).ToList();var know=ChallengeList.Measure(some)!.Value;var odds=ChallengeList.Odds(know,some);
+Check(odds(5f)>.9&&odds(11f)<.1&&odds(7.8f) is >.3 and <.7&&odds(7f)>odds(8f)&&odds(8f)>odds(9f),"確率：やさしいほど高く、境目で半分くらい");
+var few=ChallengeList.Odds(new(8f,CourseType.Oni),[Rec(8),Rec(8),Rec(8)]);Check(few(8f*1.15f) is >.1 and <.45&&few(8f*1.04f) is >.3 and <.75&&few(16f)<.1,"確率：記録が少なくても、0% や 100% に寄りすぎない");}
 Console.WriteLine($"PASS: {passed} search filter checks");

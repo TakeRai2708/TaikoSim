@@ -30,9 +30,9 @@ public partial class SongSelectScene
     private List<ChallengePick> PickChallenge(string today)
     {
         var records = SongHistory.AllRecords().ToList();
-        ChallengeList.Skill? skill = ChallengeList.Measure(records.Where(r => byKey.ContainsKey(r.Key))
-            .Select(r => new ChallengeList.Record(r.Course, r.Clear, ChartPower.Get(byKey[r.Key].Entry, r.Course))));
-        if (skill is not { } now) return new();
+        List<ChallengeList.Record> powers = records.Where(r => byKey.ContainsKey(r.Key))
+            .Select(r => new ChallengeList.Record(r.Course, r.Clear, ChartPower.Get(byKey[r.Key].Entry, r.Course))).ToList();
+        if (ChallengeList.Measure(powers) is not { } now) return new();
 
         // 好み：お気に入りと最近遊んだ曲の中で、そのジャンルがどれくらいあるか（いちばん多いジャンルが 1）
         string GenreOf(SongCategory c) => string.IsNullOrWhiteSpace(c.Genre) ? c.Title : c.Genre;
@@ -47,7 +47,9 @@ public partial class SongSelectScene
             .Select(v => new ChallengeList.Song(v.Entry.Key, v.Entry.Title, GenreOf(v.Category),
                 v.Entry.Courses.Where(c => !v.Entry.Branches.Contains(c.Type)).Select(c => (c.Type, ChartPower.Get(v.Entry, c.Type))).ToList()));   // 分岐のある譜面は、難しさが演奏で変わるので出さない
         int seed = today.Aggregate(SongHistory.ActiveProfile, (h, c) => h * 31 + c);
-        return ChallengeList.Build(now, fresh, g => liked.GetValueOrDefault(g) / most, seed);
+        Func<float, double> odds = ChallengeList.Odds(now, powers);
+        return ChallengeList.Build(now, fresh, g => liked.GetValueOrDefault(g) / most, seed)
+            .Select(p => p with { Odds = Math.Clamp((int)Math.Round(odds(ChartPower.Get(byKey[p.Key].Entry, p.Course)) * 20) * 5, 5, 95) }).ToList();   // 記録が少ないので、5% きざみ
     }
 
     private Item ChallengeGenre()
@@ -76,7 +78,7 @@ public partial class SongSelectScene
         if (a <= 0f) return;
         int level = item.Song!.Courses.FirstOrDefault(c => c.Type == pick.Course).Level;
         string text = SongHistory.GetRecord(pick.Key, pick.Course).Clear >= SongClearType.FullCombo ? "フルコンボ達成！"
-            : pick.Above < 5 ? "いけそう！" : pick.Above < 10 ? "ちょいムズ！" : "挑戦！";   // ％は出さない（1/2 たけらい「ちょっとその表示うざいかな？」）
+            : $"フルコン確率 約{pick.Odds}%";   // 1/2 たけらい「やっぱりフルコン確率●●％でもいいかも？」
         Rectangle balloon = DrawBalloon(open, a);
         using (UseOutlineRatio(BalloonOutline / BalloonTextSize))
             CenteredInk($"{Chart.GetCourseName(pick.Course)}★{level}　{text}", new(balloon.X + BalloonWidth / 2f, balloon.Y + BalloonCenterY), BalloonWidth - 120, BalloonTextSize, Fade(Color.White, a), Fade(Color.Black, a));

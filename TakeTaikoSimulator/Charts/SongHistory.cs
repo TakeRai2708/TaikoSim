@@ -284,11 +284,11 @@ namespace TakeTaikoSimulator.Charts
         /// <summary>その日の「おすすめ曲」。まだ選んでいなければ null</summary>
         public static List<ChallengePick>? GetChallenge(string day) =>
             Data.Challenge is { Songs: { Count: > 0 } songs } saved && saved.Day == day
-                ? songs.Where(s => s?.Key != null).Select(s => new ChallengePick(s.Key, (CourseType)s.Course, s.Above)).ToList() : null;
+                ? songs.Where(s => s?.Key != null).Select(s => new ChallengePick(s.Key, (CourseType)s.Course, s.Above, s.Odds)).ToList() : null;
 
         public static void SetChallenge(string day, IEnumerable<ChallengePick> picks)
         {
-            Data.Challenge = new ChallengeDay { Day = day, Songs = picks.Select(p => new ChallengeEntry { Key = p.Key, Course = (int)p.Course, Above = p.Above }).ToList() };
+            Data.Challenge = new ChallengeDay { Day = day, Songs = picks.Select(p => new ChallengeEntry { Key = p.Key, Course = (int)p.Course, Above = p.Above, Odds = p.Odds }).ToList() };
             Save();
         }
 
