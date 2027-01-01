@@ -194,6 +194,11 @@ namespace TakeTaikoSimulator.Configs
         [System.Text.Json.Serialization.JsonIgnore]
         public FastOptions? EnabledFast => DopagakiMode && !Scenes.SceneManager.IsOnline ? Fast : null;
 
+        // 「ランダムにえらぶ」の条件（1/2）。難易度は CourseType の数（-1 は全部）。★の上が 10 なら、11 以上も
+        public int RandomCourse { get; set; } = -1;
+        public int RandomLow { get; set; } = 1;
+        public int RandomHigh { get; set; } = 10;
+
         // リプレイを動画にするときの設定（12/31。選べる値は Video/VideoOptions.cs）。音量の -1 は「ゲームの音量のバランスに合わせる」
         public int VideoFps { get; set; } = 60;
         public int VideoMbps { get; set; } = 24;

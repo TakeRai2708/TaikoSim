@@ -200,7 +200,7 @@ namespace TakeTaikoSimulator.Scenes
         public override bool CanOpenSettings => !join.Naming && !join.Busy;
         public override (string Text, KeyboardKey Key)[] TouchKeys => CanTouchOption && diffCursor == 5 && HasCourse(CourseType.Oni) && HasCourse(CourseType.Edit)
             ? [(ura ? "おにへ" : "裏へ", KeyboardKey.Tab)] : [];
-        public override bool TouchDrumHidden => options.IsOpen;
+        public override bool TouchDrumHidden => options.IsOpen || randomSetup;
         // 難易度の札は、太鼓にかかっている下の方も押せる
         public override bool TouchHit(Vector2 at) => diffOpen && Enumerable.Range(0, 6).Any(i => Raylib.CheckCollisionPointRec(at, DiffBoxArea(i)));
         public override bool IsOnline => Sharing != null || RoomSong != null || Duel != null;
@@ -814,6 +814,7 @@ namespace TakeTaikoSimulator.Scenes
             if (optionsWasOpen || options.IsOpen) return;
             DiscardTypedChars();
 
+            if (UpdateRandomSetup(dt)) return;
             if (UpdateRoll(dt)) return;
             if (danPick) { UpdateDanPick(); return; }
             if (diffOpen)
@@ -1050,19 +1051,7 @@ namespace TakeTaikoSimulator.Scenes
                     break;
 
                 case Kind.Random:
-                    if (!inSongs) { DecideRandomAll(); break; }
-                    List<Item> candidates = songs.Where(s => s.Kind == Kind.Song && !s.Song!.HasError && s.Song.Courses.Count > 0).ToList();
-                    if (candidates.Count == 0) return;
-                    MenuSounds.Don();
-                    StartRoll(candidates[random.Next(candidates.Count)], () => candidates[random.Next(candidates.Count)], pick =>
-                    {
-                        songPos = songPos - Mod(songPos, songs.Count) + songs.IndexOf(pick);
-                        lastSongKey = pick.Song!.Key;
-                        list.Reset(songPos);
-                        list.OpenNow(); // 選んだ曲の板を開いた状態で点滅させる
-                        randomFrom = RandomFrom.Songs;
-                        OpenDifficulty(pick);
-                    });
+                    OpenRandomSetup();   // 条件（難易度・★）を選んでから（1/2。SongSelectScene.RandomSetup.cs）
                     break;
 
                 case Kind.Song:
@@ -1082,33 +1071,30 @@ namespace TakeTaikoSimulator.Scenes
         // 開いたジャンルの最初の曲の場所（ランダム → とじる → 曲… の並び。曲が無いときは「とじる」）
         private int FirstSongPos => songStart + (ownCount > 1 ? 2 : 0);
 
-        // ジャンルの一覧の「ランダムにえらぶ」：全部のカテゴリの曲から1曲えらんで、そのジャンルを開いて難易度へ
-        private void DecideRandomAll()
+        // 「ランダムにえらぶ」で曲が決まったとき：開いたジャンルの中から選んだ
+        private void CommitRandomInGenre(Item pick, CourseType? course)
         {
-            var candidates = new List<(int Cat, SongEntry Song)>();
-            for (int c = 0; c < SongList.Categories.Count; c++)
-                foreach (SongEntry s in SongList.Categories[c].Songs)
-                    if (!s.HasError && s.Courses.Count > 0) candidates.Add((c, s));
-            if (candidates.Count == 0) { MenuSounds.Ka(); ShowToast("曲がありません"); return; }
-            Item ItemOf((int Cat, SongEntry Song) from)
-            {
-                SongCategory category = SongList.Categories[from.Cat];
-                return new Item { Kind = Kind.Song, Song = from.Song, Title = from.Song.Title, Color = category.Color, CategoryTitle = category.Title, Category = category };
-            }
-            MenuSounds.Don();
-            StartRoll(ItemOf(candidates[random.Next(candidates.Count)]), () => ItemOf(candidates[random.Next(candidates.Count)]), chosen =>
-            {
-                (int cat, SongEntry song) = (SongList.Categories.IndexOf(chosen.Category!), chosen.Song!);
-                int gi = genres.FindIndex(g => g.Kind == Kind.Genre && g.Special == Special.None && g.Cat == cat);
-                if (gi >= 0) genrePos = gi;
-                OpenGenre(Special.None, cat);
-                SelectSong(song.Key);
-                lastSongKey = song.Key;
-                list.Reset(songPos);
-                list.OpenNow();
-                randomFrom = RandomFrom.Genres;
-                if (songs[Mod(songPos, songs.Count)] is { Kind: Kind.Song } pick) OpenDifficulty(pick);
-            });
+            songPos = songPos - Mod(songPos, songs.Count) + songs.IndexOf(pick);
+            lastSongKey = pick.Song!.Key;
+            list.Reset(songPos);
+            list.OpenNow(); // 選んだ曲の板を開いた状態で点滅させる
+            randomFrom = RandomFrom.Songs;
+            OpenDifficulty(pick, course);
+        }
+
+        // ジャンルの一覧の「ランダムにえらぶ」：全部のカテゴリの曲から1曲えらんで、そのジャンルを開いて難易度へ
+        private void CommitRandomFromAll(Item chosen, CourseType? course)
+        {
+            (int cat, SongEntry song) = (SongList.Categories.IndexOf(chosen.Category!), chosen.Song!);
+            int gi = genres.FindIndex(g => g.Kind == Kind.Genre && g.Special == Special.None && g.Cat == cat);
+            if (gi >= 0) genrePos = gi;
+            OpenGenre(Special.None, cat);
+            SelectSong(song.Key);
+            lastSongKey = song.Key;
+            list.Reset(songPos);
+            list.OpenNow();
+            randomFrom = RandomFrom.Genres;
+            if (songs[Mod(songPos, songs.Count)] is { Kind: Kind.Song } pick) OpenDifficulty(pick, course);
         }
 
         private void OpenGenre(Special special, int cat)
@@ -1157,6 +1143,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             if (join.Active) { join.Back(); return; }
             if (danPick) { danPick = false; MenuSounds.Cancel(); return; }
+            if (randomSetup) { if (randomEditing) { randomEditing = false; MenuSounds.Ka(); } else CloseRandomSetup(); return; }
             if (returnTime >= 0f) return;
             if (flipTime >= 0f) return; // ジャンルがめくれている途中は戻れない(途中で止めると一覧がおかしくなる)
             if (roll is { Committed: false } && !options.IsOpen) { roll = null; MenuSounds.RandomRollStop(); MenuSounds.Cancel(); return; }   // ランダムをやめて「ランダムにえらぶ」へ戻る
@@ -1226,7 +1213,8 @@ namespace TakeTaikoSimulator.Scenes
         private CourseType CourseAt(int index) => index == 5 && ura ? CourseType.Edit : PanelCourses[index - 2];
 
         private SongCategory? offerCategory;   // ルームで配る曲のカテゴリ
-        private void OpenDifficulty(Item item)
+        // want：カーソルを合わせる難易度（ランダムの条件でしぼったとき）
+        private void OpenDifficulty(Item item, CourseType? want = null)
         {
             SongEntry song = item.Song!;
             if (RoomSong == null) CountOpened(song);   // ルームで受け取った曲は、難易度を決めたとき（選び直すたびに数えないように）
@@ -1244,11 +1232,11 @@ namespace TakeTaikoSimulator.Scenes
             // 初回と該当譜面がない曲は通常選択。Shift を押しながら決定すればいつでも変更できる。
             //   ルームの曲では使わない（「難易度を変える」を押しても、すぐ同じ難易度に決まってしまうため）
             if (!training && RoomSong == null && courseChosenThisRun && ConfigManager.Game.EnabledFast?.SameCourse == true
-                && HasCourse(lastCourse) && !AppWindow.IsKeyDown(KeyboardKey.LeftShift) && !AppWindow.IsKeyDown(KeyboardKey.RightShift))
+                && HasCourse(want ?? lastCourse) && !AppWindow.IsKeyDown(KeyboardKey.LeftShift) && !AppWindow.IsKeyDown(KeyboardKey.RightShift))
             {
                 MenuVoice.StopLoop();
                 selectPrompt = false;
-                StartSelectedCourse(lastCourse, song);
+                StartSelectedCourse(want ?? lastCourse, song);
                 return;
             }
             diffColor = item.Color;
@@ -1284,6 +1272,11 @@ namespace TakeTaikoSimulator.Scenes
             diffCursor = 2 + Array.IndexOf(PanelCourses, start);
             // 11/22 TaikøNauts の録画：起動してからまだ遊んでいないと、カーソルは「戻る」から始まる(2曲続けて開いても戻る)
             if (!courseChosenThisRun && RoomSong == null) diffCursor = 0;
+            if (want is CourseType wanted && HasCourse(wanted))
+            {
+                ura = wanted == CourseType.Edit;   // 条件で「裏」を選んだときだけは、裏から
+                diffCursor = ura ? 5 : 2 + Array.IndexOf(PanelCourses, wanted);
+            }
         }
 
         // 「ランダムにえらぶ」で難易度へ進んだときは、戻ったら、押した「ランダムにえらぶ」にカーソルを戻す
@@ -1330,7 +1323,7 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // スマホの横のボタン用：今どれが使えるか（mobile/Game/TouchDrum.cs）
-        internal bool CanTouchSearch => !diffOpen && !searchFocused && !options.IsOpen && !join.Active && !danPick && roll == null && !SongList.IsScanning;
+        internal bool CanTouchSearch => !diffOpen && !searchFocused && !options.IsOpen && !join.Active && !danPick && roll == null && !randomSetup && !SongList.IsScanning;
         internal bool CanTouchOption => options.IsOpen ? !options.IsTyping : diffOpen;
         // 選んでいる曲がお気に入りか（曲を選んでいないときは null）
         internal bool? TouchFavorite => CanTouchSearch && inSongs && CurrentItem is { Kind: Kind.Song } now ? SongHistory.IsFavorite(now.Song!.Key) : null;
@@ -1779,7 +1772,7 @@ namespace TakeTaikoSimulator.Scenes
         {
             Gui.BeginFrame();
             active = !Game.IsSettingsOpen;
-            if (!active || options.IsOpen || searchFocused || join.Active) Gui.SetClip(NoClickArea);
+            if (!active || options.IsOpen || searchFocused || join.Active || randomSetup) Gui.SetClip(NoClickArea);
             else Gui.ResetClip();
 
             Raylib.DrawRectangleGradientV(0, 0, Screen.Width, Screen.Height,
@@ -1828,6 +1821,7 @@ namespace TakeTaikoSimulator.Scenes
                 if (Sharing != null) DuelBanner.Draw(RoomSong != null ? "オンライン　難易度を選んでください" : "曲を選んで決定　Esc 戻る");
                 else if (Duel != null) DuelBanner.Draw("オンライン 1対1対戦　通常速度・手動演奏");
             }
+            DrawRandomSetup();
             if (toastTimer > 0f) DrawToast();
             if (searchFocused) DrawSearchBox();
             join.Draw(active);

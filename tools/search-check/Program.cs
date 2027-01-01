@@ -18,4 +18,15 @@ Check(Spaced("angeldream"),"曲名のスペースを無視");Check(Spaced("angel
 Check(Spaced("さいたま2000"),"全角スペースを無視");Check(Spaced("　 "),"スペースだけなら条件なし");Check(!Spaced("dreamさい"),"曲名とサブタイトルをつないで一致させない");
 var dots=new SongEntry {Title="ス・マ・イ・ル"};bool Dots(string text)=>SongSearch.MatchesFilters(dots,loose,SongSearch.Normalize(text));
 Check(Dots("スマイル")&&Dots("ス・マ・イ・ル")&&Dots("す·ま"),"「・」があってもなくても一致");Check(!Dots("スイル"),"「・」のほかは飛ばさない");
+// 「ランダムにえらぶ」の条件（1/2）。song は かんたん★3・おに★10・裏★9
+RandomFilter F(int course,int low,int high)=>RandomFilter.From(course,low,high);
+const int Easy=(int)CourseType.Easy,Oni=(int)CourseType.Oni,Ura=(int)CourseType.Edit;
+Check(RandomFilter.All==F(-1,1,10)&&RandomFilter.All.Fits(song.Courses)&&RandomFilter.All.Pick(song.Courses,CourseType.Easy)==null,"ランダム：条件なしは、ふだんどおり");
+Check(F(Oni,8,10).Fits(song.Courses)&&!F(Oni,1,9).Fits(song.Courses),"ランダム：難易度と★を同じ譜面で見る");
+Check(F(-1,3,3).Pick(song.Courses,CourseType.Oni)==CourseType.Easy,"ランダム：★に合う難易度へカーソル");
+Check(F(-1,9,10).Pick(song.Courses,CourseType.Oni)==CourseType.Oni&&F(-1,9,10).Pick(song.Courses,CourseType.Easy)==CourseType.Edit,"ランダム：合うものが2つなら、前に遊んだ方・無ければ上");
+Check(F(Ura,1,10).Pick(song.Courses,CourseType.Oni)==CourseType.Edit&&!F(-1,4,8).Fits(song.Courses),"ランダム：裏だけ・合う曲なし");
+Check(F(Oni,10,10).Fits(CourseType.Oni,12)&&!F(Oni,1,9).Fits(CourseType.Oni,12)&&F(Easy,1,5).Fits(CourseType.Easy,0)&&!F(Easy,2,5).Fits(CourseType.Easy,0)&&!RandomFilter.All.Fits(CourseType.Tower,5),"ランダム：★11以上・★0・タワー");
+Check(F(99,-5,99)==RandomFilter.All&&F(-1,8,3)==new RandomFilter(null,8,8),"ランダム：おかしな設定を直す");
+Check(F(-1,2,5).WithLow(7)==F(-1,7,7)&&F(-1,6,9).WithHigh(4)==F(-1,4,4),"ランダム：下と上が逆にならない");
 Console.WriteLine($"PASS: {passed} search filter checks");
