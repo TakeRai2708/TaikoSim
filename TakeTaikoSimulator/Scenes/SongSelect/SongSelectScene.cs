@@ -199,11 +199,10 @@ namespace TakeTaikoSimulator.Scenes
         internal DuelRoom? Duel { get; init; }
         public override bool IsWaitingKey => searchFocused || join.Naming || options.IsTyping;
         public override bool CanOpenSettings => !join.Naming && !join.Busy;
-        public override (string Text, KeyboardKey Key)[] TouchKeys => CanTouchOption && diffCursor == 5 && HasCourse(CourseType.Oni) && HasCourse(CourseType.Edit)
-            ? [(ura ? "おにへ" : "裏へ", KeyboardKey.Tab)] : [];
         public override bool TouchDrumHidden => options.IsOpen || randomSetup;
         // 難易度の札は、太鼓にかかっている下の方も押せる
-        public override bool TouchHit(Vector2 at) => diffOpen && Enumerable.Range(0, 6).Any(i => Raylib.CheckCollisionPointRec(at, DiffBoxArea(i)));
+        public override bool TouchHit(Vector2 at) => diffOpen && Enumerable.Range(0, 6).Any(i => Raylib.CheckCollisionPointRec(at, DiffBoxArea(i)))
+            || diffOpen && HasBothOni && Raylib.CheckCollisionPointRec(at, UraArrowArea);
         public override bool IsOnline => Sharing != null || RoomSong != null || Duel != null;
         public bool InRoom => Sharing != null;
         // 設定を開いている間も、ルームの通信は続ける(曲が変わった・始まったときは、ルームの画面に戻る)
@@ -2499,6 +2498,17 @@ namespace TakeTaikoSimulator.Scenes
                 }
             }
 
+            if (HasBothOni)
+            {
+                Rectangle arrow = S(UraArrowArea);
+                DrawUraArrow(arrow, alpha, scale, ready && !Platform.MobileHost.Active && Gui.IsMouseOver(arrow));
+                if (ready && Gui.Clicked(arrow))
+                {
+                    if (diffCursor != 5) { diffCursor = 5; markerBounce = 0f; }   // ほかの難易度にいても、おにへ移って切り替える
+                    ToggleUra();
+                }
+            }
+
             if (uraFlipTime >= 0f) DrawUraTransition(S(DiffBoxArea(5)), scale, alpha);
 
             // 1P の印(カーソルの上)。裏おにのアニメ中は消す
@@ -2536,6 +2546,30 @@ namespace TakeTaikoSimulator.Scenes
         }
 
         // 難易度の箱の場所(0 戻る、1 オプション、2〜5 かんたん〜おに)
+        // おに ⇔ 裏おに を切り替える「▶」（おにのカードの右。裏がある曲だけ）
+        //   1/2 たけらい「裏があるとき、こういう風に三角マーク出して、それをタッチ・クリックしたら変わるように」
+        //   本家の動画のスクショで測った：縁こみで 44×50、まんなか (1524, 582)。押せる所は指でも押しやすいように、カードの高さいっぱい
+        private static readonly Rectangle UraArrowArea = new(1490, DiffCardY, 70, DiffCardHeight);
+        private bool HasBothOni => HasCourse(CourseType.Oni) && HasCourse(CourseType.Edit);
+
+        private static void DrawUraArrow(Rectangle area, float alpha, float scale, bool hover)
+        {
+            float k = scale * (hover ? 1.12f : 1f), cx = area.X + 34f * scale, cy = area.Y + 176f * scale;
+            void Shape(float round, Color color)
+            {
+                // 角の丸い三角：三角のまわりを、同じ太さの線と丸でなぞる
+                Vector2 a = new(cx - 17f * k, cy - 20f * k), b = new(cx - 17f * k, cy + 20f * k), c = new(cx + 17f * k, cy);
+                SmoothShapes.Triangle(a, b, c, color);
+                foreach ((Vector2 from, Vector2 to) in new[] { (a, b), (b, c), (c, a) })
+                {
+                    SmoothShapes.Line(from, to, round * 2f * k, color);
+                    SmoothShapes.Circle(from, round * k, color);
+                }
+            }
+            Shape(5f, Fade(Color.Black, alpha));
+            Shape(0.5f, Fade(hover ? new Color(150, 232, 240, 255) : new Color(86, 198, 214, 255), alpha));
+        }
+
         private static Rectangle DiffBoxArea(int index) => index switch
         {
             0 => DiffBackBox,
