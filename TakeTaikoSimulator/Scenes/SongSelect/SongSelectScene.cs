@@ -2549,6 +2549,7 @@ namespace TakeTaikoSimulator.Scenes
         // おに ⇔ 裏おに を切り替える「▶」（おにのカードの右。裏がある曲だけ）
         //   1/2 たけらい「裏があるとき、こういう風に三角マーク出して、それをタッチ・クリックしたら変わるように」
         //   本家の動画のスクショで測った：縁こみで 44×50、まんなか (1524, 582)。押せる所は指でも押しやすいように、カードの高さいっぱい
+        //   色は本家の水色ではなく黄色（1/2 たけらい「黄色がいいかも」）
         private static readonly Rectangle UraArrowArea = new(1490, DiffCardY, 70, DiffCardHeight);
         private bool HasBothOni => HasCourse(CourseType.Oni) && HasCourse(CourseType.Edit);
 
@@ -2567,7 +2568,7 @@ namespace TakeTaikoSimulator.Scenes
                 }
             }
             Shape(5f, Fade(Color.Black, alpha));
-            Shape(0.5f, Fade(hover ? new Color(150, 232, 240, 255) : new Color(86, 198, 214, 255), alpha));
+            Shape(0.5f, Fade(hover ? new Color(255, 246, 150, 255) : new Color(255, 222, 40, 255), alpha));
         }
 
         private static Rectangle DiffBoxArea(int index) => index switch
